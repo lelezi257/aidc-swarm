@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './console.css';
+import { Overview } from './Overview';
+import { Site } from './Site';
 import { Library } from './Library';
 import { Models } from './Models';
 import { SceneActions } from './SceneActions';
@@ -16,10 +18,10 @@ const labels: Record<string, string> = {
 function App() {
   const [key, setKey] = useState('');
   const [entered, setEntered] = useState(false);
-  const [page, setPage] = useState('tasks');
+  const [page, setPage] = useState(location.hash.startsWith('#case/')?'tasks':'home');
   const [list, setList] = useState<Task[]>([]);
   const [team, setTeam] = useState<Worker[]>([]);
-  const [id, setId] = useState('');
+  const [id, setId] = useState(location.hash.startsWith('#case/')?location.hash.slice(6):'');
   const [entries, setEntries] = useState<Entry[]>([]);
   const [runs, setRuns] = useState<{event:string; execution:string; agent:string; kind:string; tool?:string; version:string; referenced_documents?:string[]}[]>([]);
   const [input, setInput] = useState('');
@@ -53,7 +55,7 @@ function App() {
     update();
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, [entered, id, revision]);
-  function select(next: string) { setEntries([]); setRuns([]); setId(next); setInput(''); setPage('tasks'); }
+  function select(next: string) { history.replaceState(null,'',next?'#case/'+encodeURIComponent(next):'#tasks'); setEntries([]); setRuns([]); setId(next); setInput(''); setPage('tasks'); }
   async function act(f: () => Promise<void>) {
     if (pending) return;
     setError(''); setPending(true);
@@ -65,9 +67,9 @@ function App() {
     {error && <aside role="alert">{error}</aside>}
     {!entered ? <section className="login"><h1>进入值班工作台</h1><label>站点访问凭据<input type="password" autoComplete="off" value={key} onChange={e => setKey(e.target.value)}/></label>
       <button disabled={pending} onClick={() => act(async () => { await api('cases'); setEntered(true); })}>进入</button></section> :
-    <main><nav><button onClick={() => select('')}>运维任务</button><button onClick={() => setPage('team')}>Agent 团队</button><button onClick={()=>setPage('models')}>模型与凭据</button><button onClick={()=>setPage('library')}>Skill 与知识</button>
+    <main><nav><button onClick={()=>setPage('home')}>值班总览</button><button onClick={() => select('')}>新建运维任务</button><button onClick={() => setPage('team')}>Agent 团队</button><button onClick={()=>setPage('models')}>模型与凭据</button><button onClick={()=>setPage('library')}>Skill 与知识</button><button onClick={()=>setPage('site')}>站点接入</button>
       {list.map(t => <button aria-current={t.id === id} key={t.id} onClick={() => select(t.id)}>{t.goal}<small>{t.origin} · {t.id.slice(0, 12)}</small></button>)}</nav>
-    {page === 'library' ? <Library api={api} token={key}/> : page === 'models' ? <Models api={api}/> : page === 'team' ? <article><h1>Agent 团队</h1><button disabled={pending} onClick={() => act(async () => { await api('team/chief', {}); })}>启用 HyperAgent</button>
+    {page === 'site' ? <Site api={api} token={key}/> : page === 'home' ? <Overview api={api} select={select}/> : page === 'library' ? <Library api={api} token={key}/> : page === 'models' ? <Models api={api}/> : page === 'team' ? <article><h1>Agent 团队</h1><button disabled={pending} onClick={() => act(async () => { await api('team/chief', {}); })}>启用 HyperAgent</button>
       {team.map(w => <section key={w.id}><b>{w.name}</b><p>{w.specialty || '总控接收和分派任务'}</p><small>{w.version}</small></section>)}
       <h2>新增专项员工</h2><label>姓名<input value={name} onChange={e=>setName(e.target.value)}/></label>
       <label>职责与证据要求<textarea value={specialty} onChange={e=>setSpecialty(e.target.value)}/></label>

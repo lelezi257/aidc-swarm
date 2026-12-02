@@ -1,0 +1,15 @@
+services:
+  console:
+    build:
+      context: ../..
+      dockerfile: deploy/aidc/Dockerfile
+      args:
+        WORKSWARM_IMAGE: ${WORKSWARM_IMAGE:-workswarm-lima:0.2.9}
+    ports:
+      - "127.0.0.1:${AIDC_PORT:-18853}:8080"
+    env_file: site.env
+    volumes:
+      - state:/data
+    restart: unless-stopped
+volumes:
+  state:

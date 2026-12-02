@@ -1,5 +1,4 @@
 """Versioned tenant model connections; response bodies and credentials stay out of receipts."""
-import json
 import os
 import sqlite3
 from pathlib import Path
@@ -104,7 +103,7 @@ class ModelProfiles:
             return f"{row['model']}#{ident}"
 
     def entries(self,bootstrap):
-        entries=[bootstrap() [0] if os.environ.get("AIDC_MODEL") else {}]
+        entries=[bootstrap()[0] if os.environ.get("AIDC_MODEL") else {}]
         with self.connect() as db:
             for row in db.execute("SELECT * FROM profiles ORDER BY id"):
                 while len(entries)<=row["id"]:

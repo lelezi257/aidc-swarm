@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import fcntl
 import os
 import secrets
 from dataclasses import replace
@@ -13,9 +14,12 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, SecretStr
 
 from jiuwenswarm.server.aidc.actions import Actions
+from jiuwenswarm.server.aidc.channels import ChannelBindings
 from jiuwenswarm.server.aidc.cases import CaseLedger
 from jiuwenswarm.server.aidc.experience import ExperienceLibrary
 from jiuwenswarm.server.aidc.models import ModelProfiles
@@ -68,11 +72,12 @@ def create_app() -> FastAPI:
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     ledger = CaseLedger(root / "aidc.sqlite3")
     actions = Actions(ledger)
+    channels = ChannelBindings(ledger)
 
     def members():
         identities = json.loads(Path(os.environ["AIDC_IDENTITIES_FILE"]).read_text())
         if any(not isinstance(p.get("token"), str) or len(p["token"]) < 24 or not p.get("tenant")
-               or not p.get("id") or p.get("role") not in {"admin", "edit", "view", "alert"} for p in identities):
+               or not p.get("id") or p.get("role") not in {"admin", "edit", "view", "alert", "wechat", "wecom"} for p in identities):
             raise ValueError("Invalid site identities")
         if len({p["token"] for p in identities}) != len(identities):
             raise ValueError("Duplicate identity token")
@@ -129,22 +134,74 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def life(app):
-        await manager.start()
-        job = asyncio.create_task(dispatch())
-        try:
-            yield
-        finally:
-            job.cancel()
-            await asyncio.gather(job, return_exceptions=True)
-            await manager.aclose()
+        with (root / "dispatcher.lock").open("a") as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX | fcntl.LOCK_NB)
+            actions.recover()
+            await manager.start()
+            job = asyncio.create_task(dispatch())
+            try:
+                yield
+            finally:
+                job.cancel()
+                await asyncio.gather(job,return_exceptions=True)
+                await manager.aclose()
 
     app = FastAPI(title="AIDC Swarm", lifespan=life, docs_url=None, redoc_url=None)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_input(request, exc):
+        return JSONResponse(status_code=422,content={"detail":"Invalid request fields",
+                            "fields":[list(e["loc"]) for e in exc.errors()]})
 
     app.mount("/assets", StaticFiles(directory=Path(__file__).with_name("assets")), name="aidc-assets")
 
     @app.get("/")
     def home():
         return FileResponse(Path(__file__).with_name("index.html"))
+
+    @app.get("/api/me")
+    def me(person=Depends(principal)):
+        return {"member":person["id"],"tenant":person["tenant"],"role":person["role"],"grants":person.get("grants",[])}
+
+    @app.get("/api/channels")
+    def channel_bindings(t=Depends(roles("admin"))):
+        return channels.list(t)
+
+    @app.put("/api/channels/{channel}/members")
+    def link(channel: str,body: Input,t=Depends(roles("admin"))):
+        if not any(m["tenant"]==t and m["id"]==body.text and m["role"] in {"admin","edit","view"} for m in members()):
+            raise HTTPException(404)
+        try:
+            channels.bind(t,channel,body.key,body.text)
+        except ValueError as exc:
+            raise HTTPException(422,str(exc)) from exc
+        return {"bound":True}
+
+    @app.delete("/api/channels/{channel}/members")
+    def unlink(channel: str,account: str,t=Depends(roles("admin"))):
+        channels.bind(t,channel,account,None)
+        return {"bound":False}
+
+    @app.post("/api/channels/{channel}/inbound")
+    def channel_inbound(channel: str,account: str,case_id: str,body: Input,person=Depends(principal)):
+        if channel not in {"wechat","wecom"} or person["role"]!=channel:
+            raise HTTPException(403)
+        try:
+            key=channels.deliver(person["tenant"],channel,account,body.key,case_id,body.text,members())
+        except PermissionError as exc:
+            raise HTTPException(403,str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(409,str(exc)) from exc
+        return {"delivery":key,"state":"accepted"}
+
+    @app.post("/api/channels/{channel}/{op}")
+    def delivery_status(channel: str,op: str,account: str,message: str,person=Depends(principal)):
+        if channel not in {"wechat","wecom"} or op not in {"claim","submitted"} or person["role"]!=channel:
+            raise HTTPException(403)
+        try:
+            return channels.outbound(person["tenant"],channel,account,message,members(),op)
+        except PermissionError as exc:
+            raise HTTPException(403,str(exc)) from exc
 
     @app.get("/api/connectors")
     def connectors(t=Depends(roles("admin","edit","view"))):
@@ -227,7 +284,7 @@ def create_app() -> FastAPI:
                                  persona=body.specialty + " 调查时先用 read_case_input 读取原始工单证据。只使用明确授权的现场工具。如果数据不足，报告缺口，不运行 shell 或查阅其他任务。")).agent_id}
 
     def case_access(person, case_id, *, edit=False):
-        if person["role"] == "alert":
+        if person["role"] not in {"admin","edit","view"}:
             raise HTTPException(403)
         level = ledger.level(person["tenant"], case_id, person["id"])
         if not level and person["role"] != "admin":
@@ -259,6 +316,20 @@ def create_app() -> FastAPI:
     @app.get("/api/cases")
     def cases(t=Depends(roles("admin","edit","view")), person=Depends(principal)):
         return [c for c in ledger.list_cases(t) if person["role"] == "admin" or ledger.level(t,c["id"],person["id"])]
+
+    @app.get("/api/overview")
+    def overview(t=Depends(roles("admin","edit","view")),person=Depends(principal)):
+        result=[]
+        for case in cases(t,person):
+            rows=ledger.history(t,case["id"])
+            evidence=[json.loads(r["payload"]) for r in rows if r["kind"]=="evidence.collected"]
+            pending={json.loads(r["payload"])["id"] for r in rows if r["kind"]=="action.proposed"}
+            decided={json.loads(r["payload"])["id"] for r in rows if r["kind"] in {"action.approved","action.denied"}}
+            result.append({**case,"last_event":rows[-1]["kind"],"updated":rows[-1]["at"],"pending":len(pending-decided),
+                           "evidence_count":len(evidence),"scope":list(dict.fromkeys(str(e["scope"]) for e in evidence if e.get("scope"))),
+                           "waiting":any(r["kind"]=="host.paused" and not any(n["kind"]=="host.ended" and
+                               n["delivery"]==r["delivery"] for n in rows) for r in rows)})
+        return result
 
     @app.get("/api/cases/{case_id}")
     def history(case_id: str, person=Depends(principal)):

@@ -1,8 +1,6 @@
 """Case-bound, operator-approved actions with no implicit retry of external writes."""
 import hashlib
 import json
-import sqlite3
-from pathlib import Path
 
 from jiuwenswarm.server.aidc.connectors import configured, connected
 
@@ -85,3 +83,12 @@ class Actions:
             db.execute("UPDATE site_actions SET state=?,receipt=? WHERE id=?", (state,json.dumps(receipt),ident))
             self.ledger.event(db,case,self.ledger.key(case,"intake"),"action."+state,{"id":ident,"receipt":receipt})
         return {"state":state,"id":ident}
+
+    def recover(self):
+        """A process may have died on either side of an external acknowledgement."""
+        with self.ledger.transaction() as db:
+            pending = db.execute("SELECT id,case_id FROM site_actions WHERE state='sending'").fetchall()
+            for row in pending:
+                db.execute("UPDATE site_actions SET state='unknown' WHERE id=?",(row["id"],))
+                self.ledger.event(db,row["case_id"],self.ledger.key(row["case_id"],"intake"),
+                                  "action.unknown",{"id":row["id"],"reason":"dispatcher restarted; verify external effect"})

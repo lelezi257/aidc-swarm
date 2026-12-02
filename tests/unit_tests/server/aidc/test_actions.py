@@ -51,3 +51,19 @@ def test_recheck_after_transport_handshake_before_write(tmp_path,monkeypatch):
         yield object()
     monkeypatch.setattr("jiuwenswarm.server.aidc.actions.connected",revoked)
     assert asyncio.run(actions.execute("west",case,"alice",proposal,lambda:None))["state"]=="denied"
+
+
+def test_interrupted_external_write_becomes_unknown_on_restart(tmp_path,monkeypatch):
+    ledger=CaseLedger(tmp_path/"site.db")
+    case=ledger.open("west","alert","1","goal","chief",{})
+    service=Actions(ledger)
+    config={"s":{"actions":[{"id":"x","scope":"target","description":"recover","cases":[case]}]}}
+    monkeypatch.setattr("jiuwenswarm.server.aidc.actions.configured",lambda t:config)
+    proposal=service.propose("west",case,"alice","s","x")
+    service.edit(case,"alice",True)
+    with ledger.transaction() as db:
+        db.execute("UPDATE site_actions SET state='sending' WHERE id=?",(proposal,))
+    service=Actions(CaseLedger(tmp_path/"site.db"))
+    service.recover()
+    assert asyncio.run(service.execute("west",case,"alice",proposal,lambda:None))["state"]=="unknown"
+    assert ledger.history("west",case)[-1]["kind"]=="action.unknown"

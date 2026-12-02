@@ -40,3 +40,11 @@ umask 077
 在「Skill 与知识」发布方法、现场记忆与来源，再为员工选择可用版本。AIDC 将 Skill 写为含元数据的 SKILL.md，将记忆写为有来源的 Markdown；WorkSwarm 的 InstalledResourceCatalog、员工发布机制和 Agent Core 运行时负责装配与读取。新工单的实际调用见 [g4-run.json](g4-run.json)。在该例中，验证员工先读取当轮工单，通过 skill_tool 选择网关验证方法，再用 read_file 查阅上一轮的记忆。显示的顺序来自宿主事件。
 
 现场批准权限由身份的 grants 数组中的 approve 明确授予，并同时检查案件编辑权和当前现场模式。告警可由管理员认领；案件所有者可分享访问权或交班。运维方应为各身份使用独立 token。
+
+在现有实验 Lima VM 可以用 deploy/aidc/compose.yaml。先编译前端，将 server/aidc/assets 的内容放到 deploy/aidc/ui 作为镜像输入。在 VM 内准备权限为 0600 的 deploy/aidc/site.env，可只包含 AIDC_MODEL_HOSTS，再从界面配置模型。Compose 使用有固定依赖的 workswarm-lima:0.2.9 基础镜像，限制处理机的宿主端口到回环地址，产品使用独立命名卷。首次启动前运行同一镜像中的 python /opt/aidc/bootstrap.py /data 创建身份文件，然后用 docker compose up -d 启动。模型、密钥与实例状态留在该命名卷。
+
+## 微信网关
+
+站点部署启用个人微信、企业微信时，在身份文件中分别为网关配置 role=wechat 或 role=wecom 的独立 token。在站点设置中将平台提供的外部用户 ID 绑定到已有成员。只接私聊，消息格式为案件号、空格、问题。案件编辑权和绑定都在入站时重新检查。接入器通过真实的 openjiuwen-agent-gateway 适配器按原会话回送办理摘要；适配器的 send 返回仅记为 submitted_unverified。外部平台或测试设备的送达证明需要另外留证。单条外部消息只投递一次到总控，出站状态不确定时禁止自动重发。
+
+为独立网关进程注入 AIDC_SITE_URL、AIDC_CHANNEL、AIDC_GATEWAY_TOKEN。个人微信设置 AIDC_WECHAT_CREDENTIAL_FILE 为该实例的私有文件；企业微信设置 AIDC_WECOM_BOT_ID 与 AIDC_WECOM_SECRET。由获授权的操作人执行 python -m jiuwenswarm.server.aidc.gateway，按官方适配器的设备授权流程登录。当前验收覆盖两套适配器的 import、身份映射、同案受理、去重、撤权与出站状态；尚无授权设备的真实收发回执。
