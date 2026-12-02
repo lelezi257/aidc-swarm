@@ -426,6 +426,14 @@ def create_app() -> FastAPI:
             raise HTTPException(404)
         return events
 
+    @app.get("/api/cases/{case_id}/assignments")
+    def assignments(case_id: str, person=Depends(principal)):
+        tenant = case_access(person, case_id)
+        try:
+            return ledger.assignments(tenant, case_id)
+        except KeyError as exc:
+            raise HTTPException(404) from exc
+
     @app.post("/api/cases/{case_id}/messages")
     def reply(case_id: str,body: Input,t=Depends(roles("admin","edit")),person=Depends(principal)):
         case_access(person,case_id,edit=True)

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './console.css';
+import { Assignment, Assignments } from './Assignments';
 import { Overview } from './Overview';
 import { Site } from './Site';
 import { Library } from './Library';
@@ -25,7 +26,10 @@ function App() {
   const [team, setTeam] = useState<Worker[]>([]);
   const [id, setId] = useState(location.hash.startsWith('#case/')?location.hash.slice(6):'');
   const [entries, setEntries] = useState<Entry[]>([]);
-  const [runs, setRuns] = useState<{event:string; occurred_at:string; execution:string; agent:string; kind:string; tool?:string; version:string; referenced_documents?:string[]}[]>([]);
+  const [assignments,setAssignments] = useState<Assignment[]>([]);
+  const [inspected,setInspected] = useState<Assignment>();
+  const tracePanel=React.useRef<HTMLHeadingElement>(null);
+  const [runs, setRuns] = useState<{request:string;event:string; occurred_at:string; execution:string; agent:string; kind:string; tool?:string; version:string; referenced_documents?:string[]}[]>([]);
   const [input, setInput] = useState('');
   const [report, setReport] = useState('');
   const activeCase = React.useRef(id);
@@ -48,12 +52,13 @@ function App() {
     let timer: number;
     async function update() {
       try {
-        const [tasks, people, events, liveRuns] = await Promise.all([
+        const [tasks, people, events, liveRuns, delegated] = await Promise.all([
           api('cases', undefined, controller.signal), api('team', undefined, controller.signal),
           id ? api('cases/' + id, undefined, controller.signal) : Promise.resolve([]),
           id ? api('cases/' + id + '/executions', undefined, controller.signal) : Promise.resolve([]),
+          id ? api('cases/' + id + '/assignments', undefined, controller.signal) : Promise.resolve([]),
         ]);
-        if (!controller.signal.aborted) { setList(tasks); setTeam(people); setEntries(events); setRuns(liveRuns); }
+        if (!controller.signal.aborted) { setList(tasks); setTeam(people); setEntries(events); setRuns(liveRuns); setAssignments(delegated); }
       } catch (e) {
         if (!controller.signal.aborted) {
           setError(String(e));
@@ -68,13 +73,15 @@ function App() {
     update();
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, [entered, id, revision]);
-  function select(next: string) { activeCase.current=next; setReport(''); history.replaceState(null,'',next?'#case/'+encodeURIComponent(next):'#tasks'); setEntries([]); setRuns([]); setId(next); setInput(''); setPage('tasks'); }
+  function select(next: string) { activeCase.current=next; setInspected(undefined); setAssignments([]); setReport(''); history.replaceState(null,'',next?'#case/'+encodeURIComponent(next):'#tasks'); setEntries([]); setRuns([]); setId(next); setInput(''); setPage('tasks'); }
   async function act(f: () => Promise<void>) {
     if (pending) return;
     setError(''); setPending(true);
     try { await f(); setRevision(v => v + 1); } catch (e) { setError(String(e)); }
     finally { setPending(false); }
   }
+  function ask(question:string) { setInput(question);chatInput.current?.focus(); }
+  const visibleRuns=inspected ? runs.filter(r=>r.request===inspected.request_id) : runs;
   const task = list.find(t => t.id === id);
   return <><header><b>AIDC Swarm</b><span>运维工作台</span>{entered && <button onClick={() => location.reload()}>退出</button>}</header>
     {error && <aside role="alert">{error}</aside>}
@@ -87,8 +94,8 @@ function App() {
       <h2>新增专项员工</h2><label>姓名<input value={name} onChange={e=>setName(e.target.value)}/></label>
       <label>职责与证据要求<textarea value={specialty} onChange={e=>setSpecialty(e.target.value)}/></label>
       <button disabled={pending || !name || !specialty} onClick={()=>act(async()=>{ await api('team',{name,specialty});setName('');setSpecialty('');})}>发布员工</button></article> :
-    <><article><h1>{task?.goal || '新建运维任务'}</h1>{id ? <><small>{id}</small><CaseDuty key={id+'-duty'} id={id} token={key} alert={task?.origin==='alert'} entries={entries}/><SceneActions key={id} id={id} token={key} proposals={entries}/><Evidence entries={entries} ask={question=>{setInput(question);chatInput.current?.focus();}}/>
-      <h2>原始执行轨迹</h2>{runs.map(r=><details key={r.event}><summary>{team.find(w=>w.id===r.agent)?.name || r.agent} · {r.tool || r.kind}</summary><small><time dateTime={r.occurred_at}>{new Date(r.occurred_at).toLocaleString()}</time> · {r.execution} · {r.version} · {r.kind}</small>{r.referenced_documents?.map(ref=><code key={ref}>{ref}</code>)}</details>)}
+    <><article><h1>{task?.goal || '新建运维任务'}</h1>{id ? <><small>{id}</small><Assignments items={assignments} ask={ask} inspect={item=>{setInspected(item);tracePanel.current?.scrollIntoView({block:"start"});}}/><CaseDuty key={id+'-duty'} id={id} token={key} alert={task?.origin==='alert'} entries={entries}/><SceneActions key={id} id={id} token={key} proposals={entries}/><Evidence entries={entries} ask={ask}/>
+      <h2 ref={tracePanel}>原始执行轨迹</h2>{inspected&&<div data-testid="aidc-worker-trace"><b>{inspected.employee_name} · {inspected.version}</b><small>{inspected.request_id}</small><button onClick={()=>setInspected(undefined)}>查看全案轨迹</button>{visibleRuns.length===0&&<p>本轮尚无工具或结束事件。</p>}</div>}{visibleRuns.map(r=><details key={r.event}><summary>{team.find(w=>w.id===r.agent)?.name || r.agent} · {r.tool || r.kind}</summary><small><time dateTime={r.occurred_at}>{new Date(r.occurred_at).toLocaleString()}</time> · {r.execution} · {r.version} · {r.kind}</small>{r.referenced_documents?.map(ref=><code key={ref}>{ref}</code>)}</details>)}
       <button onClick={()=>act(async()=>{const selected=id;const response=await fetch('/api/cases/'+id+'/report',{headers:{Authorization:'Bearer '+key}});
         if(!response.ok)throw Error('无法读取报告');const body=await response.text();if(activeCase.current===selected)setReport(body);})}>查看工单报告</button>
       {report&&<section><h2>工单报告</h2><button onClick={()=>setReport('')}>收起报告</button><pre>{report}</pre></section>}
@@ -96,8 +103,8 @@ function App() {
       {entries.map(e=><details key={e.seq}><summary>{labels[e.kind] || e.kind} <small>{e.at} UTC</small></summary>
         <pre>{JSON.stringify(JSON.parse(e.payload),null,2)}</pre></details>)}</> :
       <p>写下目标、受影响对象和观察时段，HyperAgent 将从站点已发布的员工中选择调查人。</p>}</article>
-    <section className="dialog"><h2>HyperAgent</h2>{entries.filter(e=>['host.ended','followup.queued'].includes(e.kind)).map(e=>{
-      const p=JSON.parse(e.payload);return <p key={e.seq}><strong>{p.text ? '值班员' : team.find(w=>w.id===p.worker)?.name || '员工'}</strong><br/>{p.text || p.replies?.join('\n') || '本轮没有文本回报'}</p>;})}
+    <section className="dialog"><h2>HyperAgent</h2><div className="dialog-history">{entries.filter(e=>['host.ended','followup.queued'].includes(e.kind)).map(e=>{
+      const p=JSON.parse(e.payload);return <p key={e.seq}><strong>{p.text ? '值班员' : team.find(w=>w.id===p.worker)?.name || '员工'}</strong><br/>{p.text || p.replies?.join('\n') || '本轮没有文本回报'}</p>;})}</div>
       <label>{id?'继续跟进这张任务':'交给总控'}<textarea ref={chatInput} value={input} onChange={e=>setInput(e.target.value)}/></label>
       <button disabled={pending || !input.trim()} onClick={()=>act(async()=>{const result=await api(id?'cases/'+id+'/messages':'cases',{key:crypto.randomUUID(),text:input});
         if(!id) select(result.id);setInput('');})}>发送</button></section></>}</main>}</>;

@@ -141,3 +141,7 @@ python3 tests/integration_tests/aidc/check_site_recovery.py \
 脚本自动清理临时容器、内部网络和数据。版本回退的测量使用已完成所有员工轮次的冷备副本，核对历史时间线和报告。回退到不识别派工暂停设置的旧版本前，先用新版本将队列排空。冷备恢复只能回到备份时间点；随后受理的告警需要来源重投，首次重建会取得新案号。生产站点需要按自己的告警量、允许的数据丢失窗口和恢复时间目标另行测量。
 
 Administrators can pause new employee dispatch and set a per-site concurrency limit under Site integration. Intake stays online. Already admitted work continues. The queue and policy survive restarts. The isolated recovery exercise measures two forced restarts and restores a cold snapshot. Image rollback checks historical reads on a drained copy. Source replay is required for alerts first received after the backup.
+
+在工单中打开「HyperAgent 派工」。每张卡对应一次真实委派，列出收到问题的员工、当时的版本和总控是否已受理这份回报。「查看本次员工轨迹」只显示该次宿主请求的事件；同一个员工再次被调用时有自己的卡。「向总控追问」会把该委派的问题放进右侧同案输入框，值班人可修改后发送。
+
+The incident workbench links each assignment to its worker request and to the coordinator turn handling its return. Inspect one turn or ask a follow-up in the same incident.

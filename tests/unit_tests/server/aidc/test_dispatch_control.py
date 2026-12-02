@@ -37,3 +37,24 @@ def test_old_accepted_requests_continue_while_paused(tmp_path):
     ledger.open("west", "alert", "b", "b", "chief", {})
     assert [r["case_id"] for r in control.ready()] == [first]
     assert (control.status("west")["active"], control.status("west")["queued"]) == (1,1)
+
+
+def test_assignment_links_one_worker_turn_to_its_actual_return(tmp_path):
+    ledger=CaseLedger(tmp_path/"cases.db")
+    case=ledger.open("west","web","a","diagnose","chief",{"w":{"name":"Field engineer","version":"v2"}})
+    intake=ledger.outstanding()[0]
+    ledger.accepted(intake["id"],"chief-1")
+    child=ledger.delegate("west","chief-1","chief","w","check sensor")
+    second=ledger.delegate("west","chief-1","chief","w","check disk")
+    ledger.accepted(child,"worker-1")
+    ledger.ended(child,"completed",["Sensor result"])
+    first,other=ledger.assignments("west",case)
+    assert (first["employee_name"],first["version"],first["chief_request"])==("Field engineer","v2","chief-1")
+    assert first["return_delivery"] and first["return_request"] is None
+    ledger.accepted(first["return_delivery"],"chief-2")
+    ledger.ended(first["return_delivery"],"completed",["Read the report"])
+    first,other=ledger.assignments("west",case)
+    assert first["return_request"]=="chief-2" and first["return_outcome"]=="completed"
+    assert other["id"]==second and other["return_delivery"] is None and other["request_id"] is None
+    with pytest.raises(KeyError):
+        ledger.assignments("east",case)

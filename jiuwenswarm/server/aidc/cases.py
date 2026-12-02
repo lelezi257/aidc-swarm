@@ -221,6 +221,33 @@ class CaseLedger:
                 raise PermissionError("No active employee delivery")
             return {"source":"incident intake", "case":row["id"],"origin":row["origin"],"text":row["goal"]}
 
+    def assignments(self, tenant: str, case_id: str) -> list[dict]:
+        with self.transaction() as db:
+            case = db.execute("SELECT roster FROM cases WHERE tenant=? AND id=?", (tenant, case_id)).fetchone()
+            if not case:
+                raise KeyError("Unknown case")
+            roster = json.loads(case["roster"])
+            rows = db.execute("""
+                SELECT d.id,d.agent,d.text AS question,d.request_id,d.terminal AS outcome,
+                       p.request_id AS chief_request,r.id AS return_delivery,
+                       r.request_id AS return_request,r.terminal AS return_outcome,r.text AS report_text,
+                       EXISTS(SELECT 1 FROM events e WHERE e.delivery=d.id AND e.kind='host.paused'
+                              AND d.terminal IS NULL) AS awaiting_input
+                FROM deliveries d JOIN cases c ON c.id=d.case_id
+                JOIN deliveries p ON p.id=d.parent AND p.case_id=d.case_id
+                LEFT JOIN deliveries r ON r.parent=d.id AND r.case_id=d.case_id AND r.kind='report'
+                WHERE c.tenant=? AND d.case_id=? AND d.kind='delegation' ORDER BY d.rowid
+            """, (tenant, case_id))
+            result = []
+            for row in rows:
+                item = dict(row)
+                report = item.pop("report_text")
+                item["report"] = json.loads(report) if report else None
+                employee = roster.get(item["agent"], {})
+                result.append({**item, "employee_name": employee.get("name") or item["agent"],
+                               "version": employee.get("version")})
+            return result
+
     def request_ids(self, tenant: str, case_id: str) -> list[str]:
         with self.transaction() as db:
             return [r[0] for r in db.execute("SELECT d.request_id FROM deliveries d JOIN cases c ON c.id=d.case_id "
