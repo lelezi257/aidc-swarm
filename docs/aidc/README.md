@@ -183,3 +183,19 @@ A handoff requires the named recipient to accept the current offer. Its temporar
 「Agent 团队」允许管理员修改专项员工名称与职责、发布新版本或停用。开案时总控收到本站已发布且启用的候选员工。旧案的名称、职责和版本保存在受理记录中。需要新能力时，有本案 Edit 的人在「关联调查」填写新的目标，交给总控按当前团队派工。两案分别管理访问权和现场授权。只有同时可读的任务才会出现在关联列表。
 
 Administrators can publish revised specialist roles or remove them from new assignments. Open a related investigation from the original case to use today's published team. Related cases have independent membership and source bindings.
+
+### 同一个模型会不会按经验调整操作
+
+对照实验使用三张全新的工单。前两张问同一句“推理进程重启后，怎样核实恢复”，分别由旧版和新版员工办理。第三张改问磁盘空间，保留相同候选经验。每轮由真实本地模型决定如何委派和调工具。MCP 的进程和业务响应是实验回执，磁盘数值由宿主实际读取。真实推理服务的恢复记录在上面的双节点实验中。
+
+复验时，在本机启动支持工具调用的 OpenAI 兼容模型，分别执行以下三种方案。每次创建临时站点，输出工单编号、原生工具事件、命中文档和取证回执。程序会在有检查未通过时返回非零退出码，末尾 JSON 保留该次结果。比较观察到的工具顺序和回执，不以员工在答复中声称做过的检查作为证据。
+
+```sh
+for procedure in self-contained site-specific receipt-checklist; do
+  .venv/bin/python tests/integration_tests/aidc/check_experience_contrast.py \
+    --local-model "$LOCAL_MODEL_NAME" --endpoint "$LOCAL_MODEL_ENDPOINT" \
+    --procedure "$procedure" > "$procedure.json"
+done
+```
+
+The local comparison uses fresh conversations and published employee versions. It checks native Skill/Memory reads, subsequent probes, ordered receipts and an unrelated storage incident. Synthetic serving measurements are labeled in the output.
