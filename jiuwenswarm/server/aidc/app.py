@@ -416,6 +416,7 @@ def create_app() -> FastAPI:
         editable = role == "admin" or (role == "edit" and membership["level"] in {"owner", "edit"})
         owner = editable and membership["owner"] == person["id"]
         return {"member": person["id"], "owner": membership["owner"], "edit": editable, "manage": owner,
+                "awaiting_member": membership["awaiting_member"], "offer_seq": membership["offer_seq"],
                 "claim": role == "admin" and membership["owner"] is None,
                 "takeover": role == "admin" or owner,
                 "approve": editable and "approve" in person.get("grants", [])}
@@ -534,10 +535,20 @@ def create_app() -> FastAPI:
         if not any(m["tenant"]==t and m["id"]==body.key and m["role"] in {"admin","edit"} for m in members()):
             raise HTTPException(404)
         try:
-            ledger.handoff(t,case_id,person["id"],body.key,body.text)
+            seq = ledger.handoff(t,case_id,person["id"],body.key,body.text)
         except PermissionError as exc:
             raise HTTPException(403,str(exc)) from exc
-        return {"owner":body.key}
+        return {"awaiting_member":body.key, "offer_seq":seq}
+
+    @app.post("/api/cases/{case_id}/handoff/{seq}")
+    def answer_handoff(case_id: str, seq: int, accept: bool, person=Depends(principal)):
+        tenant = case_access(person, case_id)
+        if person["role"] not in {"edit","admin"}:
+            raise HTTPException(403)
+        try:
+            return {"owner":ledger.answer_handoff(tenant,case_id,person["id"],seq,accept)}
+        except PermissionError as exc:
+            raise HTTPException(409,str(exc)) from exc
 
     @app.put("/api/cases/{case_id}/takeover")
     def takeover(case_id: str, enabled: bool, person=Depends(principal)):

@@ -175,3 +175,7 @@ The overview filters visible cases by owner, attention needed and closure, and l
 结案时保存报告正文。编辑者仍能在原工单右侧署名追问，总控可读取结案依据及已经共享的验证回执。后续对话显示在时间线上，原报告仍可按当时内容下载。结案后尝试再派员工、读取现场或批准另一项现场操作时，服务端会拒绝；新的现场调查可以另建任务。升级前已结案的工单按当时的事件范围重建历史报告。
 
 A verified closure stores the report in the same transaction. Follow-up questions can refer to the archived evidence while the original report stays available. Closed cases reject further site operations.
+
+交班分两步。负责人填写接班成员和遗留事项，接班人可以从首页「待人工处理」打开同案，确认后才成为负责人。等待期间暂停新派工和新的现场指令，仍可阅读证据。发起人和接班人都能取消；收回被邀请人的本案访问时，旧确认链接也会失效。若本案处于人工接管，交班成功后由新负责人接续。
+
+A handoff requires the named recipient to accept the current offer. Its temporary case access ends on cancellation or revocation. Confirming it preserves the operator history and transfers an existing manual hold.

@@ -1,13 +1,14 @@
 import React,{useEffect,useState} from 'react';
 
 type Summary={id:string;goal:string;updated:string;origin:string;pending:number;waiting:boolean;scope:string[];evidence_count:number;
-  active:number;unsettled:number;closed:boolean;has_execution:boolean;mine:boolean;owner:string|null};
+  active:number;handoff:boolean;unsettled:number;closed:boolean;has_execution:boolean;mine:boolean;owner:string|null};
 type Ready={model:string;chief:boolean;workers:number;connectors:number;channel_bindings:number};
 type Props={api:(path:string)=>Promise<any>;select:(id:string)=>void;manage:boolean;navigate:(page:string)=>void};
 const t=(zh:string,en:string)=>document.documentElement.lang==='en'?en:zh;
 
 function stage(c:Summary) {
   if(c.unsettled)return t('待核查现场','Check site receipt');
+  if(c.handoff)return t('等待接班确认','Awaiting handoff');
   if(c.pending)return t('待审批','Awaiting approval');
   if(c.closed)return t('已结案','Closed');
   if(c.waiting)return t('员工等待确认','Worker awaiting confirmation');
@@ -31,7 +32,7 @@ export function Overview({api,select,manage,navigate}:Props){
     ['open',t('未结案','Open')],['closed',t('已结案','Closed')],
   ];
   const normalized=search.trim().toLowerCase();
-  const visible=cases.filter(c=>(filter==='all'||(filter==='mine'&&c.mine)||(filter==='review'&&(c.waiting||c.unsettled||c.pending))
+  const visible=cases.filter(c=>(filter==='all'||(filter==='mine'&&c.mine)||(filter==='review'&&(c.waiting||c.unsettled||c.pending||c.handoff))
     ||(filter==='open'&&!c.closed)||(filter==='closed'&&c.closed))&&(!normalized||
     [c.id,c.goal,c.owner,...c.scope].join(' ').toLowerCase().includes(normalized)));
   return <article><h1>值班总览</h1><div className="metrics">

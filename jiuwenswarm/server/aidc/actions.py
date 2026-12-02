@@ -65,6 +65,8 @@ class Actions:
 
     def require_auto(self, db, case):
         self.ledger.require_open(db, case)
+        if db.execute("SELECT 1 FROM shift_offers WHERE case_id=?", (case,)).fetchone():
+            raise PermissionError("交班等待确认，暂停新的现场处置")
         if db.execute("SELECT 1 FROM site_takeovers WHERE case_id=?", (case,)).fetchone():
             raise PermissionError("现场已由人工接管，新的处置指令已暂停")
 

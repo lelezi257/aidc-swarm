@@ -7,7 +7,8 @@ def overview(ledger, tenant, member, admin):
         rows = db.execute("""
             WITH visible AS (
                 SELECT c.* FROM cases c WHERE c.tenant=? AND (? OR EXISTS(
-                    SELECT 1 FROM members m WHERE m.case_id=c.id AND m.principal=?))
+                    SELECT 1 FROM members m WHERE m.case_id=c.id AND m.principal=?) OR EXISTS(
+                    SELECT 1 FROM shift_offers s WHERE s.case_id=c.id AND s.recipient=?))
             ), activity AS (
                 SELECT e.case_id,MAX(e.seq) AS last_seq,
                     MAX(CASE WHEN e.kind='case.closed' THEN e.seq ELSE 0 END) AS closed_seq,
@@ -27,7 +28,7 @@ def overview(ledger, tenant, member, admin):
                 FROM visible v JOIN site_actions a ON a.case_id=v.id GROUP BY a.case_id
             )
             SELECT v.id,v.goal,v.origin,l.kind AS last_event,l.at AS updated,a.evidence_count,
-                COALESCE(work.active,0) AS active,COALESCE(work.waiting,0) AS waiting,
+                EXISTS(SELECT 1 FROM shift_offers s WHERE s.case_id=v.id) AS handoff, COALESCE(work.active,0) AS active,COALESCE(work.waiting,0) AS waiting,
                 COALESCE(actions.pending,0) AS pending,COALESCE(actions.unsettled,0) AS unsettled,
                 a.closed_seq>a.executed_seq AS closed,a.executed_seq>0 AS has_execution,
                 (SELECT principal FROM members WHERE case_id=v.id AND level='owner') AS owner,
@@ -35,7 +36,7 @@ def overview(ledger, tenant, member, admin):
             FROM visible v JOIN activity a ON a.case_id=v.id JOIN events l ON l.seq=a.last_seq
             LEFT JOIN actions ON actions.case_id=v.id LEFT JOIN work ON work.case_id=v.id
             ORDER BY a.last_seq DESC
-        """, (tenant, admin, member))
+        """, (tenant, admin, member, member))
         items = []
         for row in rows:
             item = dict(row)

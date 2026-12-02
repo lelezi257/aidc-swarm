@@ -25,6 +25,11 @@ class CaseLedger:
                 CREATE TABLE IF NOT EXISTS case_site_bindings (
                     case_id TEXT NOT NULL REFERENCES cases(id), signature TEXT NOT NULL,
                     PRIMARY KEY(case_id,signature));
+                CREATE TABLE IF NOT EXISTS shift_offers (
+                    case_id TEXT PRIMARY KEY REFERENCES cases(id), offered_by TEXT NOT NULL,
+                    recipient TEXT NOT NULL, event_seq INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS site_takeovers (
+                    case_id TEXT PRIMARY KEY REFERENCES cases(id), actor TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS members (
                     case_id TEXT NOT NULL REFERENCES cases(id), principal TEXT NOT NULL,
                     level TEXT NOT NULL CHECK(level IN ('owner','edit','view')),
@@ -151,6 +156,9 @@ class CaseLedger:
                 raise PermissionError("No active chief request or eligible worker")
             case_id = turn["case_id"]
             self.require_open(db, case_id)
+            if db.execute("SELECT 1 FROM shift_offers WHERE case_id=? UNION ALL "
+                          "SELECT 1 FROM site_takeovers WHERE case_id=?", (case_id,case_id)).fetchone():
+                raise PermissionError("人工接管或交班期间暂停新派工，请先确认当前负责人")
             key = self.key(turn["id"], worker, question.strip())
             return self.enqueue(db, case_id, key, worker, key, question.strip(), turn["id"], "delegation")
 
@@ -225,18 +233,18 @@ class CaseLedger:
     def membership(self, tenant: str, case_id: str, principal: str) -> dict | None:
         with self.transaction() as db:
             row = db.execute("""
-                SELECT m.level,
+                SELECT COALESCE(m.level, CASE WHEN s.recipient=? THEN 'view' END) AS level,
+                  s.recipient AS awaiting_member,s.event_seq AS offer_seq,
                   (SELECT principal FROM members WHERE case_id=c.id AND level='owner') AS owner
                 FROM cases c LEFT JOIN members m ON m.case_id=c.id AND m.principal=?
+                LEFT JOIN shift_offers s ON s.case_id=c.id
                 WHERE c.tenant=? AND c.id=?
-            """, (principal, tenant, case_id)).fetchone()
+            """, (principal, principal, tenant, case_id)).fetchone()
             return dict(row) if row else None
 
     def level(self, tenant: str, case_id: str, principal: str) -> str | None:
-        with self.transaction() as db:
-            r = db.execute("SELECT m.level FROM members m JOIN cases c ON c.id=m.case_id "
-                           "WHERE c.tenant=? AND c.id=? AND m.principal=?",(tenant,case_id,principal)).fetchone()
-            return r["level"] if r else None
+        membership = self.membership(tenant, case_id, principal)
+        return membership["level"] if membership else None
 
     def share(self, tenant: str, case_id: str, actor: str, subject: str, level: str) -> None:
         if level not in {"none","view","edit"}:
@@ -247,6 +255,10 @@ class CaseLedger:
             if not owner or actor == subject:
                 raise PermissionError("Only the case owner can change collaborators")
             db.execute("DELETE FROM members WHERE case_id=? AND principal=?", (case_id,subject))
+            if level == "none" and db.execute("DELETE FROM shift_offers WHERE case_id=? AND recipient=?",
+                                               (case_id, subject)).rowcount:
+                self.event(db, case_id, self.key(case_id, "intake"), "case.handoff_cancelled",
+                           {"actor": actor, "to": subject})
             if level != "none":
                 db.execute("INSERT INTO members VALUES(?,?,?)",(case_id,subject,level))
             self.event(db,case_id,self.key(case_id,"intake"),"access.changed",{"actor":actor,"member":subject,"level":level})
@@ -354,15 +366,39 @@ class CaseLedger:
                        "DO UPDATE SET level='owner'",(case_id,actor))
             self.event(db,case_id,self.key(case_id,"intake"),"case.claimed",{"owner":actor})
 
-    def handoff(self,tenant: str,case_id: str,actor: str,recipient: str,notes: str) -> None:
+    def handoff(self, tenant: str, case_id: str, actor: str, recipient: str, notes: str) -> int:
         with self.transaction() as db:
-            row = db.execute("SELECT 1 FROM members m JOIN cases c ON c.id=m.case_id "
-                             "WHERE c.tenant=? AND c.id=? AND m.principal=? AND m.level='owner'",
-                             (tenant,case_id,actor)).fetchone()
-            if not row or actor==recipient:
-                raise PermissionError("Handoff requires the current owner and another recipient")
-            db.execute("UPDATE members SET level='edit' WHERE case_id=? AND principal=?", (case_id,actor))
-            db.execute("INSERT INTO members VALUES(?,?,'owner') ON CONFLICT(case_id,principal) DO UPDATE SET level='owner'",
-                       (case_id,recipient))
-            self.event(db,case_id,self.key(case_id,"intake"),"case.handed_off",
-                       {"from":actor,"to":recipient,"notes":notes})
+            owner = db.execute("SELECT 1 FROM members m JOIN cases c ON c.id=m.case_id WHERE c.tenant=? "
+                               "AND c.id=? AND m.principal=? AND m.level='owner'", (tenant,case_id,actor)).fetchone()
+            if not owner or actor == recipient:
+                raise PermissionError("Only the current owner may invite another member")
+            offer = db.execute("SELECT e.payload,s.event_seq FROM shift_offers s JOIN events e ON e.seq=s.event_seq "
+                               "WHERE s.case_id=?", (case_id,)).fetchone()
+            payload = {"from":actor,"to":recipient,"notes":notes}
+            if offer and json.loads(offer["payload"]) == payload:
+                return offer["event_seq"]
+            seq = self.event(db,case_id,self.key(case_id,"intake"),"case.handoff_offered",payload)
+            db.execute("INSERT INTO shift_offers VALUES (?,?,?,?) ON CONFLICT(case_id) DO UPDATE SET "
+                       "offered_by=excluded.offered_by,recipient=excluded.recipient,event_seq=excluded.event_seq",
+                       (case_id,actor,recipient,seq))
+            return seq
+
+    def answer_handoff(self, tenant: str, case_id: str, actor: str, seq: int, accept: bool) -> str:
+        with self.transaction() as db:
+            offer = db.execute("SELECT s.* FROM shift_offers s JOIN cases c ON c.id=s.case_id "
+                               "JOIN members m ON m.case_id=c.id AND m.principal=s.offered_by AND m.level='owner' "
+                               "WHERE c.tenant=? AND c.id=? AND s.event_seq=?", (tenant,case_id,seq)).fetchone()
+            if not offer or actor not in {offer["recipient"],offer["offered_by"]}:
+                raise PermissionError("交班请求已更新或不属于当前成员")
+            before, after = offer["offered_by"], offer["recipient"]
+            if accept and actor != after:
+                raise PermissionError("请由指定接班人确认")
+            db.execute("DELETE FROM shift_offers WHERE case_id=?", (case_id,))
+            if accept:
+                db.execute("UPDATE members SET level='edit' WHERE case_id=? AND principal=?", (case_id,before))
+                db.execute("INSERT INTO members VALUES(?,?,'owner') ON CONFLICT(case_id,principal) DO UPDATE SET "
+                           "level='owner'", (case_id,after))
+                db.execute("UPDATE site_takeovers SET actor=? WHERE case_id=? AND actor=?", (after,case_id,before))
+            self.event(db,case_id,self.key(case_id,"intake"),"case.handed_off" if accept else "case.handoff_cancelled",
+                       {"from":before,"to":after,"actor":actor,"offer_seq":seq})
+            return after if accept else before

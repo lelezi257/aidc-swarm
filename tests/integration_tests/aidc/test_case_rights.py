@@ -39,6 +39,21 @@ def test_same_site_admin_and_case_owner_permissions(tmp_path, monkeypatch):
     assert engineer.get(base+"/assignments").status_code==404
     assert engineer.get(base+"/report").status_code==404
 
+    offer = owner.post(base+"/handoff",json={"key":"engineer","text":"Verify disk latency"}).json()
+    seq = offer["offer_seq"]
+    assert engineer.get(base+"/access").json()["owner"] == "owner"
+    assert engineer.get("/api/overview").json()[0]["handoff"]
+    assert owner.post(f"{base}/handoff/{seq}?accept=true").status_code == 409
+    assert other.post(f"{base}/handoff/{seq}?accept=true").status_code == 404
+    assert owner.put(base+"/members/engineer?level=none").is_success
+    assert engineer.post(f"{base}/handoff/{seq}?accept=true").status_code == 404
+    new = owner.post(base+"/handoff",json={"key":"engineer","text":"Review fresh evidence"}).json()["offer_seq"]
+    assert engineer.post(f"{base}/handoff/{seq}?accept=true").status_code == 409
+    assert engineer.post(f"{base}/handoff/{new}?accept=true").json()["owner"] == "engineer"
+    assert not owner.get(base+"/access").json()["manage"]
+    assert engineer.get(base+"/access").json()["manage"]
+
+
 
 def test_resource_publication_keeps_memory_and_rejects_stale_editor(tmp_path, monkeypatch):
     person=dict(id="maintainer",role="admin",tenant="west",token=secrets.token_urlsafe(32))
