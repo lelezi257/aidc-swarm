@@ -45,6 +45,14 @@ def verify(ledger, tenant, case, actor):
         def last(kind):
             return next((r for r in reversed(rows) if r["kind"] == kind), None)
 
+        unsettled = set()
+        for row in rows:
+            if row["kind"] in {"action.approved", "action.unknown"}:
+                unsettled.add(json.loads(row["payload"])["id"])
+            elif row["kind"] in {"action.executed", "action.denied", "action.failed"}:
+                unsettled.discard(json.loads(row["payload"])["id"])
+        if unsettled:
+            raise ValueError("仍有现场动作在途或结果未知，须先逐项核查")
         action = last("action.executed")
         if not action:
             raise ValueError("没有已执行的现场动作")

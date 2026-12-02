@@ -156,3 +156,9 @@ generated: true
 | ID / 文档 | 类型 | 标题 | 作者 | 模块 | 代码文件 | 关联 D |
 |---|---|---|---|---|---|---|
 | [S_01_multimodal-tool-loading](jiuwenswarm/server/runtime/agent_adapter/S_01_multimodal-tool-loading.md) | S | Work / Code 多模态工具加载契约 | 待确认 | — | — | — |
+
+## AIDC Swarm
+
+| 文档 | 类型 | 标题 | 作者 | 模块 | 文件 | 设计 |
+| --- | --- | --- | --- | --- | --- | --- |
+| [S_01_scene-command-receipts](jiuwenswarm/server/aidc/S_01_scene-command-receipts.md) | S | AIDC 现场处置与回执契约 | lzc | jiuwenswarm/server/aidc | jiuwenswarm/server/aidc/actions.py, jiuwenswarm/server/aidc/verification.py, jiuwenswarm/server/aidc/report.py | — |

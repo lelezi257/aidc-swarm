@@ -23,6 +23,7 @@ from jiuwenswarm.server.aidc.channels import ChannelBindings
 from jiuwenswarm.server.aidc.verification import verify
 from jiuwenswarm.server.aidc.cases import CaseLedger
 from jiuwenswarm.server.aidc.experience import ExperienceLibrary
+from jiuwenswarm.server.aidc.report import render_report
 from jiuwenswarm.server.aidc.models import ModelProfiles
 from jiuwenswarm.server.aidc.alerts import Notification, ingest
 from jiuwenswarm.server.aidc.connectors import configured, discover
@@ -437,13 +438,18 @@ def create_app() -> FastAPI:
         return actions.options(case_access(person,case_id),case_id)
 
     @app.put("/api/cases/{case_id}/scene")
-    def scene(case_id: str,enabled: bool,person=Depends(principal)):
+    def scene(case_id: str,enabled: bool,request: Request,person=Depends(principal)):
         case_access(person,case_id,edit=True)
+        if enabled and "approve" not in person.get("grants", []):
+            raise HTTPException(403, "开启现场 Edit 需要本案编辑权和动作批准权限")
         try:
-            actions.edit(case_id,person["id"],enabled)
+            session = request.headers.get("X-AIDC-Scene") or secrets.token_urlsafe(24)
+            if not session.isascii() or not 16 <= len(session) <= 128:
+                raise HTTPException(422, "现场会话标识无效")
+            actions.edit(case_id,person["id"],enabled,session)
         except PermissionError as exc:
             raise HTTPException(409, str(exc)) from exc
-        return {"edit":enabled}
+        return {"edit":enabled, "session":session}
 
     @app.post("/api/cases/{case_id}/proposals")
     def propose(case_id: str,server: str,binding: str,person=Depends(principal)):
@@ -466,11 +472,32 @@ def create_app() -> FastAPI:
                 raise PermissionError("需要生产动作批准权限")
         try:
             recheck()
-            return await actions.execute(t,case_id,person["id"],action_id,recheck)
+            return await actions.execute(t,case_id,person["id"],action_id,recheck,request.headers.get("X-AIDC-Scene",""))
         except PermissionError as exc:
             raise HTTPException(403,str(exc)) from exc
         except KeyError as exc:
             raise HTTPException(404) from exc
+
+    @app.post("/api/cases/{case_id}/actions/{action_id}/reconcile")
+    async def reconcile(case_id: str, action_id: str, request: Request, person=Depends(principal)):
+        tenant = case_access(person, case_id, edit=True)
+        def recheck():
+            try:
+                current = principal(request)
+                case_access(current, case_id, edit=True)
+            except HTTPException as exc:
+                raise PermissionError("案件访问权限已撤回") from exc
+            if (current["tenant"], current["id"]) != (tenant, person["id"]) or "approve" not in current.get("grants", []):
+                raise PermissionError("现场对账需要本案批准权限")
+        try:
+            recheck()
+            return await actions.reconcile(tenant, case_id, person["id"], action_id, recheck)
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except KeyError as exc:
+            raise HTTPException(404) from exc
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
 
     @app.get("/api/cases/{case_id}/executions")
     def executions(case_id: str, person=Depends(principal)):
@@ -497,10 +524,6 @@ def create_app() -> FastAPI:
     @app.get("/api/cases/{case_id}/report",response_class=PlainTextResponse)
     def report(case_id: str, person=Depends(principal)):
         events = history(case_id,person)
-        lines = ["# " + case_id, "", "以下为宿主执行记录。员工回复保留原文。", ""]
-        for event in events:
-            lines.extend([f"## {event['seq']} · {event['kind']} · {event['at']} UTC",
-                          event["payload"], ""])
-        return "\n".join(lines)
+        return render_report(case_id, events, executions(case_id, person))
 
     return app

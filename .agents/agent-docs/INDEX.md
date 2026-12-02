@@ -486,3 +486,10 @@ generated: true
 | [B_20261026_1606_issue-5753-session-project-binding](bugfix/jiuwenswarm/server/runtime/session/B_20261026_1606_issue-5753-session-project-binding.md) | B | Issue #5753：普通会话发送消息后混入全局项目目录 | 待确认 | — | — | 待核实 |
 | [B_20261026_2035_gateway-contract-collection](bugfix/tests/unit_tests/common/B_20261026_2035_gateway-contract-collection.md) | B | Gateway 拆包后协议契约测试无法收集 | 待确认 | — | — | 待核实 |
 | [S_01_multimodal-tool-loading](specs/jiuwenswarm/server/runtime/agent_adapter/S_01_multimodal-tool-loading.md) | S | Work / Code 多模态工具加载契约 | 待确认 | — | — | — |
+
+## AIDC Swarm
+
+| 文档 | 类型 | 标题 | 作者 | 模块 | 文件 | 设计 |
+| --- | --- | --- | --- | --- | --- | --- |
+| [F_20261203_0138_aidc-scene-reconciliation](features/F_20261203_0138_aidc-scene-reconciliation.md) | F | AIDC 按原动作编号核对未知结果 | lzc | jiuwenswarm/server/aidc | jiuwenswarm/server/aidc/actions.py, tests/integration_tests/aidc/test_action_receipts.py | 无独立 D：实现工作区 AIDC Swarm 产品技术方案 G3 既定的回执丢失分支。 |
+| [S_01_scene-command-receipts](specs/jiuwenswarm/server/aidc/S_01_scene-command-receipts.md) | S | AIDC 现场处置与回执契约 | lzc | jiuwenswarm/server/aidc | jiuwenswarm/server/aidc/actions.py, jiuwenswarm/server/aidc/verification.py, jiuwenswarm/server/aidc/report.py | — |

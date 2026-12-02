@@ -14,14 +14,14 @@ def test_readonly_without_approval_and_replay_cannot_double_write(tmp_path,monke
     case=ledger.open("west","web","id","service down","chief",{})
     cfg=tmp_path/"mcp.json"
     cfg.write_text(json.dumps({"west":{"adapter":{"actions":[{"id":"start","description":"start instance",
-        "cases":[case],"scope":"this instance","method":"start","arguments":{"instance":"1"}}]}}}))
+        "cases":[case],"scope":"this instance","method":"start","acknowledgement":[{"path":["finished"],"equals":True}],"arguments":{"instance":"1"}}]}}}))
     monkeypatch.setenv("AIDC_CONNECTORS_FILE",str(cfg))
     actions=Actions(ledger)
     proposal=actions.propose("west",case,"a","adapter","start")
     writes=[]
     async def call_tool(method,arguments):
         writes.append((method,arguments))
-        return SimpleNamespace(isError=False,model_dump=lambda **kwargs:{"accepted":True})
+        return SimpleNamespace(isError=False,model_dump=lambda **kwargs:{"finished":True})
     @asynccontextmanager
     async def connected(_):
         yield SimpleNamespace(call_tool=call_tool)
@@ -87,3 +87,25 @@ def test_takeover_between_approval_and_dispatch_preserves_external_state(tmp_pat
         controller.edit(case,"operator",True)
     controller.takeover(case,"oncall",False)
     controller.edit(case,"operator",True)
+    replacement = controller.propose("west",case,"operator","site","recover")
+    assert replacement != proposal
+    assert controller.propose("west",case,"operator","site","recover") == replacement
+    assert asyncio.run(controller.execute("west",case,"operator",proposal,lambda:None))["state"]=="denied"
+
+
+def test_expiry_during_connection_blocks_external_write(tmp_path, monkeypatch):
+    ledger = CaseLedger(tmp_path/"site.db")
+    case = ledger.open("west","web","case","restart","chief",{})
+    service = Actions(ledger)
+    entry = {"id":"start","scope":"node","description":"start","method":"start","arguments":{},"cases":[case]}
+    monkeypatch.setattr("jiuwenswarm.server.aidc.actions.configured", lambda t: {"s":{"actions":[entry]}})
+    ident = service.propose("west",case,"operator","s","start")
+    service.edit(case,"operator",True,"window-one")
+    @asynccontextmanager
+    async def connected(_):
+        with ledger.transaction() as db:
+            db.execute("UPDATE edit_sessions SET expires=0")
+        yield object()
+    monkeypatch.setattr("jiuwenswarm.server.aidc.actions.connected",connected)
+    assert asyncio.run(service.execute("west",case,"operator",ident,lambda:None,"window-one"))["state"]=="denied"
+    assert all(e["kind"]!="action.dispatching" for e in ledger.history("west",case))

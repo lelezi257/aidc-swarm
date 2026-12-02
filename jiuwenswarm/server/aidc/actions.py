@@ -1,7 +1,10 @@
 """Case-bound, operator-approved actions with no implicit retry of external writes."""
+import asyncio
 import hashlib
 import json
+import time
 
+from jiuwenswarm.server.aidc.verification import matches
 from jiuwenswarm.server.aidc.connectors import configured, connected
 
 
@@ -16,10 +19,13 @@ class Actions:
                     approver TEXT, receipt TEXT, UNIQUE(case_id,server,binding,digest));
                 CREATE TABLE IF NOT EXISTS site_takeovers (
                     case_id TEXT PRIMARY KEY REFERENCES cases(id), actor TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS scene_edit (
-                    case_id TEXT NOT NULL REFERENCES cases(id), member TEXT NOT NULL, enabled INTEGER NOT NULL,
-                    PRIMARY KEY(case_id,member));
+                CREATE TABLE IF NOT EXISTS edit_sessions (
+                    case_id TEXT NOT NULL REFERENCES cases(id), member TEXT NOT NULL, session_id TEXT NOT NULL,
+                    expires REAL NOT NULL, PRIMARY KEY(case_id,member,session_id));
             """)
+            columns = {column[1] for column in db.execute("PRAGMA table_info(site_actions)")}
+            if "plan_digest" not in columns:
+                db.execute("ALTER TABLE site_actions ADD COLUMN plan_digest TEXT")
 
     def options(self,t,case):
         return [{"server":name,"binding":a["id"],"description":a["description"],"scope":a["scope"]}
@@ -29,8 +35,13 @@ class Actions:
         c=configured(t).get(server,{})
         for a in c.get("actions",[]):
             if a["id"]==binding and case in a.get("cases",[]):
-                digest=hashlib.sha256(json.dumps([c.get("url"),c.get("command"),c.get("args"),a],
-                                                sort_keys=True).encode()).hexdigest()
+                identity = [c.get("url"), c.get("command"), c.get("args"), a]
+                if a.get("acknowledgement") or a.get("reconciliation"):
+                    # Bind the destination and query contract as well as the mutating tool.
+                    identity.append({k: v for k, v in c.items() if k not in {"actions", "reads"}})
+                    read_id = a.get("reconciliation", {}).get("read_binding")
+                    identity.extend(read for read in c.get("reads", []) if read.get("id") == read_id)
+                digest = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
                 return c,a,digest
         raise PermissionError("此动作没有绑定到本案")
 
@@ -41,7 +52,7 @@ class Actions:
                 raise PermissionError("已有其他值班人接管")
             if enabled:
                 db.execute("INSERT OR IGNORE INTO site_takeovers VALUES(?,?)", (case, actor))
-                db.execute("UPDATE scene_edit SET enabled=0 WHERE case_id=?", (case,))
+                db.execute("DELETE FROM edit_sessions WHERE case_id=?", (case,))
             elif existing:
                 db.execute("DELETE FROM site_takeovers WHERE case_id=?", (case,))
             if bool(existing) != enabled:
@@ -54,62 +65,155 @@ class Actions:
         if db.execute("SELECT 1 FROM site_takeovers WHERE case_id=?", (case,)).fetchone():
             raise PermissionError("现场已由人工接管，新的处置指令已暂停")
 
-    def edit(self,case,actor,enabled):
+    def edit(self, case, actor, enabled, session="internal"):
         with self.ledger.transaction() as db:
+            db.execute("DELETE FROM edit_sessions WHERE expires <= ?", (time.time(),))
             if enabled:
                 self.require_auto(db, case)
-            db.execute("INSERT INTO scene_edit VALUES(?,?,?) ON CONFLICT(case_id,member) "
-                       "DO UPDATE SET enabled=excluded.enabled",(case,actor,int(enabled)))
+                db.execute("INSERT INTO edit_sessions VALUES(?,?,?,?) ON CONFLICT(case_id,member,session_id) "
+                           "DO UPDATE SET expires=excluded.expires", (case, actor, session, time.time() + 900))
+            else:
+                db.execute("DELETE FROM edit_sessions WHERE case_id=? AND member=? AND session_id=?",
+                           (case, actor, session))
             self.ledger.event(db,case,self.ledger.key(case,"intake"),"scene.mode",{"actor":actor,"edit":enabled})
+
+    @staticmethod
+    def require_edit(db, case, actor, session):
+        active = db.execute("SELECT 1 FROM edit_sessions WHERE case_id=? AND member=? AND session_id=? "
+                            "AND expires>?", (case, actor, session, time.time())).fetchone()
+        if not active:
+            raise PermissionError("请在当前任务窗口启用现场 Edit，有效期为 15 分钟")
 
     def propose(self,t,case,actor,server,binding):
         _,entry,digest=self.binding(t,case,server,binding)
-        ident=self.ledger.key(case,server,binding,digest)
         with self.ledger.transaction() as db:
-            new=db.execute("INSERT OR IGNORE INTO site_actions VALUES(?,?,?,?,?,'proposed',?,NULL,NULL)",
-                           (ident,case,server,binding,digest,actor)).rowcount
-            if new:
-                self.ledger.event(db,case,self.ledger.key(case,"intake"),"action.proposed",
-                                  {"id":ident,"scope":entry["scope"],"description":entry["description"],
-                                   "verification":entry.get("verification",{})})
+            previous = db.execute(
+                "SELECT id,state,receipt FROM site_actions WHERE case_id=? AND server=? AND binding=? "
+                "AND COALESCE(plan_digest,digest)=? ORDER BY rowid DESC LIMIT 1", (case,server,binding,digest)
+            ).fetchone()
+            if previous:
+                proof = json.loads(previous["receipt"] or "{}")
+                if previous["state"] != "denied" or proof.get("never_dispatched") is not True:
+                    return previous["id"]
+                attempt = self.ledger.key(digest, previous["id"])
+            else:
+                attempt = digest
+            ident = self.ledger.key(case,server,binding,attempt)
+            db.execute(
+                "INSERT INTO site_actions(id,case_id,server,binding,digest,state,requester,plan_digest) "
+                "VALUES(?,?,?,?,?,'proposed',?,?)", (ident,case,server,binding,attempt,actor,digest)
+            )
+            self.ledger.event(db,case,self.ledger.key(case,"intake"),"action.proposed",
+                              {"id":ident,"scope":entry["scope"],"description":entry["description"],
+                               "supersedes":previous["id"] if previous else None,
+                               "verification":entry.get("verification",{})})
         return ident
 
-    async def execute(self,t,case,actor,ident,recheck):
+    async def execute(self,t,case,actor,ident,recheck,session="internal"):
         with self.ledger.transaction() as db:
             row=db.execute("SELECT * FROM site_actions WHERE id=? AND case_id=?", (ident,case)).fetchone()
             if not row:
                 raise KeyError("Unknown action")
             config,a,digest=self.binding(t,case,row["server"],row["binding"])
-            if digest!=row["digest"]:
+            if digest!=(row["plan_digest"] or row["digest"]):
                 raise PermissionError("动作配置已变化，请重新生成提案")
             self.require_auto(db, case)
-            mode=db.execute("SELECT enabled FROM scene_edit WHERE case_id=? AND member=?", (case,actor)).fetchone()
-            if not mode or not mode[0]:
-                raise PermissionError("请先在本案切换现场 Edit")
+            self.require_edit(db, case, actor, session)
             if row["state"]!="proposed":
                 return {"state":row["state"],"id":ident}
+            unresolved = db.execute("SELECT 1 FROM site_actions WHERE case_id=? AND server=? AND binding=? "
+                                    "AND id<>? AND state IN ('unknown','sending')",
+                                    (case,row["server"],row["binding"],ident)).fetchone()
+            if unresolved:
+                raise PermissionError("同一现场操作尚待核查，请先处理原动作")
             db.execute("UPDATE site_actions SET state='sending',approver=? WHERE id=?", (actor,ident))
             self.ledger.event(db,case,self.ledger.key(case,"intake"),"action.approved",{"id":ident,"by":actor})
+        dispatched = False
         try:
-            async with connected(config) as client:
+            async with asyncio.timeout(60), connected(config) as client:
                 recheck()
-                with self.ledger.transaction() as db:
-                    self.require_auto(db, case)
-                    if not db.execute("SELECT enabled FROM scene_edit WHERE case_id=? AND member=?",(case,actor)).fetchone()[0]:
-                        raise PermissionError("现场已切回 View")
                 if self.binding(t,case,row["server"],row["binding"])[2]!=digest:
                     raise PermissionError("动作绑定已变更")
-                result=await client.call_tool(a["method"],arguments=a["arguments"])
+                arguments = dict(a["arguments"])
+                if a.get("action_id_argument"):
+                    arguments[a["action_id_argument"]] = ident
+                with self.ledger.transaction() as db:
+                    self.require_auto(db, case)
+                    self.require_edit(db, case, actor, session)
+                    self.ledger.event(db,case,self.ledger.key(case,"intake"),"action.dispatching",{"id":ident})
+                dispatched = True
+                result=await client.call_tool(a["method"],arguments=arguments)
                 receipt=result.model_dump(mode="json",by_alias=True,exclude_none=True)
-                state="failed" if result.isError else "executed"
+                acknowledged = not result.isError and matches(receipt, a.get("acknowledgement", []))
+                state = "executed" if acknowledged else "unknown"
         except PermissionError:
-            state,receipt="denied",{"reason":"authorization changed before dispatch"}
+            state = "unknown" if dispatched else "denied"
+            receipt = {"never_dispatched": not dispatched,
+                       "reason": "permission error after dispatch" if dispatched else "authorization changed before dispatch"}
         except Exception as exc:
             state,receipt="unknown",{"reason":type(exc).__name__}
         with self.ledger.transaction() as db:
             db.execute("UPDATE site_actions SET state=?,receipt=? WHERE id=?", (state,json.dumps(receipt),ident))
             self.ledger.event(db,case,self.ledger.key(case,"intake"),"action."+state,{"id":ident,"receipt":receipt})
         return {"state":state,"id":ident}
+
+    async def reconcile(self, tenant, case, actor, ident, recheck):
+        """Query the registered read-only operation journal for one exact command."""
+        with self.ledger.transaction() as db:
+            row = db.execute("SELECT * FROM site_actions WHERE case_id=? AND id=?", (case, ident)).fetchone()
+            if not row:
+                raise KeyError("Unknown action")
+            if row["state"] != "unknown":
+                return {"id": ident, "state": row["state"]}
+        config, action, digest = self.binding(tenant, case, row["server"], row["binding"])
+        if digest != (row["plan_digest"] or row["digest"]):
+            raise PermissionError("此提案的现场配置已改变")
+        contract = action.get("reconciliation", {})
+        reads = [r for r in config.get("reads", []) if r["id"] == contract.get("read_binding")
+                 and r.get("scope") == action["scope"] and case in r.get("cases", [])]
+        if (len(reads) != 1 or not action.get("action_id_argument") or not contract.get("id_argument")
+                or not contract.get("id_path") or not contract.get("scope_path") or not contract.get("checks")):
+            raise ValueError("站点尚未为此提案配置按动作编号和对象查询的只读回执")
+        query = reads[0]
+        if any(binding.get("method") == query["method"] for binding in config.get("actions", [])):
+            raise ValueError("对账须使用独立的只读查询方法")
+        arguments = {**query.get("arguments", {}), contract["id_argument"]: ident}
+        checks = [*contract["checks"], {"path": contract["id_path"], "equals": ident},
+                  {"path": contract["scope_path"], "equals": action["scope"]}]
+        def check_access():
+            recheck()
+            current, _, current_digest = self.binding(tenant, case, row["server"], row["binding"])
+            if current_digest != digest or query not in current.get("reads", []):
+                raise PermissionError("现场查询授权已变更")
+        proof = {"id": ident, "actor": actor, "server": row["server"], "scope": action["scope"],
+                 "binding": query["id"], "method": query["method"]}
+        try:
+            async with asyncio.timeout(35), connected(config) as client:
+                check_access()
+                result = await client.call_tool(query["method"], arguments=arguments)
+                check_access()
+                receipt = result.model_dump(mode="json", by_alias=True, exclude_none=True)
+                encoded = json.dumps(receipt, ensure_ascii=False).encode()
+                if len(encoded) > 512000:
+                    raise ValueError("Receipt is too large")
+                proof.update(receipt=receipt, sha256=hashlib.sha256(encoded).hexdigest())
+                confirmed = not result.isError and matches(receipt, checks)
+        except PermissionError:
+            raise
+        except Exception as exc:
+            confirmed = False
+            proof["query_error"] = type(exc).__name__
+        check_access()
+        with self.ledger.transaction() as db:
+            state = db.execute("SELECT state FROM site_actions WHERE id=?", (ident,)).fetchone()[0]
+            if state == "unknown":
+                self.ledger.event(db, case, self.ledger.key(case, "intake"), "action.checked", proof)
+                if confirmed:
+                    state = "executed"
+                    db.execute("UPDATE site_actions SET state=?, receipt=? WHERE id=?", (state, json.dumps(proof), ident))
+                    self.ledger.event(db, case, self.ledger.key(case, "intake"), "action.executed",
+                                      {"id": ident, "confirmed_by": actor, "query_sha256": proof["sha256"]})
+        return {"id": ident, "state": state}
 
     def recover(self):
         """A process may have died on either side of an external acknowledgement."""

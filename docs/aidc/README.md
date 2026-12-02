@@ -60,3 +60,26 @@ Prometheus Alertmanager 的 webhook_configs 可以直接发送标准 v4 通知�
 工单展开「值班与交接」可认领告警、向指定成员交班，或由负责人接管现场。接管成功会撤销该案所有现场 Edit 并拦住尚未下发的指令；已经下发的动作继续查回执。恢复审批处置后，值班人须重新打开 Edit。
 
 在 Lima 使用隔离的 Docker 网络实测 Prometheus 3.4.1 规则触发、Alertmanager 0.28.1 通知与同案恢复消息；运行标识见 [alertmanager-run.json](alertmanager-run.json)。复演可在已构建产品镜像的 Linux Docker 主机运行 python3 tests/integration_tests/aidc/check_alertmanager.py。该检查采用可控的 Prometheus 表达式，结束时清理测试容器、卷与专用网络。它单独验证监控消息传输，云端 vLLM 演练的告警由专用测试探针发送。
+
+### 现场返回“结果未知”时如何接班
+
+在现场切到 Edit 的人须具备本案编辑权和批准资格。Edit 只在当前工单窗口生效，有效期 15 分钟。API 客户端从 PUT /api/cases/{id}/scene?enabled=true 的响应取得 session；批准和切回 View 时携带 X-AIDC-Scene。升级前已打开的 Edit 需重新开启。人工接管使本案全部窗口回到 View。若确认指令在下发前被拦截，重新生成提案会得到新编号，旧批准无法激活新提案。
+
+写工具正常返回后，适配器仍须按照站点发布的 acknowledgement 条件核对执行回执。未配置条件、工具报错、连接中断或条件不符，均进入“结果未知”。值班人可在现场点击「按原动作编号核查现场」。该入口只调用站点登记的只读查询，逐项比对当初的动作编号、资源和完成条件。缺少外部操作记录时保留待核查；查到实际执行后仍须独立员工复验业务才能结案。老提案保留原有时间线。
+
+例如，现场工具通过 MCP 文本返回 JSON，写动作接受 operation 参数，现场有按 operation 查执行记录的接口，可在动作绑定增加以下字段。journal 须是同一 MCP 服务已经发布的只读绑定，具有同案和相同 scope。
+
+```json
+{
+  "action_id_argument": "operation",
+  "acknowledgement": [{"path":["content",0,"text","$json","state"],"equals":"executed"}],
+  "reconciliation": {
+    "read_binding":"journal", "id_argument":"operation",
+    "id_path":["content",0,"text","$json","operation"],
+    "scope_path":["content",0,"text","$json","target"],
+    "checks":[{"path":["content",0,"text","$json","state"],"equals":"executed"}]
+  }
+}
+```
+
+The site action journal is optional. Without a matching acknowledgement, execution remains unknown. Reconciliation queries the original command ID and target through an authorized read binding. It never resends the write. Business recovery requires a separate verification receipt.
