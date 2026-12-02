@@ -1,14 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './console.css';
+import { Library } from './Library';
 import { Models } from './Models';
+import { SceneActions } from './SceneActions';
 
 type Task = { id: string; goal: string; origin: string };
 type Worker = { id: string; name: string; specialty: string; version?: string; chief: boolean };
 type Entry = { seq: number; delivery: string; kind: string; at: string; payload: string };
 const labels: Record<string, string> = {
   'intake.queued': 'HyperAgent 收到任务', 'delegation.queued': '总控已委派',
-  'host.accepted': '员工宿主已受理', 'host.ended': '执行已结束',
+  'host.accepted': '员工宿主已受理', 'evidence.collected':'现场证据已入案', 'host.paused':'等待确认', 'action.proposed':'待审提案', 'action.executed':'动作已执行，等待复验', 'host.ended': '执行已结束',
   'report.queued': '回报已送往总控队列', 'followup.queued': '值班员追加了问题',
 };
 function App() {
@@ -19,7 +21,7 @@ function App() {
   const [team, setTeam] = useState<Worker[]>([]);
   const [id, setId] = useState('');
   const [entries, setEntries] = useState<Entry[]>([]);
-  const [runs, setRuns] = useState<{event:string; execution:string; agent:string; kind:string; tool?:string; version:string}[]>([]);
+  const [runs, setRuns] = useState<{event:string; execution:string; agent:string; kind:string; tool?:string; version:string; referenced_documents?:string[]}[]>([]);
   const [input, setInput] = useState('');
   const [name, setName] = useState('');
   const [specialty, setSpecialty] = useState('');
@@ -63,14 +65,14 @@ function App() {
     {error && <aside role="alert">{error}</aside>}
     {!entered ? <section className="login"><h1>进入值班工作台</h1><label>站点访问凭据<input type="password" autoComplete="off" value={key} onChange={e => setKey(e.target.value)}/></label>
       <button disabled={pending} onClick={() => act(async () => { await api('cases'); setEntered(true); })}>进入</button></section> :
-    <main><nav><button onClick={() => select('')}>运维任务</button><button onClick={() => setPage('team')}>Agent 团队</button><button onClick={()=>setPage('models')}>模型与凭据</button>
+    <main><nav><button onClick={() => select('')}>运维任务</button><button onClick={() => setPage('team')}>Agent 团队</button><button onClick={()=>setPage('models')}>模型与凭据</button><button onClick={()=>setPage('library')}>Skill 与知识</button>
       {list.map(t => <button aria-current={t.id === id} key={t.id} onClick={() => select(t.id)}>{t.goal}<small>{t.origin} · {t.id.slice(0, 12)}</small></button>)}</nav>
-    {page === 'models' ? <Models api={api}/> : page === 'team' ? <article><h1>Agent 团队</h1><button disabled={pending} onClick={() => act(async () => { await api('team/chief', {}); })}>启用 HyperAgent</button>
+    {page === 'library' ? <Library api={api} token={key}/> : page === 'models' ? <Models api={api}/> : page === 'team' ? <article><h1>Agent 团队</h1><button disabled={pending} onClick={() => act(async () => { await api('team/chief', {}); })}>启用 HyperAgent</button>
       {team.map(w => <section key={w.id}><b>{w.name}</b><p>{w.specialty || '总控接收和分派任务'}</p><small>{w.version}</small></section>)}
       <h2>新增专项员工</h2><label>姓名<input value={name} onChange={e=>setName(e.target.value)}/></label>
       <label>职责与证据要求<textarea value={specialty} onChange={e=>setSpecialty(e.target.value)}/></label>
       <button disabled={pending || !name || !specialty} onClick={()=>act(async()=>{ await api('team',{name,specialty});setName('');setSpecialty('');})}>发布员工</button></article> :
-    <><article><h1>{task?.goal || '新建运维任务'}</h1>{id ? <><small>{id}</small><h2>原始执行轨迹</h2>{runs.map(r=><details key={r.event}><summary>{team.find(w=>w.id===r.agent)?.name || r.agent} · {r.tool || r.kind}</summary><small>{r.execution} · {r.version} · {r.kind}</small></details>)}
+    <><article><h1>{task?.goal || '新建运维任务'}</h1>{id ? <><small>{id}</small><SceneActions key={id} id={id} token={key} proposals={entries}/><h2>原始执行轨迹</h2>{runs.map(r=><details key={r.event}><summary>{team.find(w=>w.id===r.agent)?.name || r.agent} · {r.tool || r.kind}</summary><small>{r.execution} · {r.version} · {r.kind}</small>{r.referenced_documents?.map(ref=><code key={ref}>{ref}</code>)}</details>)}
       <button onClick={()=>act(async()=>{const r=await fetch('/api/cases/'+id+'/report',{headers:{Authorization:'Bearer '+key}});if(!r.ok) throw Error('报告无权读取');const url=URL.createObjectURL(await r.blob());const a=document.createElement('a');a.href=url;a.download=id+'.md';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);})}>下载工单报告</button><h2>执行时间线</h2>
       {entries.map(e=><details key={e.seq}><summary>{labels[e.kind] || e.kind} <small>{e.at} UTC</small></summary>
         <pre>{JSON.stringify(JSON.parse(e.payload),null,2)}</pre></details>)}</> :

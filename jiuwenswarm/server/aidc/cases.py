@@ -216,3 +216,39 @@ class CaseLedger:
             last = db.execute("SELECT kind FROM events WHERE delivery=? ORDER BY seq DESC LIMIT 1", (delivery,)).fetchone()
             if last and last[0] != "host.paused":
                 self.event(db,row["case_id"],delivery,"host.paused",{"reason":reason})
+
+    def evidence(self, tenant: str, request_id: str, employee: str, receipt: dict) -> None:
+        with self.transaction() as db:
+            row = db.execute("SELECT d.id,d.case_id FROM deliveries d JOIN cases c ON c.id=d.case_id "
+                             "WHERE c.tenant=? AND d.request_id=? AND d.agent=? AND d.terminal IS NULL",
+                             (tenant,request_id,employee)).fetchone()
+            if not row:
+                raise PermissionError("Evidence requires an active incident delivery")
+            self.event(db,row["case_id"],row["id"],"evidence.collected",receipt)
+
+    def claim(self, tenant: str, case_id: str, actor: str) -> None:
+        with self.transaction() as db:
+            case = db.execute("SELECT id FROM cases WHERE id=? AND tenant=? AND origin='alert'",(case_id,tenant)).fetchone()
+            if not case:
+                raise KeyError("Unknown alert")
+            owner = db.execute("SELECT principal FROM members WHERE case_id=? AND level='owner'",(case_id,)).fetchone()
+            if owner:
+                if owner[0] != actor:
+                    raise ValueError("Alert already assigned")
+                return
+            db.execute("INSERT INTO members VALUES(?,?,'owner') ON CONFLICT(case_id,principal) "
+                       "DO UPDATE SET level='owner'",(case_id,actor))
+            self.event(db,case_id,self.key(case_id,"intake"),"case.claimed",{"owner":actor})
+
+    def handoff(self,tenant: str,case_id: str,actor: str,recipient: str,notes: str) -> None:
+        with self.transaction() as db:
+            row = db.execute("SELECT 1 FROM members m JOIN cases c ON c.id=m.case_id "
+                             "WHERE c.tenant=? AND c.id=? AND m.principal=? AND m.level='owner'",
+                             (tenant,case_id,actor)).fetchone()
+            if not row or actor==recipient:
+                raise PermissionError("Handoff requires the current owner and another recipient")
+            db.execute("UPDATE members SET level='edit' WHERE case_id=? AND principal=?", (case_id,actor))
+            db.execute("INSERT INTO members VALUES(?,?,'owner') ON CONFLICT(case_id,principal) DO UPDATE SET level='owner'",
+                       (case_id,recipient))
+            self.event(db,case_id,self.key(case_id,"intake"),"case.handed_off",
+                       {"from":actor,"to":recipient,"notes":notes})

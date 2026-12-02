@@ -1,0 +1,168 @@
+{
+  "case": "OPS-1807f440e53c459da9ace771ba14aa6e",
+  "setup": "Dedicated cloud2 runc sandbox, vLLM CPU. Alert emitted by acceptance watcher; approval submitted by authenticated test client.",
+  "baseline_completion": "cmpl-d6f43ddb-2984-49d3-9059-9e9479d40f3f",
+  "recovered_completion": "cmpl-d784fda5-01ee-40e4-9279-f86fd2274d7b",
+  "http": 200,
+  "text": " blue, and the sky is blue.",
+  "method": "sandbox_request",
+  "evidence_sha256": "3a3c47c5b8a36cf524e446b3e561de86eba801705c3e16bbd00050e6fd1107d7",
+  "log": {
+    "bytes": 9409,
+    "sha256": "5834d73252ebef0c4524825d0c6fa82f3cc54dae3337b6f62cdef96b9bdefee7"
+  },
+  "actions_executed": 1,
+  "initial_verification": "Worker used the wrong tool selector and paused. A new message requested verification again.",
+  "events": [
+    {
+      "seq": 16,
+      "kind": "intake.queued",
+      "at": "2026-12-02 17:14:25"
+    },
+    {
+      "seq": 17,
+      "kind": "host.accepted",
+      "at": "2026-12-02 17:14:25"
+    },
+    {
+      "seq": 18,
+      "kind": "delegation.queued",
+      "at": "2026-12-02 17:14:28"
+    },
+    {
+      "seq": 19,
+      "kind": "host.accepted",
+      "at": "2026-12-02 17:14:28"
+    },
+    {
+      "seq": 20,
+      "kind": "evidence.collected",
+      "at": "2026-12-02 17:14:32"
+    },
+    {
+      "seq": 21,
+      "kind": "host.ended",
+      "at": "2026-12-02 17:14:33"
+    },
+    {
+      "seq": 22,
+      "kind": "action.proposed",
+      "at": "2026-12-02 17:14:33"
+    },
+    {
+      "seq": 23,
+      "kind": "scene.mode",
+      "at": "2026-12-02 17:14:33"
+    },
+    {
+      "seq": 24,
+      "kind": "action.approved",
+      "at": "2026-12-02 17:14:33"
+    },
+    {
+      "seq": 25,
+      "kind": "action.executed",
+      "at": "2026-12-02 17:14:33"
+    },
+    {
+      "seq": 26,
+      "kind": "evidence.collected",
+      "at": "2026-12-02 17:14:39"
+    },
+    {
+      "seq": 27,
+      "kind": "followup.queued",
+      "at": "2026-12-02 17:14:44"
+    },
+    {
+      "seq": 28,
+      "kind": "host.accepted",
+      "at": "2026-12-02 17:14:45"
+    },
+    {
+      "seq": 29,
+      "kind": "delegation.queued",
+      "at": "2026-12-02 17:14:48"
+    },
+    {
+      "seq": 30,
+      "kind": "host.accepted",
+      "at": "2026-12-02 17:14:48"
+    },
+    {
+      "seq": 31,
+      "kind": "host.ended",
+      "at": "2026-12-02 17:14:50"
+    },
+    {
+      "seq": 32,
+      "kind": "report.queued",
+      "at": "2026-12-02 17:14:50"
+    },
+    {
+      "seq": 33,
+      "kind": "host.ended",
+      "at": "2026-12-02 17:14:50"
+    },
+    {
+      "seq": 34,
+      "kind": "host.accepted",
+      "at": "2026-12-02 17:14:50"
+    },
+    {
+      "seq": 35,
+      "kind": "host.ended",
+      "at": "2026-12-02 17:14:56"
+    },
+    {
+      "seq": 36,
+      "kind": "host.paused",
+      "at": "2026-12-02 17:14:59"
+    },
+    {
+      "seq": 37,
+      "kind": "followup.queued",
+      "at": "2026-12-02 17:15:53"
+    },
+    {
+      "seq": 38,
+      "kind": "host.accepted",
+      "at": "2026-12-02 17:15:53"
+    },
+    {
+      "seq": 39,
+      "kind": "delegation.queued",
+      "at": "2026-12-02 17:15:57"
+    },
+    {
+      "seq": 40,
+      "kind": "host.accepted",
+      "at": "2026-12-02 17:15:57"
+    },
+    {
+      "seq": 41,
+      "kind": "host.ended",
+      "at": "2026-12-02 17:16:00"
+    },
+    {
+      "seq": 42,
+      "kind": "evidence.collected",
+      "at": "2026-12-02 17:16:01"
+    },
+    {
+      "seq": 43,
+      "kind": "host.ended",
+      "at": "2026-12-02 17:16:14"
+    },
+    {
+      "seq": 44,
+      "kind": "report.queued",
+      "at": "2026-12-02 17:16:14"
+    },
+    {
+      "seq": 45,
+      "kind": "host.accepted",
+      "at": "2026-12-02 17:16:15"
+    }
+  ]
+}

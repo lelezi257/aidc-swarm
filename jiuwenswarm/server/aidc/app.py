@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import secrets
+from dataclasses import replace
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -14,8 +15,11 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, SecretStr
 
+from jiuwenswarm.server.aidc.actions import Actions
 from jiuwenswarm.server.aidc.cases import CaseLedger
+from jiuwenswarm.server.aidc.experience import ExperienceLibrary
 from jiuwenswarm.server.aidc.models import ModelProfiles
+from jiuwenswarm.server.aidc.connectors import configured, discover
 from jiuwenswarm.server.aidc.runtime import pump_once
 from jiuwenswarm.server.jiuwenmate.agent_manager import AgentManager
 from jiuwenswarm.server.jiuwenmate.models import ColleagueSettings, CapabilitySelection
@@ -44,7 +48,16 @@ class ModelInput(BaseModel):
     api_key: SecretStr
 
 
+class Document(BaseModel):
+    kind: str
+    name: str
+    summary: str = Field(min_length=1,max_length=500)
+    source: str = Field(min_length=1,max_length=1000)
+    body: str = Field(min_length=1,max_length=64000)
+
+
 class Employee(BaseModel):
+    experience: list[str] = Field(default_factory=list,max_length=100)
     model_profile: int | None = None
     name: str = Field(min_length=1, max_length=80)
     specialty: str = Field(min_length=1, max_length=1000)
@@ -54,6 +67,8 @@ def create_app() -> FastAPI:
     root = Path(os.environ["JIUWENSWARM_DATA_DIR"]).resolve() / "aidc"
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     ledger = CaseLedger(root / "aidc.sqlite3")
+    actions = Actions(ledger)
+
     def members():
         identities = json.loads(Path(os.environ["AIDC_IDENTITIES_FILE"]).read_text())
         if any(not isinstance(p.get("token"), str) or len(p["token"]) < 24 or not p.get("tenant")
@@ -87,6 +102,7 @@ def create_app() -> FastAPI:
                  "model_name": os.environ["AIDC_MODEL"], "api_base": os.environ["AIDC_MODEL_URL"],
                  "api_key": os.environ["AIDC_MODEL_KEY"].strip()}, "model_config_obj": {"model": os.environ["AIDC_MODEL"]}}]
 
+    library = ExperienceLibrary(root)
     profiles = ModelProfiles(root)
     provider = ConfiguredModelProvider(lambda: profiles.entries(models))
 
@@ -100,7 +116,7 @@ def create_app() -> FastAPI:
 
     db = root / "agents.sqlite3"
     service = PersistentAgentService(PersistentAgentRepository(db), TemplateStore(root / "templates"),
-                                     models=provider, windows=WindowBackendStore(db))
+                                     models=provider, resources=library.catalog, windows=WindowBackendStore(db))
     manager = AgentManager.create_default(service, root)
 
     async def dispatch():
@@ -129,6 +145,41 @@ def create_app() -> FastAPI:
     @app.get("/")
     def home():
         return FileResponse(Path(__file__).with_name("index.html"))
+
+    @app.get("/api/connectors")
+    def connectors(t=Depends(roles("admin","edit","view"))):
+        return [{"name":name,"transport":c["transport"],"reads":[v["id"] for v in c.get("reads",[])]}
+                for name,c in configured(t).items()]
+
+    @app.post("/api/connectors/{name}/discover")
+    async def discover_tools(name: str,t=Depends(roles("admin"))):
+        if name not in configured(t):
+            raise HTTPException(404)
+        try:
+            return await discover(t,name)
+        except Exception as exc:
+            raise HTTPException(502,type(exc).__name__) from exc
+
+    @app.get("/api/library")
+    def library_index(t=Depends(roles("admin","edit","view"))):
+        return library.index(t)
+
+    @app.post("/api/library")
+    def publish_doc(body: Document,t=Depends(roles("admin"))):
+        try:
+            return {"ref":library.publish(t,body.kind,body.name,body.summary,body.source,body.body)}
+        except ValueError as exc:
+            raise HTTPException(422,str(exc)) from exc
+
+    @app.put("/api/team/{agent}/experience")
+    def bind_experience(agent: str,refs: list[str],t=Depends(roles("admin"))):
+        try:
+            bindings=library.select(t,refs)
+        except ValueError as exc:
+            raise HTTPException(422,str(exc)) from exc
+        current=service.read_settings(t,agent)
+        service.update_settings(t,agent,replace(current,capabilities=replace(current.capabilities,**bindings)))
+        return {"version":service.publish(t,agent).config_version}
 
     @app.get("/api/models")
     def model_list(t=Depends(roles("admin","edit","view"))):
@@ -172,7 +223,7 @@ def create_app() -> FastAPI:
 
     @app.post("/api/team")
     def worker(body: Employee,t=Depends(roles("admin"))):
-        return {"id":service.create_colleague(t,ColleagueSettings(name=body.name,description=body.specialty,capabilities=selection(t,body.model_profile),
+        return {"id":service.create_colleague(t,ColleagueSettings(name=body.name,description=body.specialty,capabilities=replace(selection(t,body.model_profile),**library.select(t,body.experience)),
                                  persona=body.specialty + " 调查时先用 read_case_input 读取原始工单证据。只使用明确授权的现场工具。如果数据不足，报告缺口，不运行 shell 或查阅其他任务。")).agent_id}
 
     def case_access(person, case_id, *, edit=False):
@@ -239,10 +290,69 @@ def create_app() -> FastAPI:
             raise HTTPException(422,str(exc)) from exc
         return {"member":member,"level":level}
 
+    @app.post("/api/cases/{case_id}/claim")
+    def claim(case_id: str,t=Depends(roles("admin")),person=Depends(principal)):
+        try:
+            ledger.claim(t,case_id,person["id"])
+        except KeyError as exc:
+            raise HTTPException(404) from exc
+        except ValueError as exc:
+            raise HTTPException(409,str(exc)) from exc
+        return {"owner":person["id"]}
+
+    @app.post("/api/cases/{case_id}/handoff")
+    def handoff(case_id: str,body: Input,person=Depends(principal)):
+        t=case_access(person,case_id,edit=True)
+        if not any(m["tenant"]==t and m["id"]==body.key and m["role"] in {"admin","edit"} for m in members()):
+            raise HTTPException(404)
+        try:
+            ledger.handoff(t,case_id,person["id"],body.key,body.text)
+        except PermissionError as exc:
+            raise HTTPException(403,str(exc)) from exc
+        return {"owner":body.key}
+
+    @app.get("/api/cases/{case_id}/actions")
+    def action_options(case_id: str,person=Depends(principal)):
+        return actions.options(case_access(person,case_id),case_id)
+
+    @app.put("/api/cases/{case_id}/scene")
+    def scene(case_id: str,enabled: bool,person=Depends(principal)):
+        case_access(person,case_id,edit=True)
+        actions.edit(case_id,person["id"],enabled)
+        return {"edit":enabled}
+
+    @app.post("/api/cases/{case_id}/proposals")
+    def propose(case_id: str,server: str,binding: str,person=Depends(principal)):
+        t=case_access(person,case_id,edit=True)
+        try:
+            return {"id":actions.propose(t,case_id,person["id"],server,binding)}
+        except PermissionError as exc:
+            raise HTTPException(403,str(exc)) from exc
+
+    @app.post("/api/cases/{case_id}/actions/{action_id}/approve")
+    async def approve(case_id: str,action_id: str,request: Request,person=Depends(principal)):
+        t=case_access(person,case_id,edit=True)
+        def recheck():
+            try:
+                current=principal(request)
+                case_access(current,case_id,edit=True)
+            except HTTPException as exc:
+                raise PermissionError("Access revoked") from exc
+            if "approve" not in current.get("grants",[]) or current["tenant"]!=t or current["id"]!=person["id"]:
+                raise PermissionError("需要生产动作批准权限")
+        try:
+            recheck()
+            return await actions.execute(t,case_id,person["id"],action_id,recheck)
+        except PermissionError as exc:
+            raise HTTPException(403,str(exc)) from exc
+        except KeyError as exc:
+            raise HTTPException(404) from exc
+
     @app.get("/api/cases/{case_id}/executions")
     def executions(case_id: str, person=Depends(principal)):
         t = case_access(person,case_id)
         repo = ExecutionRepository(db)
+        assets = library.index(t)
         result = []
         for request_id in ledger.request_ids(t,case_id):
             state = repo.get_request(t,request_id)
@@ -256,6 +366,7 @@ def create_app() -> FastAPI:
                     result.append({"request":request_id,"execution":run.execution_id,"event":event.event_id,
                                    "agent":state.record.agent_id,"version":state.record.config_version,
                                    "kind":kind,"tool":payload.get("tool_name"),"call":payload.get("tool_call_id"),
+                                   "referenced_documents":[a["ref"] for a in assets if a["ref"] in str(payload.get("args_summary",""))],
                                    "status":payload.get("status") or payload.get("reason")})
         return result
 

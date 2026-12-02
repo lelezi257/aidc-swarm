@@ -1,0 +1,53 @@
+import asyncio
+import json
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+
+import pytest
+
+from jiuwenswarm.server.aidc.actions import Actions
+from jiuwenswarm.server.aidc.cases import CaseLedger
+
+
+def test_readonly_without_approval_and_replay_cannot_double_write(tmp_path,monkeypatch):
+    ledger=CaseLedger(tmp_path/"site.db")
+    case=ledger.open("west","web","id","service down","chief",{})
+    cfg=tmp_path/"mcp.json"
+    cfg.write_text(json.dumps({"west":{"adapter":{"actions":[{"id":"start","description":"start instance",
+        "cases":[case],"scope":"this instance","method":"start","arguments":{"instance":"1"}}]}}}))
+    monkeypatch.setenv("AIDC_CONNECTORS_FILE",str(cfg))
+    actions=Actions(ledger)
+    proposal=actions.propose("west",case,"a","adapter","start")
+    writes=[]
+    async def call_tool(method,arguments):
+        writes.append((method,arguments))
+        return SimpleNamespace(isError=False,model_dump=lambda **kwargs:{"accepted":True})
+    @asynccontextmanager
+    async def connected(_):
+        yield SimpleNamespace(call_tool=call_tool)
+    monkeypatch.setattr("jiuwenswarm.server.aidc.actions.connected",connected)
+    with pytest.raises(PermissionError):
+        asyncio.run(actions.execute("west",case,"a",proposal,lambda:None))
+    assert not writes
+    actions.edit(case,"a",True)
+    async def replay():
+        return await asyncio.gather(*(actions.execute("west",case,"a",proposal,lambda:None) for _ in range(2)))
+    assert all(r["state"]=="executed" for r in asyncio.run(replay()))
+    assert len(writes)==1
+    assert actions.options("east",case)==[]
+
+
+def test_recheck_after_transport_handshake_before_write(tmp_path,monkeypatch):
+    ledger=CaseLedger(tmp_path/"site.db")
+    case=ledger.open("west","alert","a","down","chief",{})
+    actions=Actions(ledger)
+    binding={"actions":[{"id":"start","description":"start","cases":[case],"scope":"vm","method":"start","arguments":{}}]}
+    monkeypatch.setattr("jiuwenswarm.server.aidc.actions.configured",lambda t:{"server":binding})
+    proposal=actions.propose("west",case,"alice","server","start")
+    actions.edit(case,"alice",True)
+    @asynccontextmanager
+    async def revoked(_):
+        actions.edit(case,"alice",False)
+        yield object()
+    monkeypatch.setattr("jiuwenswarm.server.aidc.actions.connected",revoked)
+    assert asyncio.run(actions.execute("west",case,"alice",proposal,lambda:None))["state"]=="denied"

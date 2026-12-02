@@ -28,3 +28,15 @@ umask 077
 版本记录和去除凭据的运行标识在 g0-run.json。输入是一份合成的存储慢读工单。两个员工分别读取了同一份工单的原始材料，证据来源是人工输入。此记录用于验证真实模型决策、宿主派工、两个独立执行和回投总控。外部监控取证、生产动作、故障恢复、微信真机及试点放行各自需要独立验收。
 
 在独立验收站点设置 AIDC_E2E_URL 与 AIDC_E2E_ADMIN_TOKEN 后，运行 `uv run pytest tests/integration_tests/aidc/test_live_dispatch.py`。它会创建真实员工和真实案件，并对照两份原生工具执行记录及总控的后续轮次。日常回归运行 `uv run pytest --asyncio-mode=auto tests/unit_tests/server/aidc tests/integration_tests/jiuwenmate/test_web_real_core.py`。
+
+## 现场连接与处置
+
+在 AIDC_CONNECTORS_FILE 指定运维方维护的 JSON 文件。根键是租户，其下按服务名配置 transport（stdio、sse、streamable-http）和对应的 command/args 或 url。HTTP 认证头可用 header_env 从运行环境注入。每个 reads 条目声明 id、method、arguments、employees、cases 和 scope。员工看见与自己和当前工单匹配的选项，服务端在每次实际读取时再次检查。站点发现接口是 POST /api/connectors/{服务名}/discover。现场写动作由 actions 单独发布，每项列出 id、description、method、arguments、scope 和 cases。只有切换到此案现场 Edit 的授权管理员才能批准这次提案。外部执行结果未知时不自动重复提交。
+
+[g2-run.json](g2-run.json) 是双节点 ADX 实验的脱敏运行记录。测试客户端在 cloud2 自建沙箱内先取得一条 vLLM 生成响应，再按进程身份定向停止该服务。健康探测失败后通过告警接口建案。总控所选员工使用真实 ADX MCP 查询现场。测试身份通过提案、现场 Edit 与批准接口恢复服务，重复提交同一批准只执行一次。首轮独立复验把资源名填进工具选项并等待确认；补充说明后，验证员工沿原网关获得一条不同 ID 的 HTTP 200 生成响应。整份日志已取回并核对 SHA-256。这条链使用专用测试探针和审批客户端，生产告警系统和真实人员审批仍需在试点核验。
+
+## 复用经验并核对原始执行
+
+在「Skill 与知识」发布方法、现场记忆与来源，再为员工选择可用版本。AIDC 将 Skill 写为含元数据的 SKILL.md，将记忆写为有来源的 Markdown；WorkSwarm 的 InstalledResourceCatalog、员工发布机制和 Agent Core 运行时负责装配与读取。新工单的实际调用见 [g4-run.json](g4-run.json)。在该例中，验证员工先读取当轮工单，通过 skill_tool 选择网关验证方法，再用 read_file 查阅上一轮的记忆。显示的顺序来自宿主事件。
+
+现场批准权限由身份的 grants 数组中的 approve 明确授予，并同时检查案件编辑权和当前现场模式。告警可由管理员认领；案件所有者可分享访问权或交班。运维方应为各身份使用独立 token。

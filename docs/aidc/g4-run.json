@@ -1,0 +1,74 @@
+{
+  "case": "OPS-4a8e77ce20c9418a8589ea459d0e7a76",
+  "source_incident": "OPS-1807f440e53c459da9ace771ba14aa6e",
+  "input": "Fresh case after recovery: restart accepted but no fresh generation evidence supplied.",
+  "employee_version": "v2",
+  "observed_order": [
+    {
+      "request": "req_4650be7b6609486badfe41c828234377",
+      "execution": "exe_095bafc5358d47ee981cd452273a844f",
+      "event": "evt_bbafe6e8dfe30301178967ec8184b08895ad30f540526eda0569eedce963b465",
+      "agent": "mate_7124fb9c4ae14cf2b5aeb93a94d25bdd",
+      "version": "v1",
+      "kind": "tool.completed",
+      "tool": "delegate_task",
+      "call": "call_00_jza3vbnayzl2brpbwvpf4gsy",
+      "referenced_documents": [],
+      "status": "succeeded"
+    },
+    {
+      "request": "req_74944847febc4c6fa0f985ee0b461196",
+      "execution": "exe_149cbc149101492b87ae39a23755a170",
+      "event": "evt_3c5ab6be4f97404c8d6f6714479da1b26d65f4e2bf2b506de203deb8055eb733",
+      "agent": "mate_7d2500f5fd5245ee8cedd9632c704c62",
+      "version": "v2",
+      "kind": "tool.completed",
+      "tool": "read_case_input",
+      "call": "call_00_nmvhdlv2fsxxdslbvjjuudrm",
+      "referenced_documents": [],
+      "status": "succeeded"
+    },
+    {
+      "request": "req_74944847febc4c6fa0f985ee0b461196",
+      "execution": "exe_149cbc149101492b87ae39a23755a170",
+      "event": "evt_4a2b0d986b70f5334d6596eaad6bde19afe09e4edc47f1376b8792d107530cb3",
+      "agent": "mate_7d2500f5fd5245ee8cedd9632c704c62",
+      "version": "v2",
+      "kind": "tool.completed",
+      "tool": "skill_tool",
+      "call": "call_01_8p2h1mxviu5pdi9dojxkjy36",
+      "referenced_documents": [
+        "gateway-check-a51146d38077ff99-462defdedbbfc0a0"
+      ],
+      "status": "succeeded"
+    },
+    {
+      "request": "req_74944847febc4c6fa0f985ee0b461196",
+      "execution": "exe_149cbc149101492b87ae39a23755a170",
+      "event": "evt_535e84377a96b262cd78baae10b5bc00f14c1f46726159be23b3ece7f229b1fe",
+      "agent": "mate_7d2500f5fd5245ee8cedd9632c704c62",
+      "version": "v2",
+      "kind": "tool.completed",
+      "tool": "list_files",
+      "call": "call_01_u21e89nmv7wk6fzvex41u3m3",
+      "referenced_documents": [],
+      "status": "succeeded"
+    },
+    {
+      "request": "req_74944847febc4c6fa0f985ee0b461196",
+      "execution": "exe_149cbc149101492b87ae39a23755a170",
+      "event": "evt_d1e86618c4e8d89c42363c0765190507e7ec8db855ae54f05d86ed0de56584c9",
+      "agent": "mate_7d2500f5fd5245ee8cedd9632c704c62",
+      "version": "v2",
+      "kind": "tool.completed",
+      "tool": "read_file",
+      "call": "call_00_s12bg16ava7pzhqav120ca39",
+      "referenced_documents": [
+        "incident-method-binding-a51146d38077ff99-456dc810e4a64694.md"
+      ],
+      "status": "succeeded"
+    }
+  ],
+  "worker_finished": true,
+  "evidence_boundary": "This checks native reads and current-case evidence, not a measured improvement in incident resolution time."
+}

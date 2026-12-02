@@ -9,6 +9,7 @@ from openjiuwen.core.foundation.tool import Tool, ToolCard
 from openjiuwen.harness.schema.deep_agent_spec import BuiltinToolSpec, register_tool_provider
 
 from jiuwenswarm.server.aidc.cases import CaseLedger
+from jiuwenswarm.server.aidc.connectors import allowed, collect, configured
 from jiuwenswarm.server.jiuwenmate.execution_models import AccessSnapshot, ConversationRef
 
 PROVIDER = "aidc.case.delegate"
@@ -58,6 +59,35 @@ class ReadCaseInput(Tool):
         yield await self.invoke(inputs, **kwargs)
 
 
+class ReadSiteEvidence(Tool):
+    def __init__(self, ledger, execution, bindings):
+        super().__init__(ToolCard(id="aidc-mcp-read",name="read_site_evidence",
+            description="Fetch current site evidence through the listed authorised MCP operations: "+str(bindings),
+            input_params={"type":"object","properties":{"server":{"type":"string","enum":list(bindings)},"binding":{"type":"string","enum":sorted({k for v in bindings.values() for k in v})}},
+                          "required":["server","binding"],"additionalProperties":False}))
+        self.ledger=ledger
+        self.execution=execution
+        self.bindings=bindings
+
+    async def invoke(self,inputs,**kwargs):
+        try:
+            return await collect(self.ledger,self.execution,inputs["server"],inputs["binding"])
+        except KeyError:
+            return {"status":"invalid choice","available":self.bindings}
+        except Exception as exc:
+            return {"status":"failed","error":type(exc).__name__}
+
+    async def stream(self,inputs,**kwargs):
+        yield await self.invoke(inputs,**kwargs)
+
+
+def site_evidence_tool(params,context):
+    return ReadSiteEvidence(context.extras[PROVIDER],context.execution,context.extras["aidc.mcp.bindings"])
+
+
+register_tool_provider("aidc.mcp.read",site_evidence_tool)
+
+
 def build_input(params, context):
     if params or PROVIDER not in context.extras:
         raise PermissionError("No incident runtime binding")
@@ -84,13 +114,24 @@ async def prepare_case_tools(spec, context, record, host_db: Path):
                                     record.request_input.source.message_id, record.agent_id,
                                     record.request_id, record.config_version)
     context.extras[PROVIDER] = ledger
-    spec = spec.model_copy(update={"tools": [*(spec.tools or []), BuiltinToolSpec(type=PROVIDER if chief else "aidc.case.input")]})
+    tools = [*(spec.tools or []), BuiltinToolSpec(type=PROVIDER if chief else "aidc.case.input")]
+    if not chief:
+        case = ledger.read_intake(record.namespace_id,record.request_id,record.agent_id)["case"]
+        bindings = {}
+        for name,config in configured(record.namespace_id).items():
+            matched = [k for k,v in allowed(config,record.agent_id).items() if case in v.get("cases",[])]
+            if matched:
+                bindings[name] = matched
+        if bindings:
+            context.extras["aidc.mcp.bindings"] = bindings
+            tools.append(BuiltinToolSpec(type="aidc.mcp.read"))
+    spec = spec.model_copy(update={"tools":tools})
     context.execution = replace(context.execution, config_fingerprint=spec.fingerprint())
     return spec
 
 
 async def pump_once(ledger: CaseLedger, manager) -> None:
-    scopes = frozenset({"direct_message"})
+    scopes = frozenset({"direct_message", "workspace_read"})
     access = AccessSnapshot(principal_ref=ACTOR, startup_scope=scopes, source_scope=scopes, policy_revision=POLICY)
     for row in await asyncio.to_thread(ledger.outstanding):
         try:

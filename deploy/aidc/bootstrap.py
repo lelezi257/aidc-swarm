@@ -12,7 +12,7 @@ args = parser.parse_args()
 os.umask(0o077)
 args.directory.mkdir(parents=True,exist_ok=True)
 path = args.directory / "identities.json"
-rows = [{"id": role,"tenant":args.tenant,"role":role,"token":secrets.token_urlsafe(36)}
+rows = [{"id": role,"tenant":args.tenant,"role":role,"grants":["approve"] if role=="admin" else [],"token":secrets.token_urlsafe(36)}
         for role in ("admin","edit","view","alert")]
 with path.open("x") as stream:
     json.dump(rows, stream, indent=2)
