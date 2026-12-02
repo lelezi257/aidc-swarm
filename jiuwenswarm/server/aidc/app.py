@@ -20,6 +20,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, SecretStr
 
 from jiuwenswarm.server.aidc import binding_rules
+from jiuwenswarm.server.aidc.overview import overview as shift_overview
 from jiuwenswarm.server.aidc.dispatch_control import DispatchControl
 from jiuwenswarm.server.aidc.actions import Actions
 from jiuwenswarm.server.aidc.channels import ChannelBindings
@@ -250,6 +251,16 @@ def create_app() -> FastAPI:
         return [{"name":name,"transport":c["transport"],"reads":[v["id"] for v in c.get("reads",[])]}
                 for name,c in configured(t).items()]
 
+    @app.get("/api/site/readiness")
+    def site_readiness(t=Depends(roles("admin"))):
+        active = [w for w in service.list_colleagues(t) if w.enabled and w.current_version]
+        model = next((p for p in profiles.list(t) if p["is_default"]), None)
+        model_state = ("tested" if model and model.get("probe") == "tool_call_ok" else "configured"
+                       if model or os.environ.get("AIDC_MODEL") else "missing")
+        return {"model": model_state, "chief": any(w.source_template_id == CHIEF for w in active),
+                "workers": sum(w.source_template_id != CHIEF for w in active),
+                "connectors": len(configured(t)), "channel_bindings": len(channels.list(t))}
+
     @app.get("/api/site/dispatch")
     def dispatch_status(t=Depends(roles("admin"))):
         return control.status(t)
@@ -451,17 +462,7 @@ def create_app() -> FastAPI:
 
     @app.get("/api/overview")
     def overview(t=Depends(roles("admin","edit","view")),person=Depends(principal)):
-        result=[]
-        for case in cases(t,person):
-            rows=ledger.history(t,case["id"])
-            evidence=[json.loads(r["payload"]) for r in rows if r["kind"]=="evidence.collected"]
-            pending={json.loads(r["payload"])["id"] for r in rows if r["kind"]=="action.proposed"}
-            decided={json.loads(r["payload"])["id"] for r in rows if r["kind"] in {"action.approved","action.denied"}}
-            result.append({**case,"last_event":rows[-1]["kind"],"updated":rows[-1]["at"],"pending":len(pending-decided),
-                           "evidence_count":len(evidence),"scope":list(dict.fromkeys(str(e["scope"]) for e in evidence if e.get("scope"))),
-                           "waiting":any(r["kind"]=="host.paused" and not any(n["kind"]=="host.ended" and
-                               n["delivery"]==r["delivery"] for n in rows) for r in rows)})
-        return result
+        return shift_overview(ledger, t, person["id"], person["role"] == "admin")
 
     @app.get("/api/cases/{case_id}")
     def history(case_id: str, person=Depends(principal)):

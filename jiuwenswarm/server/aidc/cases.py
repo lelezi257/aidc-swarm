@@ -38,6 +38,8 @@ class CaseLedger:
                     seq INTEGER PRIMARY KEY, case_id TEXT NOT NULL REFERENCES cases(id),
                     delivery TEXT NOT NULL REFERENCES deliveries(id), kind TEXT NOT NULL,
                     payload TEXT NOT NULL, at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+                CREATE INDEX IF NOT EXISTS case_event_kinds ON events(case_id, kind, seq);
+                CREATE INDEX IF NOT EXISTS delivery_event_kinds ON events(delivery, kind);
                 CREATE TABLE IF NOT EXISTS evidence_originals (
                     seq INTEGER PRIMARY KEY REFERENCES events(seq), required_grant TEXT NOT NULL,
                     content BLOB NOT NULL);

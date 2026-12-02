@@ -167,3 +167,7 @@ In a worker's turn, compare the resources available to its frozen release with s
 [真实 Loki 原件撤权演练](source-grant-run.json) 在独立容器中运行 Prometheus、Alertmanager、Grafana、Loki、Grafana MCP 与 WorkSwarm。只将卷名放入工单，实际日志行保存在原件；授权人下载后核对摘要。撤掉原件 grant 后，同一身份可读报告，原下载地址返回 403。复跑命令为 `python3 tests/integration_tests/aidc/check_alertmanager.py --protected-log`。
 
 Protected source operations publish only approved scalar fields to the worker and the shared case. The immutable original requires both current case access and the specific source grant on each download. Enabling a grant applies to newly collected evidence.
+
+值班总览可以按「我负责」「待人工处理」「未结案」「已结案」筛选，并按案号、现象、对象和负责人搜索。待核查现场、待审批和员工等待确认分别来自现场动作状态和员工执行记录。只有已记录独立复验结案的工单才标为已结案。管理员可以在首页「站点配置」看到已发布的总控和员工、当前模型配置以及已登记的连接器和渠道绑定，再进入对应页面设置。
+
+The overview filters visible cases by owner, attention needed and closure, and links operators to the original case. Site setup distinguishes configured services from a tested model connection.
