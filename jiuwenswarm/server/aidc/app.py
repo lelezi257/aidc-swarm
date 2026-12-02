@@ -405,6 +405,16 @@ def create_app() -> FastAPI:
             raise HTTPException(403,str(exc)) from exc
         return {"owner":body.key}
 
+    @app.put("/api/cases/{case_id}/takeover")
+    def takeover(case_id: str, enabled: bool, person=Depends(principal)):
+        tenant = case_access(person, case_id, edit=True)
+        if person["role"] != "admin" and ledger.level(tenant, case_id, person["id"]) != "owner":
+            raise HTTPException(403)
+        try:
+            return actions.takeover(case_id, person["id"], enabled)
+        except PermissionError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
     @app.post("/api/cases/{case_id}/verify")
     def verify_case(case_id: str,person=Depends(principal)):
         t=case_access(person,case_id,edit=True)
@@ -422,7 +432,10 @@ def create_app() -> FastAPI:
     @app.put("/api/cases/{case_id}/scene")
     def scene(case_id: str,enabled: bool,person=Depends(principal)):
         case_access(person,case_id,edit=True)
-        actions.edit(case_id,person["id"],enabled)
+        try:
+            actions.edit(case_id,person["id"],enabled)
+        except PermissionError as exc:
+            raise HTTPException(409, str(exc)) from exc
         return {"edit":enabled}
 
     @app.post("/api/cases/{case_id}/proposals")

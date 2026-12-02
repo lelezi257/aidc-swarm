@@ -56,3 +56,5 @@ umask 077
 工单中可展开「现场证据」核对工具、对象、原始回执，并从该条证据向总控追问。「查看工单报告」在本页展示持久化记录，「下载工单报告」保留同一份内容。若站点希望系统判定恢复，须在事前的动作绑定上声明 verification，包括 server、binding、employees 及 checks。每个检查使用 path 读取回执字段，equals 或 nonempty 判断结果。只有动作执行后、同案同对象、独立员工的新回执满足全部条件时才能结案。g2-run.json 中的历史工单早于此配置，当时的复验可从真实业务响应核对。
 
 Prometheus Alertmanager 的 webhook_configs 可以直接发送标准 v4 通知到 /api/alerts/alertmanager，使用 http_config.authorization.credentials_file 指向专用 alert 身份的凭据。每条告警按来源身份、指纹和触发时间归入案件。重复通知按内容去重，告警恢复另行通知总控核查业务。仅收到 resolved 时不会将案件结案。
+
+工单展开「值班与交接」可认领告警、向指定成员交班，或由负责人接管现场。接管成功会撤销该案所有现场 Edit 并拦住尚未下发的指令；已经下发的动作继续查回执。恢复审批处置后，值班人须重新打开 Edit。

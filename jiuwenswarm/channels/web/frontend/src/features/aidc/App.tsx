@@ -5,6 +5,7 @@ import { Overview } from './Overview';
 import { Site } from './Site';
 import { Library } from './Library';
 import { Models } from './Models';
+import { CaseDuty } from './CaseDuty';
 import { Evidence } from './Evidence';
 import { SceneActions } from './SceneActions';
 
@@ -78,7 +79,7 @@ function App() {
       <h2>新增专项员工</h2><label>姓名<input value={name} onChange={e=>setName(e.target.value)}/></label>
       <label>职责与证据要求<textarea value={specialty} onChange={e=>setSpecialty(e.target.value)}/></label>
       <button disabled={pending || !name || !specialty} onClick={()=>act(async()=>{ await api('team',{name,specialty});setName('');setSpecialty('');})}>发布员工</button></article> :
-    <><article><h1>{task?.goal || '新建运维任务'}</h1>{id ? <><small>{id}</small><SceneActions key={id} id={id} token={key} proposals={entries}/><Evidence entries={entries} ask={question=>{setInput(question);chatInput.current?.focus();}}/>
+    <><article><h1>{task?.goal || '新建运维任务'}</h1>{id ? <><small>{id}</small><CaseDuty key={id+'-duty'} id={id} token={key} alert={task?.origin==='alert'} entries={entries}/><SceneActions key={id} id={id} token={key} proposals={entries}/><Evidence entries={entries} ask={question=>{setInput(question);chatInput.current?.focus();}}/>
       <h2>原始执行轨迹</h2>{runs.map(r=><details key={r.event}><summary>{team.find(w=>w.id===r.agent)?.name || r.agent} · {r.tool || r.kind}</summary><small>{r.execution} · {r.version} · {r.kind}</small>{r.referenced_documents?.map(ref=><code key={ref}>{ref}</code>)}</details>)}
       <button onClick={()=>act(async()=>{const selected=id;const response=await fetch('/api/cases/'+id+'/report',{headers:{Authorization:'Bearer '+key}});
         if(!response.ok)throw Error('无法读取报告');const body=await response.text();if(activeCase.current===selected)setReport(body);})}>查看工单报告</button>

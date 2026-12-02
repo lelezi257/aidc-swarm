@@ -67,3 +67,23 @@ def test_interrupted_external_write_becomes_unknown_on_restart(tmp_path,monkeypa
     service.recover()
     assert asyncio.run(service.execute("west",case,"alice",proposal,lambda:None))["state"]=="unknown"
     assert ledger.history("west",case)[-1]["kind"]=="action.unknown"
+
+
+def test_takeover_between_approval_and_dispatch_preserves_external_state(tmp_path, monkeypatch):
+    ledger = CaseLedger(tmp_path / "site.db")
+    case = ledger.open("west", "web", "unique", "service down", "chief", {})
+    controller = Actions(ledger)
+    entry = {"id":"recover","method":"fix","scope":"vm","arguments":{},"cases":[case],"description":"recover"}
+    monkeypatch.setattr("jiuwenswarm.server.aidc.actions.configured",lambda tenant:{"site":{"actions":[entry]}})
+    proposal = controller.propose("west",case,"operator","site","recover")
+    controller.edit(case,"operator",True)
+    @asynccontextmanager
+    async def connected(_):
+        controller.takeover(case,"oncall",True)
+        yield object()
+    monkeypatch.setattr("jiuwenswarm.server.aidc.actions.connected",connected)
+    assert asyncio.run(controller.execute("west",case,"operator",proposal,lambda:None))["state"]=="denied"
+    with pytest.raises(PermissionError):
+        controller.edit(case,"operator",True)
+    controller.takeover(case,"oncall",False)
+    controller.edit(case,"operator",True)

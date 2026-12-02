@@ -14,6 +14,8 @@ class Actions:
                     id TEXT PRIMARY KEY, case_id TEXT NOT NULL REFERENCES cases(id), server TEXT NOT NULL,
                     binding TEXT NOT NULL, digest TEXT NOT NULL, state TEXT NOT NULL, requester TEXT NOT NULL,
                     approver TEXT, receipt TEXT, UNIQUE(case_id,server,binding,digest));
+                CREATE TABLE IF NOT EXISTS site_takeovers (
+                    case_id TEXT PRIMARY KEY REFERENCES cases(id), actor TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS scene_edit (
                     case_id TEXT NOT NULL REFERENCES cases(id), member TEXT NOT NULL, enabled INTEGER NOT NULL,
                     PRIMARY KEY(case_id,member));
@@ -32,8 +34,30 @@ class Actions:
                 return c,a,digest
         raise PermissionError("此动作没有绑定到本案")
 
+    def takeover(self, case, actor, enabled):
+        with self.ledger.transaction() as db:
+            existing = db.execute("SELECT actor FROM site_takeovers WHERE case_id=?", (case,)).fetchone()
+            if enabled and existing and existing[0] != actor:
+                raise PermissionError("已有其他值班人接管")
+            if enabled:
+                db.execute("INSERT OR IGNORE INTO site_takeovers VALUES(?,?)", (case, actor))
+                db.execute("UPDATE scene_edit SET enabled=0 WHERE case_id=?", (case,))
+            elif existing:
+                db.execute("DELETE FROM site_takeovers WHERE case_id=?", (case,))
+            if bool(existing) != enabled:
+                self.ledger.event(db, case, self.ledger.key(case, "intake"), "site.takeover",
+                                  {"actor": actor, "enabled": enabled})
+        return {"enabled": enabled}
+
+    @staticmethod
+    def require_auto(db, case):
+        if db.execute("SELECT 1 FROM site_takeovers WHERE case_id=?", (case,)).fetchone():
+            raise PermissionError("现场已由人工接管，新的处置指令已暂停")
+
     def edit(self,case,actor,enabled):
         with self.ledger.transaction() as db:
+            if enabled:
+                self.require_auto(db, case)
             db.execute("INSERT INTO scene_edit VALUES(?,?,?) ON CONFLICT(case_id,member) "
                        "DO UPDATE SET enabled=excluded.enabled",(case,actor,int(enabled)))
             self.ledger.event(db,case,self.ledger.key(case,"intake"),"scene.mode",{"actor":actor,"edit":enabled})
@@ -58,6 +82,7 @@ class Actions:
             config,a,digest=self.binding(t,case,row["server"],row["binding"])
             if digest!=row["digest"]:
                 raise PermissionError("动作配置已变化，请重新生成提案")
+            self.require_auto(db, case)
             mode=db.execute("SELECT enabled FROM scene_edit WHERE case_id=? AND member=?", (case,actor)).fetchone()
             if not mode or not mode[0]:
                 raise PermissionError("请先在本案切换现场 Edit")
@@ -69,6 +94,7 @@ class Actions:
             async with connected(config) as client:
                 recheck()
                 with self.ledger.transaction() as db:
+                    self.require_auto(db, case)
                     if not db.execute("SELECT enabled FROM scene_edit WHERE case_id=? AND member=?",(case,actor)).fetchone()[0]:
                         raise PermissionError("现场已切回 View")
                 if self.binding(t,case,row["server"],row["binding"])[2]!=digest:
