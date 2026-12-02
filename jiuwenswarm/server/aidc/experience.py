@@ -1,5 +1,7 @@
 """Publish immutable documents into WorkSwarm's native skill and knowledge formats."""
+import difflib
 import hashlib
+import json
 import os
 import re
 import sqlite3
@@ -30,7 +32,6 @@ class ExperienceLibrary:
         ref=f"{name}-{tenant_key}-{digest[:16]}"
         if kind=="skill":
             path=self.root/"skills"/ref/"SKILL.md"
-            import json
             content="---\nname: "+ref+"\ndescription: "+json.dumps(summary,ensure_ascii=False)+"\n---\n\n"+body
         else:
             ref+=".md"
@@ -49,6 +50,59 @@ class ExperienceLibrary:
             db.row_factory=sqlite3.Row
             return [dict(r) for r in db.execute("SELECT ref,kind,name,summary,source,digest FROM library WHERE tenant=? "
                                                 "ORDER BY rowid DESC",(tenant,))]
+
+    def document(self, tenant: str, ref: str, previous: str | None = None) -> dict:
+        with sqlite3.connect(self.db) as db:
+            db.row_factory = sqlite3.Row
+            def original(key):
+                row = db.execute("SELECT ref,kind,name,source,summary FROM library WHERE tenant=? AND ref=?",
+                                 (tenant, key)).fetchone()
+                if not row:
+                    raise KeyError("Unknown experience version")
+                path = (self.catalog.skill(key).directory / "SKILL.md" if row["kind"] == "skill"
+                        else self.catalog.knowledge(key).path)
+                return {**dict(row), "document": path.read_text(encoding="utf-8")}
+            target = original(ref)
+            if previous:
+                base = original(previous)
+                if (base["kind"], base["name"]) != (target["kind"], target["name"]):
+                    raise ValueError("请选择同一份经验的两个版本")
+                target["changes"] = "\n".join(difflib.unified_diff(base["document"].splitlines(),
+                    target["document"].splitlines(), fromfile=previous, tofile=ref, lineterm=""))
+            return target
+
+    @staticmethod
+    def references(tool, summary, documents, snapshot):
+        """Attribute a native read only if its typed argument matches the published resource."""
+        try:
+            args = json.loads(summary) if isinstance(summary, str) else summary
+        except (ValueError, TypeError):
+            return []
+        if not isinstance(args, dict) or not snapshot:
+            return []
+        if tool == "skill_tool":
+            name = args.get("skill_name")
+            return [name] if isinstance(name,str) and documents.get(name) == "skill" and name in (snapshot.load_spec().skills or ()) else []
+        if tool == "read_file" and snapshot.knowledge_root and isinstance(args.get("file_path"), str):
+            path = Path(args["file_path"])
+            if path.parent.as_posix() == snapshot.knowledge_root and documents.get(path.name) == "memory":
+                return [path.name]
+        return []
+
+    def candidates(self, tenant, snapshot, office):
+        """Read the frozen skill IDs and inventory the actual knowledge copy for this publication."""
+        spec = snapshot.load_spec()
+        skills = set(spec.skills or ())
+        pages = set()
+        available = True
+        if snapshot.knowledge_root:
+            root = office / snapshot.knowledge_root
+            if root.resolve().is_relative_to(office.resolve()) and root.is_dir():
+                pages = {page.name for page in root.iterdir() if page.is_file() and not page.is_symlink()}
+            else:
+                available = False
+        selected = [d for d in self.index(tenant) if d["ref"] in (skills if d["kind"] == "skill" else pages)]
+        return {"documents": selected, "knowledge_copy_available": available}
 
     def select(self,tenant,refs):
         visible={r["ref"]:r["kind"] for r in self.index(tenant)}

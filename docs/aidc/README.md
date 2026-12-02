@@ -149,3 +149,11 @@ The incident workbench links each assignment to its worker request and to the co
 工单右侧显示当前成员和本案 View 或 Edit。负责人在「值班与交接」按成员 ID 分享、降权或收回这张工单。View 可以读工单，Edit 可以追问；批准现场写入还需身份具有 approve 并进入现场 Edit。使用编辑者身份撤回后，原浏览器会在下次刷新数据时清除该案。若发送成功但浏览器没有收到回执，同一窗口中重试未修改的消息会沿用原消息编号。成员无法从另一个站点访问同案操作。站点管理员可以查看本站未认领告警。
 
 Case owners share or revoke case access from the duty panel. The conversation displays the signed-in member's effective access. Case editing, site administration and approval of changes are separate grants. Retrying an unchanged draft after a lost HTTP response reuses the same message identifier.
+
+### 在工单里验证员工如何使用经验
+
+在「HyperAgent 派工」选择具体员工的「查看本次员工轨迹」。其中的候选 Skill 来自该轮宿主冻结的员工版本，候选 Memory 来自该版本的知识副本目录。点击文档名可核对是否有这次执行的成功读取事件。如果旧站点的副本缺失，界面明确标出。只有原生 skill_tool 的准确技能名，或 read_file 指向该版本已装配的知识文件，才计作对应读取；搜索词和其他目录里的同名文件不计入。
+
+「Skill 与知识」让管理员打开实际发布的 SKILL.md 和 Memory 原文，并与同名经验的早期版本逐行对照。选择员工会预选当前发布版本的全部绑定。修改一项保留其余选择；另一个管理员已经修改过时，提示重新载入。宿主先保存草稿，再发布到员工；发布失败时旧发布版本继续生效，页面标记有未发布配置。
+
+In a worker's turn, compare the resources available to its frozen release with successful native read events. Administrators can inspect the original published documents, compare releases, and edit an employee's current selections with revision checks.

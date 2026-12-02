@@ -686,9 +686,12 @@ class PersistentAgentService:
             return config.settings.with_persona(self._templates.read_persona(config.agent_id))
         return None
 
-    def update_settings(self, namespace_id: str, agent_id: str, settings: ColleagueSettings) -> ColleagueView:
+    def update_settings(self, namespace_id: str, agent_id: str, settings: ColleagueSettings, *,
+                        expected_revision: int | None = None) -> ColleagueView:
         """Save settings and the Template; reply mode is live, other edits require ``publish``."""
         definition = self._require_config(namespace_id, agent_id)
+        if expected_revision is not None and definition.revision != expected_revision:
+            raise PersistentAgentError("colleague was changed concurrently", code="CONFLICT")
         current_persona = self._templates.read_persona(agent_id)
         if not settings.persona:
             settings = settings.with_persona(current_persona)

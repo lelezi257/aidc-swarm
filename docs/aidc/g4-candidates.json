@@ -1,0 +1,42 @@
+{
+  "case": "OPS-4a8e77ce20c9418a8589ea459d0e7a76",
+  "request": "req_74944847febc4c6fa0f985ee0b461196",
+  "version": "v2",
+  "source": "published host spec, materialized knowledge directory and completed native tool events",
+  "candidates": [
+    {
+      "kind": "skill",
+      "ref": "storage-disk-a51146d38077ff99-f7065a29798b1af9",
+      "read_recorded": false
+    },
+    {
+      "kind": "memory",
+      "ref": "incident-method-binding-a51146d38077ff99-456dc810e4a64694.md",
+      "read_recorded": true
+    },
+    {
+      "kind": "skill",
+      "ref": "gateway-check-a51146d38077ff99-462defdedbbfc0a0",
+      "read_recorded": true
+    }
+  ],
+  "reads": [
+    {
+      "tool": "skill_tool",
+      "occurred_at": "2026-12-02T17:18:13.131322+00:00",
+      "event": "evt_4a2b0d986b70f5334d6596eaad6bde19afe09e4edc47f1376b8792d107530cb3",
+      "refs": [
+        "gateway-check-a51146d38077ff99-462defdedbbfc0a0"
+      ]
+    },
+    {
+      "tool": "read_file",
+      "occurred_at": "2026-12-02T17:18:14.887391+00:00",
+      "event": "evt_d1e86618c4e8d89c42363c0765190507e7ec8db855ae54f05d86ed0de56584c9",
+      "refs": [
+        "incident-method-binding-a51146d38077ff99-456dc810e4a64694.md"
+      ]
+    }
+  ],
+  "scope": "Historical real-provider run; a new negative-control incident is separate."
+}

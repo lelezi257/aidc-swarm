@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './console.css';
+import { ExperienceTrace } from './ExperienceTrace';
 import { Assignment, Assignments } from './Assignments';
 import { Overview } from './Overview';
 import { Site } from './Site';
@@ -99,7 +100,7 @@ function App() {
       <label>职责与证据要求<textarea value={specialty} onChange={e=>setSpecialty(e.target.value)}/></label>
       <button disabled={pending || !name || !specialty} onClick={()=>act(async()=>{ await api('team',{name,specialty});setName('');setSpecialty('');})}>发布员工</button></>}</article> :
     <><article><h1>{task?.goal || '新建运维任务'}</h1>{id ? <><small>{id}</small><Assignments items={assignments} ask={ask} inspect={item=>{setInspected(item);tracePanel.current?.scrollIntoView({block:"start"});}}/><CaseDuty rights={rights} key={id+'-duty'} id={id} token={key} alert={task?.origin==='alert'} entries={entries}/><SceneActions rights={rights} key={id} id={id} token={key} proposals={entries}/><Evidence entries={entries} ask={ask}/>
-      <h2 ref={tracePanel}>原始执行轨迹</h2>{inspected&&<div data-testid="aidc-worker-trace"><b>{inspected.employee_name} · {inspected.version}</b><small>{inspected.request_id}</small><button onClick={()=>setInspected(undefined)}>查看全案轨迹</button>{visibleRuns.length===0&&<p>本轮尚无工具或结束事件。</p>}</div>}{visibleRuns.map(r=><details key={r.event}><summary>{team.find(w=>w.id===r.agent)?.name || r.agent} · {r.tool || r.kind}</summary><small><time dateTime={r.occurred_at}>{new Date(r.occurred_at).toLocaleString()}</time> · {r.execution} · {r.version} · {r.kind}</small>{r.referenced_documents?.map(ref=><code key={ref}>{ref}</code>)}</details>)}
+      <h2 ref={tracePanel}>原始执行轨迹</h2>{inspected&&<div data-testid="aidc-worker-trace"><b>{inspected.employee_name} · {inspected.version}</b><small>{inspected.request_id}</small>{inspected.request_id&&<ExperienceTrace key={inspected.request_id} request={inspected.request_id} path={id} api={api}/>}<button onClick={()=>setInspected(undefined)}>查看全案轨迹</button>{visibleRuns.length===0&&<p>本轮尚无工具或结束事件。</p>}</div>}{visibleRuns.map(r=><details key={r.event}><summary>{team.find(w=>w.id===r.agent)?.name || r.agent} · {r.tool || r.kind}</summary><small><time dateTime={r.occurred_at}>{new Date(r.occurred_at).toLocaleString()}</time> · {r.execution} · {r.version} · {r.kind}</small>{r.referenced_documents?.map(ref=><code key={ref}>{ref}</code>)}</details>)}
       <button onClick={()=>act(async()=>{const selected=id;const response=await fetch('/api/cases/'+id+'/report',{headers:{Authorization:'Bearer '+key}});
         if(!response.ok)throw Error('无法读取报告');const body=await response.text();if(activeCase.current===selected)setReport(body);})}>查看工单报告</button>
       {report&&<section><h2>工单报告</h2><button onClick={()=>setReport('')}>收起报告</button><pre>{report}</pre></section>}

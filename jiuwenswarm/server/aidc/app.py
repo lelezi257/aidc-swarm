@@ -33,7 +33,7 @@ from jiuwenswarm.server.aidc.site_scope import match_alert
 from jiuwenswarm.server.aidc.connectors import configured, discover
 from jiuwenswarm.server.aidc.runtime import pump_once
 from jiuwenswarm.server.jiuwenmate.agent_manager import AgentManager
-from jiuwenswarm.server.jiuwenmate.models import ColleagueSettings, CapabilitySelection
+from jiuwenswarm.server.jiuwenmate.models import ColleagueSettings, CapabilitySelection, PersistentAgentError
 from jiuwenswarm.server.jiuwenmate.execution_repository import ExecutionRepository
 from jiuwenswarm.server.jiuwenmate.repository import PersistentAgentRepository, TemplateStore
 from jiuwenswarm.server.jiuwenmate.service import ConfiguredModelProvider, PersistentAgentService
@@ -149,7 +149,8 @@ def create_app() -> FastAPI:
         return CapabilitySelection(model=chosen)
 
     db = root / "agents.sqlite3"
-    service = PersistentAgentService(PersistentAgentRepository(db), TemplateStore(root / "templates"),
+    employees = PersistentAgentRepository(db)
+    service = PersistentAgentService(employees, TemplateStore(root / "templates"),
                                      models=provider, resources=library.catalog, windows=WindowBackendStore(db))
     manager = AgentManager.create_default(service, root)
 
@@ -289,6 +290,15 @@ def create_app() -> FastAPI:
     def library_index(t=Depends(roles("admin","edit","view"))):
         return library.index(t)
 
+    @app.get("/api/library/{ref}")
+    def library_document(ref: str, previous: str | None = None, t=Depends(roles("admin"))):
+        try:
+            return library.document(t, ref, previous)
+        except KeyError as exc:
+            raise HTTPException(404) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
     @app.post("/api/library")
     def publish_doc(body: Document,t=Depends(roles("admin"))):
         try:
@@ -296,15 +306,35 @@ def create_app() -> FastAPI:
         except ValueError as exc:
             raise HTTPException(422,str(exc)) from exc
 
+    def experience_selection(tenant, agent):
+        definition = employees.get(tenant, agent)
+        if not definition or definition.hidden:
+            raise HTTPException(404)
+        published = definition.published_settings
+        refs = list(published.capabilities.skills + published.capabilities.knowledge) if published else []
+        return {"version": definition.current_version, "revision": definition.revision, "refs": refs,
+                "unpublished": definition.revision != definition.published_revision}
+
+    @app.get("/api/team/{agent}/experience")
+    def employee_experience(agent: str, t=Depends(roles("admin"))):
+        return experience_selection(t, agent)
+
     @app.put("/api/team/{agent}/experience")
-    def bind_experience(agent: str,refs: list[str],t=Depends(roles("admin"))):
+    def bind_experience(agent: str, refs: list[str], revision: int | None = None, t=Depends(roles("admin"))):
+        current = experience_selection(t, agent)
+        if revision is not None and revision != current["revision"]:
+            raise HTTPException(409, "员工配置已更新，请重新载入")
         try:
-            bindings=library.select(t,refs)
+            bindings = library.select(t, refs)
+            settings = service.read_settings(t, agent)
+            service.update_settings(t, agent, replace(settings, capabilities=replace(settings.capabilities, **bindings)),
+                                    expected_revision=current["revision"])
+            service.publish(t, agent, expected_revision=current["revision"] + 1)
+        except PersistentAgentError as exc:
+            raise HTTPException(409, exc.code) from exc
         except ValueError as exc:
-            raise HTTPException(422,str(exc)) from exc
-        current=service.read_settings(t,agent)
-        service.update_settings(t,agent,replace(current,capabilities=replace(current.capabilities,**bindings)))
-        return {"version":service.publish(t,agent).config_version}
+            raise HTTPException(422, str(exc)) from exc
+        return experience_selection(t, agent)
 
     @app.get("/api/models")
     def model_list(t=Depends(roles("admin","edit","view"))):
@@ -581,7 +611,8 @@ def create_app() -> FastAPI:
     def executions(case_id: str, person=Depends(principal)):
         t = case_access(person,case_id)
         repo = ExecutionRepository(db)
-        assets = library.index(t)
+        assets = {a["ref"]: a["kind"] for a in library.index(t)}
+        versions = {}
         result = []
         for request_id in ledger.request_ids(t,case_id):
             state = repo.get_request(t,request_id)
@@ -592,14 +623,35 @@ def create_app() -> FastAPI:
                     if kind not in {"tool.intent","tool.completed","execution.final","execution.paused"}:
                         continue
                     payload = event.payload.model_dump(mode="json")
+                    refs = []
+                    key = (state.record.agent_id, state.record.config_version)
+                    if payload.get("tool_name") in {"read_file", "skill_tool"}:
+                        if key not in versions:
+                            saved = employees.get_version(t, *key)
+                            versions[key] = saved[0] if saved else None
+                        refs = library.references(payload["tool_name"], payload.get("args_summary"), assets, versions[key])
                     result.append({"request":request_id,"execution":run.execution_id,"event":event.event_id,
                                    "agent":state.record.agent_id,"version":state.record.config_version,
                                    "occurred_at":event.occurred_at.astimezone(timezone.utc).isoformat(timespec="microseconds"),
                                    "local_seq":event.local_seq,
                                    "kind":kind,"tool":payload.get("tool_name"),"call":payload.get("tool_call_id"),
-                                   "referenced_documents":[a["ref"] for a in assets if a["ref"] in str(payload.get("args_summary",""))],
+                                   "referenced_documents":refs,
                                    "status":payload.get("status") or payload.get("reason")})
         return sorted(result,key=lambda r:(r["occurred_at"],r["execution"],r["local_seq"]))
+
+    @app.get("/api/cases/{case_id}/experience/{request_id}")
+    def experience_trace(case_id: str, request_id: str, person=Depends(principal)):
+        tenant = case_access(person, case_id)
+        if request_id not in ledger.request_ids(tenant, case_id):
+            raise HTTPException(404)
+        record = ExecutionRepository(db).get_request(tenant, request_id).record
+        saved = employees.get_version(tenant, record.agent_id, record.config_version)
+        if saved is None:
+            raise HTTPException(409, "缺少本轮的员工发布快照")
+        available = library.candidates(tenant, saved[0], service.workspaces.path(tenant, record.agent_id))
+        reads = [r for r in executions(case_id, person) if r["request"] == request_id and r["kind"] == "tool.completed"
+                 and r["status"] == "succeeded" and r["referenced_documents"]]
+        return {**available, "agent": record.agent_id, "version": record.config_version, "reads": reads}
 
     @app.get("/api/cases/{case_id}/report",response_class=PlainTextResponse)
     def report(case_id: str, person=Depends(principal)):
