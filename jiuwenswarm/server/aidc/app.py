@@ -360,13 +360,23 @@ def create_app() -> FastAPI:
         return {"id":service.create_colleague(t,ColleagueSettings(name=body.name,description=body.specialty,capabilities=replace(selection(t,body.model_profile),**library.select(t,body.experience)),
                                  persona=body.specialty + " 调查时先用 read_case_input 读取原始工单证据。只使用明确授权的现场工具。如果数据不足，报告缺口，不运行 shell 或查阅其他任务。")).agent_id}
 
-    def case_access(person, case_id, *, edit=False):
-        if person["role"] not in {"admin","edit","view"}:
+    def case_rights(person, case_id):
+        role = person["role"]
+        if role not in {"admin", "edit", "view"}:
             raise HTTPException(403)
-        level = ledger.level(person["tenant"], case_id, person["id"])
-        if not level and person["role"] != "admin":
+        membership = ledger.membership(person["tenant"], case_id, person["id"])
+        if membership is None or (not membership["level"] and role != "admin"):
             raise HTTPException(404)
-        if edit and (person["role"] == "view" or (level == "view" and person["role"] != "admin")):
+        editable = role == "admin" or (role == "edit" and membership["level"] in {"owner", "edit"})
+        owner = editable and membership["owner"] == person["id"]
+        return {"member": person["id"], "owner": membership["owner"], "edit": editable, "manage": owner,
+                "claim": role == "admin" and membership["owner"] is None,
+                "takeover": role == "admin" or owner,
+                "approve": editable and "approve" in person.get("grants", [])}
+
+    def case_access(person, case_id, *, edit=False):
+        rights = case_rights(person, case_id)
+        if edit and not rights["edit"]:
             raise HTTPException(403)
         return person["tenant"]
 
@@ -426,6 +436,10 @@ def create_app() -> FastAPI:
             raise HTTPException(404)
         return events
 
+    @app.get("/api/cases/{case_id}/access")
+    def access_info(case_id: str, person=Depends(principal)):
+        return case_rights(person, case_id)
+
     @app.get("/api/cases/{case_id}/assignments")
     def assignments(case_id: str, person=Depends(principal)):
         tenant = case_access(person, case_id)
@@ -446,7 +460,7 @@ def create_app() -> FastAPI:
     @app.put("/api/cases/{case_id}/members/{member}")
     def share(case_id: str, member: str, level: str, person=Depends(principal)):
         t = case_access(person,case_id,edit=True)
-        if not any(m["tenant"]==t and m["id"]==member and m["role"]!="alert" for m in members()):
+        if not any(m["tenant"]==t and m["id"]==member and m["role"] in {"admin","edit","view"} for m in members()):
             raise HTTPException(404)
         try:
             ledger.share(t,case_id,person["id"],member,level)

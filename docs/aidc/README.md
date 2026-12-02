@@ -145,3 +145,7 @@ Administrators can pause new employee dispatch and set a per-site concurrency li
 在工单中打开「HyperAgent 派工」。每张卡对应一次真实委派，列出收到问题的员工、当时的版本和总控是否已受理这份回报。「查看本次员工轨迹」只显示该次宿主请求的事件；同一个员工再次被调用时有自己的卡。「向总控追问」会把该委派的问题放进右侧同案输入框，值班人可修改后发送。
 
 The incident workbench links each assignment to its worker request and to the coordinator turn handling its return. Inspect one turn or ask a follow-up in the same incident.
+
+工单右侧显示当前成员和本案 View 或 Edit。负责人在「值班与交接」按成员 ID 分享、降权或收回这张工单。View 可以读工单，Edit 可以追问；批准现场写入还需身份具有 approve 并进入现场 Edit。使用编辑者身份撤回后，原浏览器会在下次刷新数据时清除该案。若发送成功但浏览器没有收到回执，同一窗口中重试未修改的消息会沿用原消息编号。成员无法从另一个站点访问同案操作。站点管理员可以查看本站未认领告警。
+
+Case owners share or revoke case access from the duty panel. The conversation displays the signed-in member's effective access. Case editing, site administration and approval of changes are separate grants. Retrying an unchanged draft after a lost HTTP response reuses the same message identifier.

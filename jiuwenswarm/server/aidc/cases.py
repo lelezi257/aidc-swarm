@@ -185,6 +185,16 @@ class CaseLedger:
                 raise ValueError("Message identity conflict")
             return self.enqueue(db, case_id, key, case["chief"], case_id, message, None, "followup")
 
+    def membership(self, tenant: str, case_id: str, principal: str) -> dict | None:
+        with self.transaction() as db:
+            row = db.execute("""
+                SELECT m.level,
+                  (SELECT principal FROM members WHERE case_id=c.id AND level='owner') AS owner
+                FROM cases c LEFT JOIN members m ON m.case_id=c.id AND m.principal=?
+                WHERE c.tenant=? AND c.id=?
+            """, (principal, tenant, case_id)).fetchone()
+            return dict(row) if row else None
+
     def level(self, tenant: str, case_id: str, principal: str) -> str | None:
         with self.transaction() as db:
             r = db.execute("SELECT m.level FROM members m JOIN cases c ON c.id=m.case_id "
