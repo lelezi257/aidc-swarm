@@ -24,6 +24,7 @@ from jiuwenswarm.server.aidc.verification import verify
 from jiuwenswarm.server.aidc.cases import CaseLedger
 from jiuwenswarm.server.aidc.experience import ExperienceLibrary
 from jiuwenswarm.server.aidc.models import ModelProfiles
+from jiuwenswarm.server.aidc.alerts import Notification, ingest
 from jiuwenswarm.server.aidc.connectors import configured, discover
 from jiuwenswarm.server.aidc.runtime import pump_once
 from jiuwenswarm.server.jiuwenmate.agent_manager import AgentManager
@@ -325,6 +326,15 @@ def create_app() -> FastAPI:
     @app.post("/api/alerts")
     def alert(body: Input,t=Depends(roles("alert"))):
         return intake(t,"alert",body,None)
+
+    @app.post("/api/alerts/alertmanager")
+    def alertmanager(body: Notification, person=Depends(principal), t=Depends(roles("alert"))):
+        def create(key, text):
+            return intake(t, "alert", Input(key=key, text=text), None)["id"]
+        try:
+            return {"alerts": ingest(body, ledger, t, person["id"], create)}
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
 
     @app.get("/api/cases")
     def cases(t=Depends(roles("admin","edit","view")), person=Depends(principal)):

@@ -1,0 +1,185 @@
+"""Exercise the real Prometheus -> Alertmanager -> AIDC wire path in a disposable Docker project."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import tempfile
+import time
+from uuid import uuid4
+
+
+def verify(console_image, prometheus_image, alertmanager_image):
+    project = "aidc-alert-test-" + uuid4().hex[:12]
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        # Docker bind mounts are private to these three containers.
+        ids = [
+            {
+                "id": role,
+                "tenant": "wiretest",
+                "role": role,
+                "token": secrets.token_urlsafe(32),
+            }
+            for role in ("admin", "alert")
+        ]
+        (root / "auth.json").write_text(json.dumps(ids))
+        (root / "credential").write_text(ids[1]["token"])
+        # Volume files readable by non-root image UIDs. Parent directory stays mode 0700.
+        for name in ("auth.json", "credential"):
+            (root / name).chmod(0o444)
+        (root / "alert.yml").write_text("""route:
+  receiver: site
+  group_wait: 1s
+  group_interval: 1s
+  repeat_interval: 1m
+receivers:
+- name: site
+  webhook_configs:
+  - url: http://console:8080/api/alerts/alertmanager
+    send_resolved: true
+    http_config:
+      authorization:
+        credentials_file: /tmp/credential
+""")
+        (root / "prom.yml").write_text("""global:
+  evaluation_interval: 1s
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['alertmanager:9093']
+rule_files: [/tmp/rules.yml]
+""")
+
+        def condition(firing):
+            (root / "rules.yml").write_text(
+                "groups:\n- name: smoke\n  rules:\n  - alert: AIDCWireTest\n"
+                f"    expr: vector({int(firing)}) > 0\n"
+            )
+
+        condition(True)
+        services = {
+            "console": {
+                "image": console_image,
+                "volumes": ["state:/data", "./auth.json:/tmp/auth.json:ro"],
+                "environment": {
+                    "AIDC_IDENTITIES_FILE": "/tmp/auth.json",
+                    "AIDC_MODEL": "transport-test",
+                    "AIDC_MODEL_URL": "http://127.0.0.1:1/v1",
+                    "AIDC_MODEL_KEY": "fixture",
+                },
+            },
+            "prometheus": {
+                "image": prometheus_image,
+                "volumes": [
+                    "./rules.yml:/tmp/rules.yml:ro",
+                    "./prom.yml:/tmp/prom.yml:ro",
+                ],
+                "command": [
+                    "--config.file=/tmp/prom.yml",
+                    "--storage.tsdb.path=/prometheus",
+                ],
+            },
+            "alertmanager": {
+                "image": alertmanager_image,
+                "volumes": [
+                    "./alert.yml:/tmp/alert.yml:ro",
+                    "./credential:/tmp/credential:ro",
+                ],
+                "command": [
+                    "--config.file=/tmp/alert.yml",
+                    "--cluster.listen-address=",
+                ],
+            },
+        }
+        (root / "compose.json").write_text(
+            json.dumps({"services": services, "volumes": {"state": {}}})
+        )
+
+        def compose(*args, **kwargs):
+            return subprocess.run(
+                ["docker", "compose", "-p", project, "-f", "compose.json", *args],
+                cwd=root,
+                check=True,
+                stdout=subprocess.PIPE,
+                **kwargs,
+            ).stdout
+
+        def site(method, path):
+            script = """import sys, json, urllib.request
+credentials=json.load(open('/tmp/auth.json'))[0]['token']
+request=urllib.request.Request('http://127.0.0.1:8080/api/'+sys.argv[2], method=sys.argv[1], headers={'Authorization':'Bearer '+credentials})
+print(urllib.request.urlopen(request,timeout=4).read().decode())
+"""
+            return json.loads(
+                compose(
+                    "exec",
+                    "-T",
+                    "console",
+                    "python",
+                    "-c",
+                    script,
+                    method,
+                    path,
+                    stderr=subprocess.DEVNULL,
+                )
+            )
+
+        def until(action):
+            for _ in range(90):
+                try:
+                    value = action()
+                    if value:
+                        return value
+                except subprocess.CalledProcessError:
+                    pass
+                time.sleep(1)
+            raise TimeoutError("No expected webhook evidence within 90 seconds")
+
+        try:
+            compose("up", "-d", "console")
+            until(lambda: site("POST", "team/chief"))
+            compose("up", "-d", "alertmanager", "prometheus")
+            rows = until(lambda: site("GET", "cases"))
+            assert len(rows) == 1 and "AIDCWireTest" in rows[0]["goal"]
+            case = rows[0]["id"]
+            condition(False)
+            compose("kill", "-s", "HUP", "prometheus")
+
+            def resolved():
+                return any(
+                    "已停止报告" in json.loads(row["payload"]).get("text", "")
+                    for row in site("GET", "cases/" + case)
+                    if row["kind"] == "followup.queued"
+                )
+
+            until(resolved)
+            assert len(site("GET", "cases")) == 1
+            print(
+                json.dumps(
+                    {
+                        "case": case,
+                        "alert": "AIDCWireTest",
+                        "firing": "received",
+                        "resolved": "received in same case",
+                        "model_execution": "outside transport test",
+                    }
+                )
+            )
+        finally:
+            compose("down", "--volumes", "--timeout", "3")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--console-image", default="aidc-swarm-console:latest")
+    parser.add_argument(
+        "--prometheus-image", default="mirror.gcr.io/prom/prometheus:v3.4.1"
+    )
+    parser.add_argument(
+        "--alertmanager-image", default="mirror.gcr.io/prom/alertmanager:v0.28.1"
+    )
+    options = parser.parse_args()
+    verify(options.console_image, options.prometheus_image, options.alertmanager_image)
