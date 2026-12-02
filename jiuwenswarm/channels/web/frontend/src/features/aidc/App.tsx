@@ -39,7 +39,7 @@ function App() {
     const r = await fetch('/api/' + path, { method: data === undefined ? 'GET' : 'POST', signal,
       headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
       body: data === undefined ? undefined : JSON.stringify(data) });
-    if (!r.ok) throw Error((await r.json()).detail || '请求失败 ' + r.status);
+    if (!r.ok) throw Object.assign(new Error((await r.json()).detail || '请求失败 ' + r.status),{status:r.status});
     return r.json();
   }
   useEffect(() => {
@@ -54,7 +54,15 @@ function App() {
           id ? api('cases/' + id + '/executions', undefined, controller.signal) : Promise.resolve([]),
         ]);
         if (!controller.signal.aborted) { setList(tasks); setTeam(people); setEntries(events); setRuns(liveRuns); }
-      } catch (e) { if (!controller.signal.aborted) setError(String(e)); }
+      } catch (e) {
+        if (!controller.signal.aborted) {
+          setError(String(e));
+          if ([401,403,404].includes(Number((e as {status?:number}).status))) {
+            setEntries([]);setRuns([]);setReport('');setList([]);setTeam([]);
+            if (id) select('');
+          }
+        }
+      }
       if (!controller.signal.aborted) timer = window.setTimeout(update, 1800);
     }
     update();

@@ -1,0 +1,1 @@
+{"case": "OPS-6816fceda4c44faea15dd7bdc59f4f51", "alert": "AIDCWireTest", "firing": "received", "resolved": "received in same case", "model_execution": "outside transport test"}

@@ -153,6 +153,13 @@ def create_app() -> FastAPI:
 
     app = FastAPI(title="AIDC Swarm", lifespan=life, docs_url=None, redoc_url=None)
 
+    @app.middleware("http")
+    async def no_api_cache(request, call_next):
+        response = await call_next(request)
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
     @app.exception_handler(RequestValidationError)
     async def invalid_input(request, exc):
         return JSONResponse(status_code=422,content={"detail":"Invalid request fields",

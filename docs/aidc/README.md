@@ -58,3 +58,5 @@ umask 077
 Prometheus Alertmanager 的 webhook_configs 可以直接发送标准 v4 通知到 /api/alerts/alertmanager，使用 http_config.authorization.credentials_file 指向专用 alert 身份的凭据。每条告警按来源身份、指纹和触发时间归入案件。重复通知按内容去重，告警恢复另行通知总控核查业务。仅收到 resolved 时不会将案件结案。
 
 工单展开「值班与交接」可认领告警、向指定成员交班，或由负责人接管现场。接管成功会撤销该案所有现场 Edit 并拦住尚未下发的指令；已经下发的动作继续查回执。恢复审批处置后，值班人须重新打开 Edit。
+
+在 Lima 使用隔离的 Docker 网络实测 Prometheus 3.4.1 规则触发、Alertmanager 0.28.1 通知与同案恢复消息；运行标识见 [alertmanager-run.json](alertmanager-run.json)。复演可在已构建产品镜像的 Linux Docker 主机运行 python3 tests/integration_tests/aidc/check_alertmanager.py。该检查采用可控的 Prometheus 表达式，结束时清理测试容器、卷与专用网络。它单独验证监控消息传输，云端 vLLM 演练的告警由专用测试探针发送。
