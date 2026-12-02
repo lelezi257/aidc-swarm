@@ -21,5 +21,5 @@ export function SceneActions({id,token,proposals}:Props){
     {options.map(o=><p key={o.server+o.binding}><b>{o.description}</b><small>{o.scope}</small>
       <button disabled={busy} onClick={()=>act('proposals?'+new URLSearchParams({server:o.server,binding:o.binding}),'POST')}>生成提案</button></p>)}
     {proposed.map(p=><p key={p.id}>{p.description} <button disabled={busy||proposals.some(e=>e.kind.startsWith('action.')&&e.kind!=='action.proposed'&&JSON.parse(e.payload).id===p.id)} onClick={()=>act('actions/'+p.id+'/approve','POST')}>批准此动作</button></p>)}
-    <output>{note}</output></section>;
+    <button disabled={busy||!proposals.some(e=>e.kind==='action.executed')||proposals.some(e=>e.kind==='case.closed')} onClick={()=>act('verify','POST')}>核对独立复验并结案</button><output>{note}</output></section>;
 }

@@ -4,10 +4,16 @@ type Props = { api: (path: string, data?: unknown) => Promise<any> };
 type Profile = { id:number; label:string; model:string; endpoint:string; status:string; probe:string|null; is_default:boolean };
 export function Models({api}:Props) {
   const [profiles,setProfiles]=useState<Profile[]>([]);
+  const [revision,setRevision]=useState(0);
   const [bootstrap,setBootstrap]=useState('');
+  const [team,setTeam]=useState<{id:string;name:string;model:string}[]>([]);
+  const [employee,setEmployee]=useState('');
+  const [model,setModel]=useState('');
+  useEffect(()=>{let live=true;api('team').then(rows=>{if(live)setTeam(rows);}).catch(e=>live&&setNotice(String(e)));
+    return ()=>{live=false;};},[revision]);
   const [notice,setNotice]=useState('');
   const [pending,setPending]=useState(false);
-  const [revision,setRevision]=useState(0);
+
   useEffect(()=>{let live=true;api('models').then(value=>{if(live){setProfiles(value.profiles);setBootstrap(value.bootstrap);}})
     .catch(e=>live&&setNotice(String(e)));return ()=>{live=false;};},[revision]);
   async function run(action:()=>Promise<void>) {
@@ -19,6 +25,15 @@ export function Models({api}:Props) {
       <small>{p.model} · {p.endpoint}</small><p>{p.probe || '等待测试'}</p>
       <button disabled={pending} onClick={()=>run(async()=>{const result=await api('models/'+p.id+'/probe',{});setNotice(result.result);})}>测试工具调用</button>
       <button disabled={pending||p.probe!=='tool_call_ok'} onClick={()=>run(async()=>{await api('models/'+p.id+'/activate',{});})}>设为默认</button></section>)}
+    {team.length>0 && <section><h2>员工使用的模型</h2>
+      {team.map(w=><p key={w.id}>{w.name} · {w.model}</p>)}
+      <label>选择员工<select value={employee} onChange={e=>setEmployee(e.target.value)}><option value="">请选择</option>
+        {team.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></label>
+      <label>切换到已启用的连接<select value={model} onChange={e=>setModel(e.target.value)}><option value="">请选择</option>
+        {profiles.filter(p=>p.status==='active').map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</select></label>
+      <button disabled={pending||!model||!employee} onClick={()=>run(async()=>{
+        const r=await api('team/'+employee+'/model/'+model,{});setNotice('已发布员工版本 '+r.version+'，新任务将使用此版本。');
+      })}>发布新模型版本</button></section>}
     <h2>添加连接</h2><form onSubmit={e=>{e.preventDefault();const form=e.currentTarget;
       const data=Object.fromEntries(new FormData(form));const secret=form.elements.namedItem('api_key') as HTMLInputElement;
       secret.value='';run(async()=>{await api('models',data);form.reset();setNotice('已保存，请测试此连接。');});}}>

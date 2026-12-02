@@ -74,7 +74,16 @@ async def collect(ledger, execution, server, binding):
         raise PermissionError("Evidence source outside this incident")
     args=item.get("arguments",{})
     async with asyncio.timeout(35), connected(config) as session:
+        def check_binding():
+            current = configured(tenant).get(server, {})
+            authorized = allowed(current, employee).get(binding)
+            if current != config or authorized != item or case not in item.get("cases", []):
+                raise PermissionError("Evidence authorization changed during the read")
+        check_binding()
+        with ledger.transaction() as db:
+            starting_seq = db.execute("SELECT MAX(seq) FROM events WHERE case_id=?", (case,)).fetchone()[0]
         result=await session.call_tool(item["method"],arguments=args)
+        check_binding()
         if result.isError:
             raise RuntimeError("MCP service reported a failed read")
         body=result.model_dump(mode="json",by_alias=True,exclude_none=True)
@@ -82,6 +91,6 @@ async def collect(ledger, execution, server, binding):
         if len(encoded)>512000:
             raise ValueError("Evidence exceeds the configured record limit")
         receipt={"server":server,"method":item["method"],"binding":binding,"scope":item.get("scope"),
-                 "arguments":args,"sha256":hashlib.sha256(encoded).hexdigest(),"result":body}
+                 "read_started_after_seq": starting_seq, "arguments":args,"sha256":hashlib.sha256(encoded).hexdigest(),"result":body}
         ledger.evidence(tenant,execution.request_id,employee,receipt)
         return receipt

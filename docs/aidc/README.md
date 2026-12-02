@@ -48,3 +48,9 @@ umask 077
 站点部署启用个人微信、企业微信时，在身份文件中分别为网关配置 role=wechat 或 role=wecom 的独立 token。在站点设置中将平台提供的外部用户 ID 绑定到已有成员。只接私聊，消息格式为案件号、空格、问题。案件编辑权和绑定都在入站时重新检查。接入器通过真实的 openjiuwen-agent-gateway 适配器按原会话回送办理摘要；适配器的 send 返回仅记为 submitted_unverified。外部平台或测试设备的送达证明需要另外留证。单条外部消息只投递一次到总控，出站状态不确定时禁止自动重发。
 
 为独立网关进程注入 AIDC_SITE_URL、AIDC_CHANNEL、AIDC_GATEWAY_TOKEN。个人微信设置 AIDC_WECHAT_CREDENTIAL_FILE 为该实例的私有文件；企业微信设置 AIDC_WECOM_BOT_ID 与 AIDC_WECOM_SECRET。由获授权的操作人执行 python -m jiuwenswarm.server.aidc.gateway，按官方适配器的设备授权流程登录。当前验收覆盖两套适配器的 import、身份映射、同案受理、去重、撤权与出站状态；尚无授权设备的真实收发回执。
+
+专用实例可以在停止服务后使用 deploy/aidc/snapshot.py backup 数据目录 新备份目录，restore 备份目录 新数据目录。工具会验证文件清单、文件哈希和 SQLite 完整性；不覆盖已有数据。备份包含模型、凭据和员工私有数据，需要与在线卷相同的访问保护和加密存储。站点 RPO/RTO 由实际数据规模和运维基础设施测量。
+
+在模型凭据轮换后，先添加新连接，测试并启用，再在同页选择员工发布新模型版本。案件受理时固定总控与员工版本，已有案件保留当时的执行配置。轮换旧凭据后，请通过新工单验证新版本。
+
+工单中可展开「现场证据」核对工具、对象、原始回执，并从该条证据向总控追问。「查看工单报告」在本页展示持久化记录，「下载工单报告」保留同一份内容。若站点希望系统判定恢复，须在事前的动作绑定上声明 verification，包括 server、binding、employees 及 checks。每个检查使用 path 读取回执字段，equals 或 nonempty 判断结果。只有动作执行后、同案同对象、独立员工的新回执满足全部条件时才能结案。g2-run.json 中的历史工单早于此配置，当时的复验可从真实业务响应核对。

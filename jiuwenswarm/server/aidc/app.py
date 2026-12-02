@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field, SecretStr
 
 from jiuwenswarm.server.aidc.actions import Actions
 from jiuwenswarm.server.aidc.channels import ChannelBindings
+from jiuwenswarm.server.aidc.verification import verify
 from jiuwenswarm.server.aidc.cases import CaseLedger
 from jiuwenswarm.server.aidc.experience import ExperienceLibrary
 from jiuwenswarm.server.aidc.models import ModelProfiles
@@ -112,7 +113,10 @@ def create_app() -> FastAPI:
     provider = ConfiguredModelProvider(lambda: profiles.entries(models))
 
     def selection(t, override=None):
-        chosen = profiles.selection(t,override)
+        try:
+            chosen = profiles.selection(t, override)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
         if not chosen and os.environ.get("AIDC_MODEL"):
             chosen = os.environ["AIDC_MODEL"]+"#0"
         if not chosen:
@@ -264,9 +268,18 @@ def create_app() -> FastAPI:
             raise HTTPException(409,str(exc)) from exc
         return {"active":True}
 
+    @app.post("/api/team/{agent}/model/{profile_id}")
+    def publish_employee_model(agent: str, profile_id: int, t=Depends(roles("admin"))):
+        if agent not in {worker.agent_id for worker in service.list_colleagues(t)}:
+            raise HTTPException(404)
+        chosen = selection(t, profile_id)
+        version = service.publish(t, agent, replace_model=chosen.model)
+        return {"version": version.config_version, "model": chosen.model}
+
     @app.get("/api/team")
     def team(t=Depends(roles("admin","edit","view"))):
         return [{"id": w.agent_id, "name": w.name, "specialty": w.description, "version": w.current_version,
+                 "model":service.read_settings(t,w.agent_id).capabilities.model,
                  "chief": w.source_template_id == CHIEF} for w in service.list_colleagues(t)]
 
     @app.post("/api/team/chief")
@@ -381,6 +394,16 @@ def create_app() -> FastAPI:
         except PermissionError as exc:
             raise HTTPException(403,str(exc)) from exc
         return {"owner":body.key}
+
+    @app.post("/api/cases/{case_id}/verify")
+    def verify_case(case_id: str,person=Depends(principal)):
+        t=case_access(person,case_id,edit=True)
+        try:
+            return verify(ledger,t,case_id,person["id"])
+        except KeyError as exc:
+            raise HTTPException(404) from exc
+        except ValueError as exc:
+            raise HTTPException(409,str(exc)) from exc
 
     @app.get("/api/cases/{case_id}/actions")
     def action_options(case_id: str,person=Depends(principal)):

@@ -46,7 +46,8 @@ class Actions:
                            (ident,case,server,binding,digest,actor)).rowcount
             if new:
                 self.ledger.event(db,case,self.ledger.key(case,"intake"),"action.proposed",
-                                  {"id":ident,"scope":entry["scope"],"description":entry["description"]})
+                                  {"id":ident,"scope":entry["scope"],"description":entry["description"],
+                                   "verification":entry.get("verification",{})})
         return ident
 
     async def execute(self,t,case,actor,ident,recheck):

@@ -3,7 +3,7 @@ FROM ${WORKSWARM_IMAGE}
 USER root
 WORKDIR /opt/aidc
 COPY jiuwenswarm /opt/aidc/jiuwenswarm
-COPY deploy/aidc/bootstrap.py /opt/aidc/bootstrap.py
+COPY deploy/aidc/bootstrap.py deploy/aidc/snapshot.py /opt/aidc/
 COPY deploy/aidc/ui /opt/aidc/jiuwenswarm/server/aidc/assets
 RUN python -c "import importlib.metadata as m; assert m.version('openjiuwen') == '0.1.21' and m.version('openjiuwen-agent-gateway') == '0.1.0'" && mkdir -p /data && chown app:app /data && chmod 700 /data
 USER app

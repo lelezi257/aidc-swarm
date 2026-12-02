@@ -5,13 +5,14 @@ import { Overview } from './Overview';
 import { Site } from './Site';
 import { Library } from './Library';
 import { Models } from './Models';
+import { Evidence } from './Evidence';
 import { SceneActions } from './SceneActions';
 
 type Task = { id: string; goal: string; origin: string };
 type Worker = { id: string; name: string; specialty: string; version?: string; chief: boolean };
 type Entry = { seq: number; delivery: string; kind: string; at: string; payload: string };
 const labels: Record<string, string> = {
-  'intake.queued': 'HyperAgent 收到任务', 'delegation.queued': '总控已委派',
+  'case.closed':'独立复验通过，工单已结案', 'intake.queued': 'HyperAgent 收到任务', 'delegation.queued': '总控已委派',
   'host.accepted': '员工宿主已受理', 'evidence.collected':'现场证据已入案', 'host.paused':'等待确认', 'action.proposed':'待审提案', 'action.executed':'动作已执行，等待复验', 'host.ended': '执行已结束',
   'report.queued': '回报已送往总控队列', 'followup.queued': '值班员追加了问题',
 };
@@ -25,6 +26,9 @@ function App() {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [runs, setRuns] = useState<{event:string; execution:string; agent:string; kind:string; tool?:string; version:string; referenced_documents?:string[]}[]>([]);
   const [input, setInput] = useState('');
+  const [report, setReport] = useState('');
+  const activeCase = React.useRef(id);
+  const chatInput = React.useRef<HTMLTextAreaElement>(null);
   const [name, setName] = useState('');
   const [specialty, setSpecialty] = useState('');
   const [error, setError] = useState('');
@@ -55,7 +59,7 @@ function App() {
     update();
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, [entered, id, revision]);
-  function select(next: string) { history.replaceState(null,'',next?'#case/'+encodeURIComponent(next):'#tasks'); setEntries([]); setRuns([]); setId(next); setInput(''); setPage('tasks'); }
+  function select(next: string) { activeCase.current=next; setReport(''); history.replaceState(null,'',next?'#case/'+encodeURIComponent(next):'#tasks'); setEntries([]); setRuns([]); setId(next); setInput(''); setPage('tasks'); }
   async function act(f: () => Promise<void>) {
     if (pending) return;
     setError(''); setPending(true);
@@ -74,14 +78,18 @@ function App() {
       <h2>新增专项员工</h2><label>姓名<input value={name} onChange={e=>setName(e.target.value)}/></label>
       <label>职责与证据要求<textarea value={specialty} onChange={e=>setSpecialty(e.target.value)}/></label>
       <button disabled={pending || !name || !specialty} onClick={()=>act(async()=>{ await api('team',{name,specialty});setName('');setSpecialty('');})}>发布员工</button></article> :
-    <><article><h1>{task?.goal || '新建运维任务'}</h1>{id ? <><small>{id}</small><SceneActions key={id} id={id} token={key} proposals={entries}/><h2>原始执行轨迹</h2>{runs.map(r=><details key={r.event}><summary>{team.find(w=>w.id===r.agent)?.name || r.agent} · {r.tool || r.kind}</summary><small>{r.execution} · {r.version} · {r.kind}</small>{r.referenced_documents?.map(ref=><code key={ref}>{ref}</code>)}</details>)}
+    <><article><h1>{task?.goal || '新建运维任务'}</h1>{id ? <><small>{id}</small><SceneActions key={id} id={id} token={key} proposals={entries}/><Evidence entries={entries} ask={question=>{setInput(question);chatInput.current?.focus();}}/>
+      <h2>原始执行轨迹</h2>{runs.map(r=><details key={r.event}><summary>{team.find(w=>w.id===r.agent)?.name || r.agent} · {r.tool || r.kind}</summary><small>{r.execution} · {r.version} · {r.kind}</small>{r.referenced_documents?.map(ref=><code key={ref}>{ref}</code>)}</details>)}
+      <button onClick={()=>act(async()=>{const selected=id;const response=await fetch('/api/cases/'+id+'/report',{headers:{Authorization:'Bearer '+key}});
+        if(!response.ok)throw Error('无法读取报告');const body=await response.text();if(activeCase.current===selected)setReport(body);})}>查看工单报告</button>
+      {report&&<section><h2>工单报告</h2><button onClick={()=>setReport('')}>收起报告</button><pre>{report}</pre></section>}
       <button onClick={()=>act(async()=>{const r=await fetch('/api/cases/'+id+'/report',{headers:{Authorization:'Bearer '+key}});if(!r.ok) throw Error('报告无权读取');const url=URL.createObjectURL(await r.blob());const a=document.createElement('a');a.href=url;a.download=id+'.md';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);})}>下载工单报告</button><h2>执行时间线</h2>
       {entries.map(e=><details key={e.seq}><summary>{labels[e.kind] || e.kind} <small>{e.at} UTC</small></summary>
         <pre>{JSON.stringify(JSON.parse(e.payload),null,2)}</pre></details>)}</> :
       <p>写下目标、受影响对象和观察时段，HyperAgent 将从站点已发布的员工中选择调查人。</p>}</article>
     <section className="dialog"><h2>HyperAgent</h2>{entries.filter(e=>['host.ended','followup.queued'].includes(e.kind)).map(e=>{
       const p=JSON.parse(e.payload);return <p key={e.seq}><strong>{p.text ? '值班员' : team.find(w=>w.id===p.worker)?.name || '员工'}</strong><br/>{p.text || p.replies?.join('\n') || '本轮没有文本回报'}</p>;})}
-      <label>{id?'继续跟进这张任务':'交给总控'}<textarea value={input} onChange={e=>setInput(e.target.value)}/></label>
+      <label>{id?'继续跟进这张任务':'交给总控'}<textarea ref={chatInput} value={input} onChange={e=>setInput(e.target.value)}/></label>
       <button disabled={pending || !input.trim()} onClick={()=>act(async()=>{const result=await api(id?'cases/'+id+'/messages':'cases',{key:crypto.randomUUID(),text:input});
         if(!id) select(result.id);setInput('');})}>发送</button></section></>}</main>}</>;
 }
