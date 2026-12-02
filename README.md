@@ -1,3 +1,7 @@
+# AIDC Swarm
+
+[运维工作台安装与当前验收记录](docs/aidc/README.md)
+
 <p align="center">
   <img src="https://raw.gitcode.com/openJiuwen/jiuwenswarm/raw/releases%2F0.2.9/docs/assets/images/logo.svg" alt="JiuwenSwarm Logo" width="160" />
 </p>

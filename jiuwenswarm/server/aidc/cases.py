@@ -1,0 +1,218 @@
+"""Incident ledger and transactional delivery queue for AIDC employee conversations."""
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+from contextlib import contextmanager
+from pathlib import Path
+from uuid import uuid4
+
+
+class CaseLedger:
+    """Own case history; WorkSwarm owns the actual requests and agent sessions."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with self.transaction() as db:
+            db.executescript("""
+                PRAGMA journal_mode=WAL;
+                CREATE TABLE IF NOT EXISTS cases (
+                    id TEXT PRIMARY KEY, tenant TEXT NOT NULL, origin TEXT NOT NULL,
+                    intake_key TEXT NOT NULL, goal TEXT NOT NULL, chief TEXT NOT NULL,
+                    roster TEXT NOT NULL, UNIQUE(tenant, origin, intake_key));
+                CREATE TABLE IF NOT EXISTS members (
+                    case_id TEXT NOT NULL REFERENCES cases(id), principal TEXT NOT NULL,
+                    level TEXT NOT NULL CHECK(level IN ('owner','edit','view')),
+                    PRIMARY KEY(case_id,principal));
+                CREATE TABLE IF NOT EXISTS deliveries (
+                    id TEXT PRIMARY KEY, case_id TEXT NOT NULL REFERENCES cases(id),
+                    agent TEXT NOT NULL, conversation TEXT NOT NULL, text TEXT NOT NULL,
+                    request_id TEXT, parent TEXT REFERENCES deliveries(id),
+                    kind TEXT NOT NULL, terminal TEXT);
+                CREATE TABLE IF NOT EXISTS events (
+                    seq INTEGER PRIMARY KEY, case_id TEXT NOT NULL REFERENCES cases(id),
+                    delivery TEXT NOT NULL REFERENCES deliveries(id), kind TEXT NOT NULL,
+                    payload TEXT NOT NULL, at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+            """)
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(cases)")}
+            if "chief_version" not in columns:
+                db.execute("ALTER TABLE cases ADD COLUMN chief_version TEXT")
+
+    @contextmanager
+    def transaction(self):
+        db = sqlite3.connect(self.path, timeout=15)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys=ON")
+        try:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                yield db
+        finally:
+            db.close()
+
+    @staticmethod
+    def key(*parts: str) -> str:
+        return hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode()).hexdigest()
+
+    @staticmethod
+    def event(db, case_id: str, delivery: str, kind: str, payload: dict) -> None:
+        db.execute("INSERT INTO events(case_id,delivery,kind,payload) VALUES (?,?,?,?)",
+                   (case_id, delivery, kind, json.dumps(payload, ensure_ascii=False)))
+
+    def enqueue(self, db, case_id: str, key: str, agent: str, conversation: str,
+                message: str, parent: str | None, kind: str) -> str:
+        inserted = db.execute("INSERT INTO deliveries(id,case_id,agent,conversation,text,parent,kind) "
+                              "VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING",
+                              (key, case_id, agent, conversation, message, parent, kind)).rowcount
+        if inserted:
+            self.event(db, case_id, key, kind + ".queued", {"agent": agent, "text": message})
+        return key
+
+    def open(self, tenant: str, origin: str, intake_key: str, goal: str, chief: str, roster: dict, owner: str | None = None, chief_version: str | None = None) -> str:
+        if not all([tenant, origin, intake_key, goal.strip(), chief]) or chief in roster:
+            raise ValueError("Invalid incident or worker roster")
+        with self.transaction() as db:
+            old = db.execute("SELECT * FROM cases WHERE tenant=? AND origin=? AND intake_key=?",
+                             (tenant, origin, intake_key)).fetchone()
+            if old:
+                if old["goal"] != goal:
+                    raise ValueError("Source identifier already used for a different goal")
+                return old["id"]
+            case_id = "OPS-" + uuid4().hex
+            db.execute("INSERT INTO cases(id,tenant,origin,intake_key,goal,chief,roster,chief_version) VALUES(?,?,?,?,?,?,?,?)",
+                       (case_id, tenant, origin, intake_key, goal, chief, json.dumps(roster, ensure_ascii=False), chief_version))
+            if owner:
+                db.execute("INSERT INTO members VALUES(?,?,?)", (case_id, owner, "owner"))
+            text = json.dumps({"goal": goal, "workers": roster}, ensure_ascii=False)
+            self.enqueue(db, case_id, self.key(case_id, "intake"), chief, case_id, text, None, "intake")
+            return case_id
+
+    def delegate(self, tenant: str, request_id: str, actor: str, worker: str, question: str) -> str:
+        if not question.strip():
+            raise ValueError("A worker needs a question")
+        with self.transaction() as db:
+            turn = db.execute("SELECT d.*,c.chief,c.roster,c.chief_version FROM deliveries d JOIN cases c ON c.id=d.case_id "
+                              "WHERE c.tenant=? AND d.request_id=? AND d.agent=?", (tenant, request_id, actor)).fetchone()
+            if not turn or actor != turn["chief"] or turn["terminal"] or worker not in json.loads(turn["roster"]):
+                raise PermissionError("No active chief request or eligible worker")
+            case_id = turn["case_id"]
+            key = self.key(turn["id"], worker, question.strip())
+            return self.enqueue(db, case_id, key, worker, key, question.strip(), turn["id"], "delegation")
+
+    def accepted(self, delivery: str, request_id: str) -> None:
+        with self.transaction() as db:
+            row = db.execute("SELECT * FROM deliveries WHERE id=?", (delivery,)).fetchone()
+            if row["request_id"] == request_id:
+                return
+            if row["request_id"] is not None:
+                raise ValueError("Conflicting host request")
+            db.execute("UPDATE deliveries SET request_id=? WHERE id=?", (request_id, delivery))
+            self.event(db, row["case_id"], delivery, "host.accepted", {"request_id": request_id})
+
+    def ended(self, delivery: str, outcome: str, replies: list[str]) -> None:
+        with self.transaction() as db:
+            row = db.execute("SELECT d.*,c.chief FROM deliveries d JOIN cases c ON c.id=d.case_id WHERE d.id=?",
+                             (delivery,)).fetchone()
+            if row["terminal"]:
+                return
+            if not row["request_id"]:
+                raise ValueError("Host acceptance required before completion")
+            report = {"worker": row["agent"], "request_id": row["request_id"], "outcome": outcome,
+                      "replies": replies, "missing_report": not any(x.strip() for x in replies)}
+            db.execute("UPDATE deliveries SET terminal=? WHERE id=?", (outcome, delivery))
+            self.event(db, row["case_id"], delivery, "host.ended", report)
+            if row["kind"] == "delegation":
+                self.enqueue(db, row["case_id"], self.key(delivery, "report"), row["chief"], row["case_id"],
+                             json.dumps(report, ensure_ascii=False), delivery, "report")
+
+    def outstanding(self) -> list[dict]:
+        with self.transaction() as db:
+            return [dict(r) for r in db.execute("SELECT d.*,c.tenant FROM deliveries d JOIN cases c ON c.id=d.case_id "
+                                                "WHERE terminal IS NULL ORDER BY d.rowid")]
+
+    def history(self, tenant: str, case_id: str) -> list[dict]:
+        with self.transaction() as db:
+            return [dict(r) for r in db.execute("SELECT e.* FROM events e JOIN cases c ON c.id=e.case_id "
+                                                "WHERE c.tenant=? AND c.id=? ORDER BY seq", (tenant, case_id))]
+
+    def bind_execution(self, tenant: str, key: str, actor: str, request: str, version: str) -> bool:
+        """Verify the host's frozen identity before assembling the effective tools."""
+        with self.transaction() as db:
+            row = db.execute("SELECT d.*,c.chief,c.roster,c.chief_version FROM deliveries d JOIN cases c ON c.id=d.case_id "
+                             "WHERE c.tenant=? AND d.id=? AND d.agent=?", (tenant, key, actor)).fetchone()
+            if not row or row["request_id"] not in (None, request) or row["terminal"]:
+                raise PermissionError("Mismatched incident delivery")
+            if actor == row["chief"] and row["chief_version"] and row["chief_version"] != version:
+                raise PermissionError("Chief version changed; replan required")
+            if actor != row["chief"] and json.loads(row["roster"])[actor]["version"] != version:
+                raise PermissionError("Worker version changed; replan required")
+            if row["request_id"] is None:
+                db.execute("UPDATE deliveries SET request_id=? WHERE id=?", (request, key))
+                self.event(db, row["case_id"], key, "host.accepted", {"request_id": request})
+            return actor == row["chief"]
+
+    def list_cases(self, tenant: str) -> list[dict]:
+        with self.transaction() as db:
+            return [dict(r) for r in db.execute("SELECT id,goal,origin FROM cases WHERE tenant=? ORDER BY rowid DESC",
+                                                (tenant,))]
+
+    def reply(self, tenant: str, case_id: str, source: str, message: str) -> str:
+        with self.transaction() as db:
+            case = db.execute("SELECT chief FROM cases WHERE tenant=? AND id=?", (tenant, case_id)).fetchone()
+            if not case:
+                raise KeyError("Unknown incident")
+            key = self.key(case_id, "followup", source)
+            old = db.execute("SELECT text FROM deliveries WHERE id=?", (key,)).fetchone()
+            if old and old["text"] != message:
+                raise ValueError("Message identity conflict")
+            return self.enqueue(db, case_id, key, case["chief"], case_id, message, None, "followup")
+
+    def level(self, tenant: str, case_id: str, principal: str) -> str | None:
+        with self.transaction() as db:
+            r = db.execute("SELECT m.level FROM members m JOIN cases c ON c.id=m.case_id "
+                           "WHERE c.tenant=? AND c.id=? AND m.principal=?",(tenant,case_id,principal)).fetchone()
+            return r["level"] if r else None
+
+    def share(self, tenant: str, case_id: str, actor: str, subject: str, level: str) -> None:
+        if level not in {"none","view","edit"}:
+            raise ValueError("Unknown access level")
+        with self.transaction() as db:
+            owner = db.execute("SELECT 1 FROM members m JOIN cases c ON c.id=m.case_id WHERE c.tenant=? "
+                               "AND c.id=? AND m.principal=? AND m.level='owner'", (tenant,case_id,actor)).fetchone()
+            if not owner or actor == subject:
+                raise PermissionError("Only the case owner can change collaborators")
+            db.execute("DELETE FROM members WHERE case_id=? AND principal=?", (case_id,subject))
+            if level != "none":
+                db.execute("INSERT INTO members VALUES(?,?,?)",(case_id,subject,level))
+            self.event(db,case_id,self.key(case_id,"intake"),"access.changed",{"actor":actor,"member":subject,"level":level})
+
+    def delivery_error(self, row: dict, error: str) -> None:
+        with self.transaction() as db:
+            last = db.execute("SELECT kind,payload FROM events WHERE delivery=? ORDER BY seq DESC LIMIT 1",
+                              (row["id"],)).fetchone()
+            if last and last["kind"] == "host.retry" and json.loads(last["payload"]).get("error") == error:
+                return
+            self.event(db,row["case_id"],row["id"],"host.retry",{"error":error})
+
+    def read_intake(self, tenant: str, request_id: str, employee: str) -> dict:
+        with self.transaction() as db:
+            row = db.execute("SELECT c.id,c.goal,c.origin,d.id AS delivery FROM cases c JOIN deliveries d "
+                             "ON c.id=d.case_id WHERE c.tenant=? AND d.request_id=? AND d.agent=? AND d.terminal IS NULL",
+                             (tenant,request_id,employee)).fetchone()
+            if not row:
+                raise PermissionError("No active employee delivery")
+            return {"source":"incident intake", "case":row["id"],"origin":row["origin"],"text":row["goal"]}
+
+    def request_ids(self, tenant: str, case_id: str) -> list[str]:
+        with self.transaction() as db:
+            return [r[0] for r in db.execute("SELECT d.request_id FROM deliveries d JOIN cases c ON c.id=d.case_id "
+                     "WHERE c.tenant=? AND c.id=? AND d.request_id IS NOT NULL ORDER BY d.rowid",(tenant,case_id))]
+
+    def waiting(self, delivery: str, reason: str) -> None:
+        with self.transaction() as db:
+            row = db.execute("SELECT case_id FROM deliveries WHERE id=?", (delivery,)).fetchone()
+            last = db.execute("SELECT kind FROM events WHERE delivery=? ORDER BY seq DESC LIMIT 1", (delivery,)).fetchone()
+            if last and last[0] != "host.paused":
+                self.event(db,row["case_id"],delivery,"host.paused",{"reason":reason})

@@ -187,6 +187,9 @@ class ExecutionDriver:
         return ExecutionHandle(self._abort)
 
     async def _prepare_runtime_spec(self, spec, context, record):
+        from jiuwenswarm.server.aidc.runtime import prepare_case_tools
+
+        spec = await prepare_case_tools(spec, context, record, self._windows.db_path)
         spec = prepare_group_directory_invocation(spec, context, self._groups)
         spec = await prepare_agent_mail_invocation(spec, context, self._agent_mail_runtime)
         spec = await prepare_dingtalk_cli_invocation(

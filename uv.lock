@@ -7220,7 +7220,7 @@ wheels = [
 ]
 
 [[package]]
-name = "workswarm"
+name = "aidc-swarm"
 version = "0.2.9"
 source = { editable = "." }
 dependencies = [

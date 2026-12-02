@@ -3,9 +3,9 @@ requires = ["setuptools>=70.1.0", "wheel>=0.46.3", "packaging>=23.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "workswarm"
+name = "aidc-swarm"
 version = "0.2.9"
-description = "WorkSwarm"
+description = "AIDC Swarm operations workbench"
 readme = "README.md"
 requires-python = ">=3.11,<3.15"
 license = { text = "Apache-2.0" }
@@ -193,6 +193,8 @@ namespaces = false
 [tool.setuptools.package-data]
 "*" = ["LICENSE"]
 jiuwenswarm = [
+    "server/aidc/index.html",
+    "server/aidc/assets/*",
     "channels/process_cli/protocol/schema.json",
     "agents/harness/common/auto_harness/issue_fix/code_rule.txt",
     "server/runtime/agent_adapter/browser_runtime_network_guard.js",
