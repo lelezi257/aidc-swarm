@@ -8,7 +8,7 @@ AIDC Swarm 是一个独立的运维工作台。值班人从 Web 提交问题，�
 |---|---|
 | 总控是否真的派工、收到回报 | [WorkSwarm 原生请求及执行号](docs/aidc/g0-run.json) |
 | 服务到底有没有恢复 | [双节点 ADX 上的 vLLM CPU 故障与网关复验](docs/aidc/g2-run.json) |
-| 员工看得到的经验，哪些真正读了 | [候选与读取](docs/aidc/g4-candidates.json) · [原生工具时间线](docs/aidc/g4-run.json) |
+| 员工看得到的经验，哪些真正读了 | [候选与读取](docs/aidc/g4-candidates.json) · [原生工具时间线](docs/aidc/g4-run.json) · [三套写法、九张工单](docs/aidc/g4-release-comparison.json) |
 | 监控和日志接入后的权限 | [Prometheus 与 Loki](docs/aidc/observability-run.json) · [撤销原始日志访问](docs/aidc/source-grant-run.json) |
 | 重启或从备份恢复会发生什么 | [恢复演练、时延与备份边界](docs/aidc/recovery-run.json) |
 

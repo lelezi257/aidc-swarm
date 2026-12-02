@@ -199,3 +199,13 @@ done
 ```
 
 The local comparison uses fresh conversations and published employee versions. It checks native Skill/Memory reads, subsequent probes, ordered receipts and an unrelated storage incident. Synthetic serving measurements are labeled in the output.
+
+[九张工单的读取和执行记录](g4-release-comparison.json)来自同一份经 SHA-256 校验的 Qwen3-4B-Instruct 权重。每种写法各跑旧版、候选版、磁盘反例三张工单。三次实验都使用相同角色指令，角色不指定文件名。
+
+| 候选版的写法 | 工单里实际发生了什么 |
+|---|---|
+| Skill 已经给出完整操作 | 员工取到了两份现场回执，但没有读 Memory。 |
+| 站点规则放入 Memory | 员工读了 Skill 和 Memory，取得业务回执，却漏掉进程回执；磁盘反例查到了容量，也没有读取磁盘 Skill。 |
+| Skill 要求按顺序核对两个不同的工具回执 | 员工先读 Skill 和 Memory，再先查进程、后查业务。磁盘反例读了磁盘 Skill 并改查容量。 |
+
+每种写法只有一次三工单对照，运行记录可用于拒绝一次漏检的发布，也可以在不同模型上重做。它们没有给出模型的生产稳定率。
