@@ -37,3 +37,43 @@ def test_delivery_retries_never_start_a_second_agent_turn(tmp_path):
     channels.bind('west','wecom','bot-user',None)
     with pytest.raises(PermissionError):
         channels.outbound(*args,members,'claim')
+
+
+def test_revoked_failed_and_uncertain_channel_deliveries(tmp_path):
+    from cryptography.fernet import Fernet
+
+    ledger = CaseLedger(tmp_path/"db")
+    case = ledger.open("west","web","a","goal","chief",{},"lead")
+    ledger.share("west",case,"lead","operator","edit")
+    ch = ChannelBindings(ledger,Fernet(Fernet.generate_key()))
+    ch.bind("west","wechat","mobile","operator")
+    actors = [{"role":"edit","tenant":"west","id":"operator"}]
+    base = ("west","wechat","mobile")
+    def enqueue(key, outcome):
+        delivery = ch.deliver(*base,key,case,"check",actors,{"session":"original"},"gw")
+        ledger.accepted(delivery,key)
+        ledger.ended(delivery,outcome,["do not send the contents by default"])
+        return delivery
+
+    enqueue("failed","failed")
+    assert not ch.poll("west","wechat",True,actors,"gw")["submit"]
+    assert ledger.history("west",case)[-1]["kind"]=="channel.agent_failed"
+    enqueue("revoked","completed")
+    ledger.share("west",case,"lead","operator","none")
+    assert not ch.poll("west","wechat",True,actors,"gw")["submit"]
+    assert ledger.history("west",case)[-1]["kind"]=="channel.cancelled"
+
+    ledger.share("west",case,"lead","operator","edit")
+    uncertain = enqueue("uncertain","completed")
+    assert not ch.poll("west","wechat",False,actors,"gw")["submit"]
+    assert ch.poll("west","wechat",True,actors,"gw")["text"]==""
+    # Crash after claiming or a transport failure leaves the receipt checkable, without replay.
+    assert not ch.poll("west","wechat",True,actors,"gw")["submit"]
+    assert ch.outbound(*base,"uncertain",actors,"unknown","gw")["status"]=="unknown"
+    with pytest.raises(PermissionError):
+        ch.confirm(*base,case,uncertain,actors,"other")
+    assert ch.confirm(*base,case,uncertain,actors,"gw")["status"]=="confirmed"
+    enqueue("unbind","completed")
+    ch.bind("west","wechat","mobile",None)
+    ch.bind("west","wechat","mobile","operator")
+    assert not ch.poll("west","wechat",True,actors,"gw")["submit"]

@@ -17,6 +17,10 @@ import { WorkerRole, Worker } from './WorkerRole';
 type Entry = { seq: number; delivery: string; kind: string; at: string; payload: string };
 const labels: Record<string, string> = {
   'case.handoff_offered':'已发起交班，等待接班人确认','case.handoff_cancelled':'本次交班已取消',
+  'channel.accepted':'私聊问题已入案','channel.dispatching':'渠道已领取回信，等待结果',
+  'channel.submitted_unverified':'适配器已返回，收件人尚未确认','channel.confirmed':'原私聊收件人已确认收到',
+  'channel.unknown':'发送结果待核查','channel.cancelled':'渠道授权已撤销，回信已停止',
+  'channel.agent_failed':'总控未完成，本次回信已停止','channel.route_unavailable':'原会话回信凭据无法读取',
   'case.closed':'独立复验通过，工单已结案', 'site.matched':'告警现场范围已核对', 'intake.queued': 'HyperAgent 收到任务', 'delegation.queued': '总控已委派',
   'host.accepted': '员工宿主已受理', 'evidence.collected':'现场证据已入案', 'host.paused':'等待确认', 'action.proposed':'待审提案', 'action.executed':'动作已执行，等待复验', 'host.ended': '执行已结束',
   'report.queued': '回报已送往总控队列', 'followup.queued': '值班员追加了问题',
@@ -117,8 +121,10 @@ function App() {
       {entries.map(e=><details key={e.seq}><summary>{labels[e.kind] || e.kind} <small>{e.at} UTC</small></summary>
         <pre>{JSON.stringify(JSON.parse(e.payload),null,2)}</pre></details>)}</> :
       <p>写下目标、受影响对象和观察时段，HyperAgent 将从站点已发布的员工中选择调查人。</p>}</article>
-    <section className="dialog"><h2>HyperAgent</h2><div className="dialog-history">{entries.filter(e=>['host.ended','followup.queued'].includes(e.kind)).map(e=>{
-      const p=JSON.parse(e.payload);return <p key={e.seq}><strong>{p.text ? p.sender || '值班员' : employeeName(p.worker) || '员工'}</strong><br/>{p.text || p.replies?.join('\n') || '本轮没有文本回报'}</p>;})}</div>
+    <section className="dialog"><h2>HyperAgent</h2><div className="dialog-history">{entries.filter(e=>['host.ended','followup.queued'].includes(e.kind) || e.kind.startsWith('channel.')).map(e=>{
+      const p=JSON.parse(e.payload);
+      if(e.kind.startsWith('channel.'))return <p key={e.seq}><strong>{p.channel==='wecom'?'企业微信':'个人微信'} · {p.member}</strong><br/>{labels[e.kind] || e.kind}</p>;
+      return <p key={e.seq}><strong>{p.text ? p.sender || '值班员' : employeeName(p.worker) || '员工'}</strong><br/>{p.text || p.replies?.join('\n') || '本轮没有文本回报'}</p>;})}</div>
       {id&&rights&&<small>{rights.member} · {rights.edit?'Edit':'View'}</small>}
       <label>{id?(entries.some(e=>e.kind==='case.closed')?'向总控追问归档证据':'继续跟进这张任务'):'交给总控'}<textarea ref={chatInput} readOnly={id?!rights?.edit:siteRole==='view'} value={input} onChange={e=>setInput(e.target.value)}/></label>
       <button disabled={pending || !input.trim() || (id?!rights?.edit:siteRole==='view')} onClick={()=>act(async()=>{

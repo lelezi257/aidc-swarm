@@ -162,3 +162,4 @@ generated: true
 | 文档 | 类型 | 标题 | 作者 | 模块 | 文件 | 设计 |
 | --- | --- | --- | --- | --- | --- | --- |
 | [S_01_scene-command-receipts](jiuwenswarm/server/aidc/S_01_scene-command-receipts.md) | S | AIDC 现场处置与回执契约 | lzc | jiuwenswarm/server/aidc | jiuwenswarm/server/aidc/actions.py, jiuwenswarm/server/aidc/verification.py, jiuwenswarm/server/aidc/report.py | — |
+| [S_03_channel-delivery](jiuwenswarm/server/aidc/S_03_channel-delivery.md) | S | 同案私聊与回信确认 | 待确认 | jiuwenswarm/server/aidc | jiuwenswarm/server/aidc/channels.py, jiuwenswarm/server/aidc/gateway.py | — |

@@ -1,0 +1,26 @@
+{
+  "case": "OPS-1c21b39e1e094cefbb15abf551d5c5ae",
+  "counts": {
+    "followup.queued": 1,
+    "delegation.queued": 1,
+    "report.queued": 1,
+    "channel.dispatching": 1,
+    "channel.confirmed": 1
+  },
+  "outbound_packets": 1,
+  "worker_request": "req_86af7a18c86e468785868fae78bf6f3e",
+  "chief_return": "req_1aa3c4653b064f23813464363a688ab8",
+  "native_tool_events": [
+    {
+      "tool": "delegate_task",
+      "event": "evt_868881ba0e88f3b44a3c34537f8d7e72232b36b6e88b67039d24190c87dd1486"
+    },
+    {
+      "tool": "read_case_input",
+      "event": "evt_1febadebab39575ed646d43acb4b4c39162d1f031d6d173dd0c9292441160fe4"
+    }
+  ],
+  "before_confirmation": "channel.submitted_unverified",
+  "after_confirmation": "channel.confirmed",
+  "scope": "Three separate gateway processes. Real WorkSwarm and WeChat adapter. Loopback iLink endpoint, scripted model, synthetic recipient confirmation."
+}

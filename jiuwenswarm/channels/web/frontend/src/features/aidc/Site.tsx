@@ -3,16 +3,28 @@ import { Dispatch } from "./Dispatch";
 import { AlertRules } from './AlertRules';
 import React,{useEffect,useState} from 'react';
 type Props={api:(path:string,data?:unknown)=>Promise<any>;token:string};
-type Channel={channel:string;account:string;member:string};
+type Channel={channel:string;account:string;member:string;reply_content:boolean};
+type Health={channel:string;ready:boolean;recent:boolean;seen_at:string};
 export function Site({api,token}:Props){
   const [channels,setChannels]=useState<Channel[]>([]),[services,setServices]=useState<{name:string;transport:string;reads:string[]}[]>([]);
+  const [health,setHealth]=useState<Health[]>([]);
   const [message,setMessage]=useState(''),[tools,setTools]=useState<Record<string,string[]>>({}),[isAdmin,setAdmin]=useState(false),[busy,setBusy]=useState(false);
   useEffect(()=>{let live=true;async function load(){try{
     const [me,rows]=await Promise.all([api('me'),api('connectors')]);if(!live)return;
     setServices(rows);setAdmin(me.role==='admin');if(me.role==='admin'){const v=await api('channels');if(live)setChannels(v);}
   }catch(e){if(live)setMessage(String(e));}}load();return()=>{live=false;};},[]);
-  async function bind(method:string,kind:string,account:string,member:string){
-    setBusy(true);try{const endpoint='/api/channels/'+kind+'/members'+(method==='DELETE'?'?'+new URLSearchParams({account}):'');
+  useEffect(()=>{
+    if(!isAdmin)return;
+    let live=true;let timer:number;
+    async function poll(){
+      try{const result=await api('channels/health');if(live)setHealth(result);}
+      catch(e){if(live){setHealth([]);setMessage(String(e));}}
+      if(live)timer=window.setTimeout(poll,5000);
+    }
+    poll();return ()=>{live=false;window.clearTimeout(timer);};
+  },[isAdmin]);
+  async function bind(method:string,kind:string,account:string,member:string,replyContent=false){
+    setBusy(true);try{const endpoint='/api/channels/'+kind+'/members'+(method==='DELETE'?'?'+new URLSearchParams({account}):'?reply_content='+replyContent);
       const r=await fetch(endpoint,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
         body:method==='DELETE'?undefined:JSON.stringify({key:account,text:member})});
       if(!r.ok) throw Error((await r.json()).detail||String(r.status));setChannels(await api('channels'));setMessage('绑定已更新');
@@ -26,9 +38,14 @@ export function Site({api,token}:Props){
       {tools[s.name]?.map(n=><small key={n}>{n}</small>)}</section>)}</section>
     {isAdmin&&<Dispatch api={api} token={token}/>}{isAdmin&&<AlertRules api={api} token={token}/>}
     <section><h2>消息渠道</h2><p>网关收取私聊后，按下面的账号映射和案件权限办理。本页显示站点绑定；设备登录和平台送达需分别核实。</p>
-    {isAdmin&&<>{channels.map(c=><p key={c.channel+c.account}>{c.channel} · {c.account} → {c.member} <button disabled={busy} onClick={()=>bind('DELETE',c.channel,c.account,'')}>解除绑定</button></p>)}
-    <form onSubmit={e=>{e.preventDefault();const d=new FormData(e.currentTarget);bind('PUT',String(d.get('kind')),String(d.get('account')),String(d.get('member')));}}>
+    {isAdmin&&<>{['wechat','wecom'].map(kind=>{
+      const gateway=health.find(v=>v.channel===kind);
+      return <p key={kind}><b>{kind==='wechat'?'个人微信':'企业微信'}</b> · {gateway?(gateway.recent?(gateway.ready?'适配器已就绪':'网关在线，等待适配器就绪'):'网关心跳超时'):'尚未收到网关心跳'}
+        {gateway&&<small>{gateway.seen_at} UTC</small>}</p>;
+    })}{channels.map(c=><p key={c.channel+c.account}>{c.channel} · {c.account} → {c.member} · {c.reply_content?'回送共享答复':'仅发送办理通知'} <button disabled={busy} onClick={()=>bind('DELETE',c.channel,c.account,'')}>解除绑定</button></p>)}
+    <form onSubmit={e=>{e.preventDefault();const d=new FormData(e.currentTarget);bind('PUT',String(d.get('kind')),String(d.get('account')),String(d.get('member')),d.has('reply'));}}>
       <label>渠道<select name="kind"><option value="wechat">个人微信</option><option value="wecom">企业微信</option></select></label>
       <label>网关识别的外部用户 ID<input required name="account"/></label><label>站点成员 ID<input required name="member"/></label>
+      <label><input style={{width:'auto'}} type="checkbox" name="reply"/> 在该私聊回送本案总控的共享答复</label>
       <button disabled={busy}>绑定账号</button></form></>}</section><output>{message}</output></article>;
 }

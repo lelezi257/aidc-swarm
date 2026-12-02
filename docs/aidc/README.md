@@ -45,9 +45,12 @@ umask 077
 
 ## 微信网关
 
-站点部署启用个人微信、企业微信时，在身份文件中分别为网关配置 role=wechat 或 role=wecom 的独立 token。在站点设置中将平台提供的外部用户 ID 绑定到已有成员。只接私聊，消息格式为案件号、空格、问题。案件编辑权和绑定都在入站时重新检查。接入器通过真实的 openjiuwen-agent-gateway 适配器按原会话回送办理摘要；适配器的 send 返回仅记为 submitted_unverified。外部平台或测试设备的送达证明需要另外留证。单条外部消息只投递一次到总控，出站状态不确定时禁止自动重发。
+1. 在站点身份文件为个人微信或企业微信网关配置独立的 wechat 或 wecom 身份。在 Web 打开「站点接入 → 消息渠道」，将外部账号绑定到站点成员。默认只发送办理通知。勾选「在该私聊回送本案总控的共享答复」后，该账号还会收到总控最后一次共享答复的前 1200 个字符。
+2. 在独立网关进程设置 AIDC_SITE_URL、AIDC_CHANNEL、AIDC_GATEWAY_TOKEN。个人微信指定 AIDC_WECHAT_CREDENTIAL_FILE，企业微信提供 AIDC_WECOM_BOT_ID 和 AIDC_WECOM_SECRET。运行 `python -m jiuwenswarm.server.aidc.gateway`，由设备持有人按原生适配器的登录流程授权。AIDC_GATEWAY_STATE_DIR 可指向持久卷；默认目录为 ~/.local/share/aidc-swarm/gateways，按站点地址和渠道分别保存私有配置。渠道页面显示最近一次网关心跳和适配器就绪状态。
+3. 在已绑定的私聊发送「案号 问题」。拥有该案编辑权的成员可以继续原会话。站点保存待回信记录，加密保存原会话路由。网关可在员工办理期间退出。恢复后，它等待本轮委派和总控回报全部结束，重新核对成员和权限，再领取回信。解除绑定会取消尚未领取的回信。领取后若发送结果未知，值班人从 Web 核查。
+4. 打开原工单，右侧 HyperAgent 会话和执行时间线都显示办理状态。看到「适配器已返回，收件人尚未确认」时，站点只知道平台调用已经返回。由原账号在原私聊复制回复末尾的确认指令，Web 才显示「原私聊收件人已确认收到」。确认消息不会再次触发员工办理。
 
-为独立网关进程注入 AIDC_SITE_URL、AIDC_CHANNEL、AIDC_GATEWAY_TOKEN。个人微信设置 AIDC_WECHAT_CREDENTIAL_FILE 为该实例的私有文件；企业微信设置 AIDC_WECOM_BOT_ID 与 AIDC_WECOM_SECRET。由获授权的操作人执行 python -m jiuwenswarm.server.aidc.gateway，按官方适配器的设备授权流程登录。当前验收覆盖两套适配器的 import、身份映射、同案受理、去重、撤权与出站状态；尚无授权设备的真实收发回执。
+[渠道重启实测记录](channel-recovery-run.json)包含一次真实 WorkSwarm 委派、员工取证、回投和唯一出站请求。可运行 `python tests/integration_tests/aidc/check_channel_recovery.py` 复演。三个进程分别收信、回信和确认，个人微信适配器使用本机 iLink 测试端点；企业微信的集成测试核到原生适配器调用 SDK 的收件人参数。两项使用测试身份，正式送达待授权设备验证。
 
 专用实例可以在停止服务后使用 deploy/aidc/snapshot.py backup 数据目录 新备份目录，restore 备份目录 新数据目录。工具会验证文件清单、文件哈希和 SQLite 完整性；不覆盖已有数据。备份包含模型、凭据和员工私有数据，需要与在线卷相同的访问保护和加密存储。站点 RPO/RTO 由实际数据规模和运维基础设施测量。
 

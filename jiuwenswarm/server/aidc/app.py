@@ -53,6 +53,16 @@ class Input(BaseModel):
     text: str = Field(min_length=1, max_length=16000)
 
 
+class ReplyRoute(BaseModel):
+    session: str = Field(min_length=1,max_length=500)
+    channel_id: str = Field(min_length=1,max_length=200)
+    context_token: SecretStr | None = Field(default=None,max_length=8192)
+
+
+class ChannelInput(Input):
+    route: ReplyRoute | None = None
+
+
 class ModelInput(BaseModel):
     label: str = Field(min_length=1,max_length=100)
     model: str = Field(min_length=1,max_length=150)
@@ -105,7 +115,6 @@ def create_app() -> FastAPI:
     ledger = CaseLedger(root / "aidc.sqlite3")
     control = DispatchControl(ledger)
     actions = Actions(ledger)
-    channels = ChannelBindings(ledger)
 
     def members():
         identities = json.loads(Path(os.environ["AIDC_IDENTITIES_FILE"]).read_text())
@@ -147,6 +156,7 @@ def create_app() -> FastAPI:
 
     library = ExperienceLibrary(root)
     profiles = ModelProfiles(root)
+    channels = ChannelBindings(ledger, profiles.cipher)
     provider = ConfiguredModelProvider(lambda: profiles.entries(models))
 
     def selection(t, override=None):
@@ -217,11 +227,11 @@ def create_app() -> FastAPI:
         return channels.list(t)
 
     @app.put("/api/channels/{channel}/members")
-    def link(channel: str,body: Input,t=Depends(roles("admin"))):
+    def link(channel: str,body: Input,reply_content: bool = False,t=Depends(roles("admin"))):
         if not any(m["tenant"]==t and m["id"]==body.text and m["role"] in {"admin","edit","view"} for m in members()):
             raise HTTPException(404)
         try:
-            channels.bind(t,channel,body.key,body.text)
+            channels.bind(t,channel,body.key,body.text,reply_content)
         except ValueError as exc:
             raise HTTPException(422,str(exc)) from exc
         return {"bound":True}
@@ -231,24 +241,63 @@ def create_app() -> FastAPI:
         channels.bind(t,channel,account,None)
         return {"bound":False}
 
+    def gateway_scope(request, person):
+        bot = request.headers.get("X-AIDC-Bot")
+        if not bot:
+            return None
+        if len(bot) != 64 or any(c not in "0123456789abcdef" for c in bot):
+            raise HTTPException(422, "无效的网关机器人标识")
+        return ledger.key(person["id"], bot)
+
     @app.post("/api/channels/{channel}/inbound")
-    def channel_inbound(channel: str,account: str,case_id: str,body: Input,person=Depends(principal)):
+    def channel_inbound(channel: str,account: str,case_id: str,body: ChannelInput,request: Request,person=Depends(principal)):
         if channel not in {"wechat","wecom"} or person["role"]!=channel:
             raise HTTPException(403)
         try:
-            key=channels.deliver(person["tenant"],channel,account,body.key,case_id,body.text,members())
+            route = None
+            gateway = gateway_scope(request,person)
+            if body.route:
+                if not gateway:
+                    raise HTTPException(422, "缺少回信机器人的标识")
+                route = {"session":body.route.session,"channel_id":body.route.channel_id}
+                if channel == "wechat":
+                    if not body.route.context_token or not body.route.context_token.get_secret_value():
+                        raise HTTPException(422, "微信缺少原对话的回信凭据")
+                    route["context_token"] = body.route.context_token.get_secret_value()
+            key=channels.deliver(person["tenant"],channel,account,body.key,case_id,body.text,members(),route,gateway)
         except PermissionError as exc:
             raise HTTPException(403,str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(409,str(exc)) from exc
         return {"delivery":key,"state":"accepted"}
 
-    @app.post("/api/channels/{channel}/{op}")
-    def delivery_status(channel: str,op: str,account: str,message: str,person=Depends(principal)):
-        if channel not in {"wechat","wecom"} or op not in {"claim","submitted"} or person["role"]!=channel:
+    @app.get("/api/channels/health")
+    def channel_health(t=Depends(roles("admin"))):
+        return channels.health(t)
+
+    @app.post("/api/channels/{channel}/poll")
+    def poll_channel(channel: str, ready: bool, request: Request, person=Depends(principal)):
+        if channel not in {"wechat","wecom"} or person["role"] != channel:
+            raise HTTPException(403)
+        return channels.poll(person["tenant"],channel,ready,members(),gateway_scope(request,person))
+
+    @app.post("/api/channels/{channel}/confirm")
+    def confirm_channel(channel: str, account: str, case_id: str, receipt: str, request: Request, person=Depends(principal)):
+        if channel not in {"wechat","wecom"} or person["role"] != channel:
             raise HTTPException(403)
         try:
-            return channels.outbound(person["tenant"],channel,account,message,members(),op)
+            return channels.confirm(person["tenant"],channel,account,case_id,receipt,members(),gateway_scope(request,person))
+        except PermissionError as exc:
+            raise HTTPException(403,str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(409,str(exc)) from exc
+
+    @app.post("/api/channels/{channel}/{op}")
+    def delivery_status(channel: str,op: str,account: str,message: str,request: Request,person=Depends(principal)):
+        if channel not in {"wechat","wecom"} or op not in {"claim","submitted","unknown"} or person["role"]!=channel:
+            raise HTTPException(403)
+        try:
+            return channels.outbound(person["tenant"],channel,account,message,members(),op,gateway_scope(request,person))
         except PermissionError as exc:
             raise HTTPException(403,str(exc)) from exc
 

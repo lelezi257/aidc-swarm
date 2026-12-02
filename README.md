@@ -10,6 +10,7 @@ AIDC Swarm 是一个独立的运维工作台。值班人从 Web 提交问题，�
 | 服务到底有没有恢复 | [双节点 ADX 上的 vLLM CPU 故障与网关复验](docs/aidc/g2-run.json) |
 | 员工看得到的经验，哪些真正读了 | [候选与读取](docs/aidc/g4-candidates.json) · [原生工具时间线](docs/aidc/g4-run.json) · [三套写法、九张工单](docs/aidc/g4-release-comparison.json) |
 | 监控和日志接入后的权限 | [Prometheus 与 Loki](docs/aidc/observability-run.json) · [撤销原始日志访问](docs/aidc/source-grant-run.json) |
+| 员工办理期间网关重启，私聊回复能否接上 | [回信、网关重启及收件人确认的实验记录](docs/aidc/channel-recovery-run.json) |
 | 重启或从备份恢复会发生什么 | [恢复演练、时延与备份边界](docs/aidc/recovery-run.json) |
 
 产品以 WorkSwarm 0.2.9 为宿主，直接依赖 Agent Core 0.1.21。实验站点有上述验收记录。真实微信送达、目标站点的容量与恢复目标需在对应环境验收。

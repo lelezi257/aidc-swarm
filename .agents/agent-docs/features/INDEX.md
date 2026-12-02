@@ -152,3 +152,4 @@ generated: true
 | 文档 | 类型 | 标题 | 作者 | 模块 | 文件 | 设计 |
 | --- | --- | --- | --- | --- | --- | --- |
 | [F_20261203_0138_aidc-scene-reconciliation](F_20261203_0138_aidc-scene-reconciliation.md) | F | AIDC 按原动作编号核对未知结果 | lzc | jiuwenswarm/server/aidc | jiuwenswarm/server/aidc/actions.py, tests/integration_tests/aidc/test_action_receipts.py | 无独立 D：实现工作区 AIDC Swarm 产品技术方案 G3 既定的回执丢失分支。 |
+| [F_20261203_0255_aidc-channel-recovery](F_20261203_0255_aidc-channel-recovery.md) | F | 微信网关重启后继续办理原案 | 待确认 | jiuwenswarm/server/aidc | jiuwenswarm/server/aidc/channels.py, jiuwenswarm/server/aidc/gateway.py | 无独立 D：对既有工单同案回信与断点恢复契约的补全 |
