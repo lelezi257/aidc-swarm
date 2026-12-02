@@ -46,7 +46,7 @@ class DelegateTask(Tool):
 class ReadCaseInput(Tool):
     def __init__(self, ledger, execution):
         super().__init__(ToolCard(id="aidc-input", name="read_case_input",
-            description="Read the original incident observations in this case, including the source. Read-only.",
+            description="Read the original incident. For a closed case, read its archived verification and shared receipt. Read-only.",
             input_params={"type":"object","properties":{},"additionalProperties":False}))
         self.ledger = ledger
         self.execution = execution
@@ -115,8 +115,11 @@ async def prepare_case_tools(spec, context, record, host_db: Path):
                                     record.request_id, record.config_version)
     context.extras[PROVIDER] = ledger
     tools = [*(spec.tools or []), BuiltinToolSpec(type=PROVIDER if chief else "aidc.case.input")]
-    if not chief:
-        case = ledger.read_intake(record.namespace_id,record.request_id,record.agent_id)["case"]
+    intake = await asyncio.to_thread(ledger.read_intake, record.namespace_id, record.request_id, record.agent_id)
+    if "archive" in intake:
+        tools = [BuiltinToolSpec(type="aidc.case.input")]
+    elif not chief:
+        case = intake["case"]
         signatures = ledger.site_signatures(record.namespace_id, case)
         bindings = {}
         for name,config in configured(record.namespace_id).items():

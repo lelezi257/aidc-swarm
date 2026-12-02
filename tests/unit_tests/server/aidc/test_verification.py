@@ -54,4 +54,19 @@ def test_effect_requires_current_independent_evidence(tmp_path):
     )
     assert verify(ledger, "west", case, "lead")["state"] == "closed"
     assert verify(ledger, "west", case, "lead") == {"state": "closed"}
+    seq, original = ledger.archive("west", case)
+    assert original and f"# {case}" in original
+    followup = ledger.reply("west", case, "new-message", "Why was recovery confirmed?", "second-shift")
+    ledger.accepted(followup, "h2")
+    intake = ledger.read_intake("west", "h2", "h")
+    assert intake["archive"]["closed_at_seq"] == seq
+    assert intake["archive"]["shared_receipt"]["result"] == {"code": 200}
+    with pytest.raises(PermissionError):
+        ledger.delegate("west", "h2", "h", "svc", "Check the live service again")
+    with pytest.raises(PermissionError):
+        ledger.evidence("west", "check-r", "check", evidence)
+    with pytest.raises(KeyError):
+        ledger.archive("another-site", case)
+    assert ledger.archive("west", case)[1] == original
+    assert "second-shift" not in original
     assert not matches({}, [])

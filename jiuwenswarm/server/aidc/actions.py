@@ -63,8 +63,8 @@ class Actions:
                                   {"actor": actor, "enabled": enabled})
         return {"enabled": enabled}
 
-    @staticmethod
-    def require_auto(db, case):
+    def require_auto(self, db, case):
+        self.ledger.require_open(db, case)
         if db.execute("SELECT 1 FROM site_takeovers WHERE case_id=?", (case,)).fetchone():
             raise PermissionError("现场已由人工接管，新的处置指令已暂停")
 
@@ -90,6 +90,7 @@ class Actions:
     def propose(self,t,case,actor,server,binding):
         _,entry,digest=self.binding(t,case,server,binding)
         with self.ledger.transaction() as db:
+            self.ledger.require_open(db, case)
             previous = db.execute(
                 "SELECT id,state,receipt FROM site_actions WHERE case_id=? AND server=? AND binding=? "
                 "AND COALESCE(plan_digest,digest)=? ORDER BY rowid DESC LIMIT 1", (case,server,binding,digest)

@@ -26,6 +26,8 @@ export function SceneActions({id,token,proposals,rights}:Props){
     return changes.at(-1)?.kind==='action.unknown';
   }
   const proposed=proposals.filter(e=>e.kind==='action.proposed').map(e=>JSON.parse(e.payload));
+  const lastTransition=proposals.filter(e=>e.kind==='case.closed'||e.kind==='action.executed').at(-1);
+  if(lastTransition?.kind==='case.closed')return <section><h2>现场处置</h2><p>本案已结案。可以在右侧追问归档证据。</p></section>;
   if(!options.length&&!proposed.length&&!note)return null;
   return <section><h2>现场处置</h2><button disabled={busy||!rights?.approve} onClick={()=>act('scene?enabled=true','PUT')}>切换现场 Edit</button>
     <button disabled={busy||!rights?.approve} onClick={()=>act('scene?enabled=false','PUT')}>切回 View</button>

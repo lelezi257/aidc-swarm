@@ -40,6 +40,8 @@ class CaseLedger:
                     payload TEXT NOT NULL, at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
                 CREATE INDEX IF NOT EXISTS case_event_kinds ON events(case_id, kind, seq);
                 CREATE INDEX IF NOT EXISTS delivery_event_kinds ON events(delivery, kind);
+                CREATE TABLE IF NOT EXISTS archived_reports (
+                    closing_seq INTEGER PRIMARY KEY REFERENCES events(seq), markdown TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS evidence_originals (
                     seq INTEGER PRIMARY KEY REFERENCES events(seq), required_grant TEXT NOT NULL,
                     content BLOB NOT NULL);
@@ -73,13 +75,38 @@ class CaseLedger:
             db.execute("INSERT INTO evidence_originals VALUES(?,?,?)", (cursor.lastrowid, *original))
         return cursor.lastrowid
 
+    @staticmethod
+    def closure(db, case_id: str):
+        # Older sites allowed further actions after closure. Honor their latest transition.
+        last = db.execute("SELECT seq,kind FROM events WHERE case_id=? AND kind IN "
+                          "('case.closed','action.executed') ORDER BY seq DESC LIMIT 1", (case_id,)).fetchone()
+        return last["seq"] if last and last["kind"] == "case.closed" else None
+
+    @classmethod
+    def require_open(cls, db, case_id: str) -> None:
+        if cls.closure(db, case_id):
+            raise PermissionError("本案已结案，可以追问归档证据。新的现场调查请另建任务。")
+
+    def archive(self, tenant: str, case_id: str) -> tuple[int, str | None] | None:
+        with self.transaction() as db:
+            if not db.execute("SELECT 1 FROM cases WHERE tenant=? AND id=?", (tenant, case_id)).fetchone():
+                raise KeyError("Unknown case")
+            seq = self.closure(db, case_id)
+            if seq is None:
+                return None
+            entry = db.execute("SELECT markdown FROM archived_reports WHERE closing_seq=?", (seq,)).fetchone()
+            return seq, entry[0] if entry else None
+
     def enqueue(self, db, case_id: str, key: str, agent: str, conversation: str,
-                message: str, parent: str | None, kind: str) -> str:
+                message: str, parent: str | None, kind: str, sender: str | None = None) -> str:
         inserted = db.execute("INSERT INTO deliveries(id,case_id,agent,conversation,text,parent,kind) "
                               "VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING",
                               (key, case_id, agent, conversation, message, parent, kind)).rowcount
         if inserted:
-            self.event(db, case_id, key, kind + ".queued", {"agent": agent, "text": message})
+            details = {"agent": agent, "text": message}
+            if sender:
+                details["sender"] = sender
+            self.event(db, case_id, key, kind + ".queued", details)
         return key
 
     def open(self, tenant: str, origin: str, intake_key: str, goal: str, chief: str, roster: dict, owner: str | None = None, chief_version: str | None = None, *, alert_snapshot: dict | None = None) -> str:
@@ -123,6 +150,7 @@ class CaseLedger:
             if not turn or actor != turn["chief"] or turn["terminal"] or worker not in json.loads(turn["roster"]):
                 raise PermissionError("No active chief request or eligible worker")
             case_id = turn["case_id"]
+            self.require_open(db, case_id)
             key = self.key(turn["id"], worker, question.strip())
             return self.enqueue(db, case_id, key, worker, key, question.strip(), turn["id"], "delegation")
 
@@ -183,7 +211,7 @@ class CaseLedger:
             return [dict(r) for r in db.execute("SELECT id,goal,origin FROM cases WHERE tenant=? ORDER BY rowid DESC",
                                                 (tenant,))]
 
-    def reply(self, tenant: str, case_id: str, source: str, message: str) -> str:
+    def reply(self, tenant: str, case_id: str, source: str, message: str, sender: str | None = None) -> str:
         with self.transaction() as db:
             case = db.execute("SELECT chief FROM cases WHERE tenant=? AND id=?", (tenant, case_id)).fetchone()
             if not case:
@@ -192,7 +220,7 @@ class CaseLedger:
             old = db.execute("SELECT text FROM deliveries WHERE id=?", (key,)).fetchone()
             if old and old["text"] != message:
                 raise ValueError("Message identity conflict")
-            return self.enqueue(db, case_id, key, case["chief"], case_id, message, None, "followup")
+            return self.enqueue(db, case_id, key, case["chief"], case_id, message, None, "followup", sender)
 
     def membership(self, tenant: str, case_id: str, principal: str) -> dict | None:
         with self.transaction() as db:
@@ -238,7 +266,16 @@ class CaseLedger:
                              (tenant,request_id,employee)).fetchone()
             if not row:
                 raise PermissionError("No active employee delivery")
-            return {"source":"incident intake", "case":row["id"],"origin":row["origin"],"text":row["goal"]}
+            intake = {"source":"incident intake", "case":row["id"],"origin":row["origin"],"text":row["goal"]}
+            seq = self.closure(db, row["id"])
+            if seq:
+                closing = db.execute("SELECT payload FROM events WHERE seq=?", (seq,)).fetchone()
+                proof = json.loads(closing[0])
+                receipt = db.execute("SELECT payload FROM events WHERE case_id=? AND seq=?",
+                                     (row["id"], proof.get("receipt_seq"))).fetchone()
+                intake["archive"] = {"closed_at_seq": seq, "verification": proof,
+                                     "shared_receipt": json.loads(receipt[0]) if receipt else None}
+            return intake
 
     def assignments(self, tenant: str, case_id: str) -> list[dict]:
         with self.transaction() as db:
@@ -287,6 +324,7 @@ class CaseLedger:
                              (tenant,request_id,employee)).fetchone()
             if not row:
                 raise PermissionError("Evidence requires an active incident delivery")
+            self.require_open(db, row["case_id"])
             self.event(db, row["case_id"], row["id"], "evidence.failed" if failed else "evidence.collected",
                        receipt, original=original)
 

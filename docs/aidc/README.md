@@ -171,3 +171,7 @@ Protected source operations publish only approved scalar fields to the worker an
 值班总览可以按「我负责」「待人工处理」「未结案」「已结案」筛选，并按案号、现象、对象和负责人搜索。待核查现场、待审批和员工等待确认分别来自现场动作状态和员工执行记录。只有已记录独立复验结案的工单才标为已结案。管理员可以在首页「站点配置」看到已发布的总控和员工、当前模型配置以及已登记的连接器和渠道绑定，再进入对应页面设置。
 
 The overview filters visible cases by owner, attention needed and closure, and links operators to the original case. Site setup distinguishes configured services from a tested model connection.
+
+结案时保存报告正文。编辑者仍能在原工单右侧署名追问，总控可读取结案依据及已经共享的验证回执。后续对话显示在时间线上，原报告仍可按当时内容下载。结案后尝试再派员工、读取现场或批准另一项现场操作时，服务端会拒绝；新的现场调查可以另建任务。升级前已结案的工单按当时的事件范围重建历史报告。
+
+A verified closure stores the report in the same transaction. Follow-up questions can refer to the archived evidence while the original report stays available. Closed cases reject further site operations.

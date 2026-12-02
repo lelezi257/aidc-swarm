@@ -500,7 +500,7 @@ def create_app() -> FastAPI:
     def reply(case_id: str,body: Input,t=Depends(roles("admin","edit")),person=Depends(principal)):
         case_access(person,case_id,edit=True)
         try:
-            return {"id":ledger.reply(t,case_id,ledger.key(person["id"],body.key),body.text)}
+            return {"id":ledger.reply(t,case_id,ledger.key(person["id"],body.key),body.text,person["id"])}
         except KeyError as exc:
             raise HTTPException(404) from exc
         except ValueError as exc:
@@ -553,7 +553,7 @@ def create_app() -> FastAPI:
     def verify_case(case_id: str,person=Depends(principal)):
         t=case_access(person,case_id,edit=True)
         try:
-            return verify(ledger,t,case_id,person["id"])
+            return verify(ledger,t,case_id,person["id"],host_reads=executions(case_id,person))
         except KeyError as exc:
             raise HTTPException(404) from exc
         except ValueError as exc:
@@ -673,7 +673,17 @@ def create_app() -> FastAPI:
 
     @app.get("/api/cases/{case_id}/report",response_class=PlainTextResponse)
     def report(case_id: str, person=Depends(principal)):
-        events = history(case_id,person)
-        return render_report(case_id, events, executions(case_id, person))
+        tenant = case_access(person, case_id)
+        archive = ledger.archive(tenant, case_id)
+        if archive and archive[1] is not None:
+            return archive[1]
+        events = ledger.history(tenant, case_id)
+        reads = executions(case_id, person)
+        if archive:
+            # Existing sites may have closed before report snapshots were introduced.
+            events = [event for event in events if event["seq"] <= archive[0]]
+            requests = {json.loads(event["payload"])["request_id"] for event in events if event["kind"] == "host.ended"}
+            reads = [event for event in reads if event["request"] in requests]
+        return render_report(case_id, events, reads)
 
     return app

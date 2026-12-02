@@ -20,7 +20,7 @@ def render_report(case: str, events: list[dict], executions: list[dict]) -> str:
             lines.append(f"受理来源 {payload['source']} · 匹配的现场范围 {'、'.join(scopes) or '无'} · "
                          f"[记录 {seq}](#event-{seq})")
         elif kind == "action.proposed":
-            actions[payload["id"]] = {"description": payload["description"], "state": "待审批", "seq": seq}
+            actions[payload["id"]] = {"description": payload.get("description",payload["id"]), "state": "待审批", "seq": seq}
         elif kind in {"action.approved","action.dispatching","action.executed","action.unknown","action.failed","action.denied"}:
             state = {"action.approved":"已批准","action.dispatching":"开始下发","action.executed":"已取得执行回执",
                      "action.unknown":"结果未知，待核查","action.failed":"工具报错","action.denied":"下发前已拦截"}

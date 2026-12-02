@@ -109,9 +109,9 @@ function App() {
         <pre>{JSON.stringify(JSON.parse(e.payload),null,2)}</pre></details>)}</> :
       <p>写下目标、受影响对象和观察时段，HyperAgent 将从站点已发布的员工中选择调查人。</p>}</article>
     <section className="dialog"><h2>HyperAgent</h2><div className="dialog-history">{entries.filter(e=>['host.ended','followup.queued'].includes(e.kind)).map(e=>{
-      const p=JSON.parse(e.payload);return <p key={e.seq}><strong>{p.text ? '值班员' : team.find(w=>w.id===p.worker)?.name || '员工'}</strong><br/>{p.text || p.replies?.join('\n') || '本轮没有文本回报'}</p>;})}</div>
+      const p=JSON.parse(e.payload);return <p key={e.seq}><strong>{p.text ? p.sender || '值班员' : team.find(w=>w.id===p.worker)?.name || '员工'}</strong><br/>{p.text || p.replies?.join('\n') || '本轮没有文本回报'}</p>;})}</div>
       {id&&rights&&<small>{rights.member} · {rights.edit?'Edit':'View'}</small>}
-      <label>{id?'继续跟进这张任务':'交给总控'}<textarea ref={chatInput} readOnly={id?!rights?.edit:siteRole==='view'} value={input} onChange={e=>setInput(e.target.value)}/></label>
+      <label>{id?(entries.some(e=>e.kind==='case.closed')?'向总控追问归档证据':'继续跟进这张任务'):'交给总控'}<textarea ref={chatInput} readOnly={id?!rights?.edit:siteRole==='view'} value={input} onChange={e=>setInput(e.target.value)}/></label>
       <button disabled={pending || !input.trim() || (id?!rights?.edit:siteRole==='view')} onClick={()=>act(async()=>{
         const old=messageIntent.current;
         const intent=old && old.caseId===id && old.text===input ? old : {caseId:id,text:input,key:crypto.randomUUID()};

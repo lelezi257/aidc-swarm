@@ -2,6 +2,8 @@
 
 import json
 
+from jiuwenswarm.server.aidc.report import render_report
+
 
 def matches(receipt, checks):
     if not checks:
@@ -27,7 +29,7 @@ def matches(receipt, checks):
     return True
 
 
-def verify(ledger, tenant, case, actor):
+def verify(ledger, tenant, case, actor, *, host_reads=()):
     with ledger.transaction() as db:
         case_row = db.execute(
             "SELECT chief FROM cases WHERE id=? AND tenant=?", (case, tenant)
@@ -107,6 +109,10 @@ def verify(ledger, tenant, case, actor):
                     "digest": p["sha256"],
                     "accepted_by": actor,
                 }
-                ledger.event(db, case, ledger.key(case, "intake"), "case.closed", proof)
+                closing_seq = ledger.event(db, case, ledger.key(case, "intake"), "case.closed", proof)
+                events = db.execute("SELECT * FROM events WHERE case_id=? AND seq<=? ORDER BY seq",
+                                    (case, closing_seq)).fetchall()
+                markdown = render_report(case, events, host_reads)
+                db.execute("INSERT INTO archived_reports VALUES(?,?)", (closing_seq, markdown))
                 return {"state": "closed", **proof}
         raise ValueError("尚无符合提案验收条件的独立复验回执")

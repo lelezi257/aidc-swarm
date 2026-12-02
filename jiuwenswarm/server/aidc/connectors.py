@@ -82,6 +82,7 @@ async def collect(ledger, execution, server, binding):
                 raise PermissionError("Evidence authorization changed during the read")
         check_binding()
         with ledger.transaction() as db:
+            ledger.require_open(db, case)
             starting_seq = db.execute("SELECT MAX(seq) FROM events WHERE case_id=?", (case,)).fetchone()[0]
         result=await session.call_tool(item["method"],arguments=args)
         check_binding()
