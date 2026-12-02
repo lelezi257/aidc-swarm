@@ -14,8 +14,7 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+    def choose(self, body):
         tools = {t.get("function", {}).get("name", "") for t in body.get("tools", [])}
         delegate = next((name for name in tools if name.endswith("delegate_task")), None)
         read = next((name for name in tools if name.endswith("read_site_evidence")), None)
@@ -31,6 +30,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.steps["worker"] += 1
         print(json.dumps({"provided_tools":len(tools),"delegate_available":bool(delegate),"site_read_available":bool(read),
                           "selected":call[0] if call else None}), flush=True)
+        return call
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        call = self.choose(body)
         content = {"role":"assistant","content":"现场结果已提交。"}
         reason = "stop"
         if call:

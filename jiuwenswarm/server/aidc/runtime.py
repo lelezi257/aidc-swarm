@@ -131,10 +131,10 @@ async def prepare_case_tools(spec, context, record, host_db: Path):
     return spec
 
 
-async def pump_once(ledger: CaseLedger, manager) -> None:
+async def pump_once(ledger: CaseLedger, manager, control) -> None:
     scopes = frozenset({"direct_message", "workspace_read"})
     access = AccessSnapshot(principal_ref=ACTOR, startup_scope=scopes, source_scope=scopes, policy_revision=POLICY)
-    for row in await asyncio.to_thread(ledger.outstanding):
+    for row in await asyncio.to_thread(control.ready):
         try:
             if row["request_id"] is None:
                 view = await manager.submit_direct_message(

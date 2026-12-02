@@ -1,3 +1,5 @@
+import { Dispatch } from "./Dispatch";
+
 import { AlertRules } from './AlertRules';
 import React,{useEffect,useState} from 'react';
 type Props={api:(path:string,data?:unknown)=>Promise<any>;token:string};
@@ -22,7 +24,7 @@ export function Site({api,token}:Props){
       {isAdmin&&<button onClick={async()=>{try{const v=await api('connectors/'+encodeURIComponent(s.name)+'/discover',{});
         setTools(current=>({...current,[s.name]:Object.keys(v)}));}catch(e){setMessage(String(e));}}}>查询当前工具</button>}
       {tools[s.name]?.map(n=><small key={n}>{n}</small>)}</section>)}</section>
-    {isAdmin&&<AlertRules api={api} token={token}/>}
+    {isAdmin&&<Dispatch api={api} token={token}/>}{isAdmin&&<AlertRules api={api} token={token}/>}
     <section><h2>消息渠道</h2><p>网关收取私聊后，按下面的账号映射和案件权限办理。本页显示站点绑定；设备登录和平台送达需分别核实。</p>
     {isAdmin&&<>{channels.map(c=><p key={c.channel+c.account}>{c.channel} · {c.account} → {c.member} <button disabled={busy} onClick={()=>bind('DELETE',c.channel,c.account,'')}>解除绑定</button></p>)}
     <form onSubmit={e=>{e.preventDefault();const d=new FormData(e.currentTarget);bind('PUT',String(d.get('kind')),String(d.get('account')),String(d.get('member')));}}>

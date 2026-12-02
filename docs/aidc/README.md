@@ -124,3 +124,20 @@ python3 tests/integration_tests/aidc/check_alertmanager.py --observability --evi
 这个用例运行真实的 Grafana、Grafana MCP、Prometheus、Loki、Alertmanager 和员工宿主。为稳定地复测数据路径，实验模型固定选择一次派工和两次读工具。判定依据为指定对象的 Prometheus 数值、Loki 中本轮唯一的日志行、另一对象日志的排除、两条 MCP 回执和宿主的工具完成事件。原始模型自主派工另外见 g0-run.json。Grafana 与 MCP 使用站点独立身份的方式及部署参数参见[官方 MCP 项目](https://github.com/grafana/mcp-grafana)。
 
 [本次跨系统验收摘要](observability-run.json) 包含实际数值、工单号、员工号和两份回执的 SHA-256，可与导出的原报告逐项对照。产品界面的「原始执行轨迹」按宿主事件时间展示派工、读工具和员工结束，跨员工查看时也沿用同一时间轴。
+
+## 模型不可用时保留告警，恢复后逐批派工
+
+管理员打开「站点接入 → Agent 派工队列」可以查看本站排队和已受理的轮数。暂停新派工后，入口继续接收告警并返回工单号。已经受理的轮次继续办理，子员工产生的新回报可以在队列里等候总控。可先设置并发数再恢复派工。上限计算总控、员工和回报轮次，调低上限时让已受理的轮次自然结束。0 表示不限。队列控制与现场处置权限各自独立。
+
+[Linux 恢复演练的实测记录](recovery-run.json) 包含两次强制终止、同源重投、冷备份恢复和上一版镜像读取历史报告。演练用 4 个发送线程向一台独立实例投递 12 个合成告警，每个投两次，恢复后再各投一次。每案最终分别有一个总控首轮、一次子委派和一次回报总控；原生工具轨迹也逐案核对。模型返回固定选择，以便测量派工和持久化。耗时只描述该实验机和负载。
+
+在有两个已构建镜像的独立 Linux Docker 主机，以有权运行 Docker 并为临时数据设置 UID 的身份执行：
+
+```sh
+python3 tests/integration_tests/aidc/check_site_recovery.py \
+  --image aidc-swarm-console:latest --prior-image aidc-swarm-rollback-test:cad6922
+```
+
+脚本自动清理临时容器、内部网络和数据。版本回退的测量使用已完成所有员工轮次的冷备副本，核对历史时间线和报告。回退到不识别派工暂停设置的旧版本前，先用新版本将队列排空。冷备恢复只能回到备份时间点；随后受理的告警需要来源重投，首次重建会取得新案号。生产站点需要按自己的告警量、允许的数据丢失窗口和恢复时间目标另行测量。
+
+Administrators can pause new employee dispatch and set a per-site concurrency limit under Site integration. Intake stays online. Already admitted work continues. The queue and policy survive restarts. The isolated recovery exercise measures two forced restarts and restores a cold snapshot. Image rollback checks historical reads on a drained copy. Source replay is required for alerts first received after the backup.

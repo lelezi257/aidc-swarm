@@ -20,6 +20,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, SecretStr
 
 from jiuwenswarm.server.aidc import binding_rules
+from jiuwenswarm.server.aidc.dispatch_control import DispatchControl
 from jiuwenswarm.server.aidc.actions import Actions
 from jiuwenswarm.server.aidc.channels import ChannelBindings
 from jiuwenswarm.server.aidc.verification import verify
@@ -69,6 +70,12 @@ class RuleChange(BaseModel):
     revert: bool = False
 
 
+class DispatchChange(BaseModel):
+    revision: int = Field(ge=0)
+    paused: bool
+    active_limit: int = Field(ge=0, le=2147483647)
+
+
 class Document(BaseModel):
     kind: str
     name: str
@@ -89,6 +96,7 @@ def create_app() -> FastAPI:
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     binding_rules.initialize(root)
     ledger = CaseLedger(root / "aidc.sqlite3")
+    control = DispatchControl(ledger)
     actions = Actions(ledger)
     channels = ChannelBindings(ledger)
 
@@ -148,7 +156,7 @@ def create_app() -> FastAPI:
     async def dispatch():
         while True:
             try:
-                await pump_once(ledger, manager)
+                await pump_once(ledger, manager, control)
             except Exception as exc:
                 log.warning("AIDC dispatch retry after %s", type(exc).__name__)
             await asyncio.sleep(0.5)
@@ -235,6 +243,17 @@ def create_app() -> FastAPI:
     def connectors(t=Depends(roles("admin","edit","view"))):
         return [{"name":name,"transport":c["transport"],"reads":[v["id"] for v in c.get("reads",[])]}
                 for name,c in configured(t).items()]
+
+    @app.get("/api/site/dispatch")
+    def dispatch_status(t=Depends(roles("admin"))):
+        return control.status(t)
+
+    @app.put("/api/site/dispatch")
+    def change_dispatch(body: DispatchChange, t=Depends(roles("admin")), person=Depends(principal)):
+        try:
+            return control.configure(t, person["id"], body.revision, body.paused, body.active_limit)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
 
     @app.get("/api/site/alert-rules")
     def alert_rules(t=Depends(roles("admin"))):
