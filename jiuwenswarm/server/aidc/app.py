@@ -8,6 +8,7 @@ import fcntl
 import os
 import secrets
 from dataclasses import replace
+from datetime import timezone
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, SecretStr
 
+from jiuwenswarm.server.aidc import binding_rules
 from jiuwenswarm.server.aidc.actions import Actions
 from jiuwenswarm.server.aidc.channels import ChannelBindings
 from jiuwenswarm.server.aidc.verification import verify
@@ -26,6 +28,7 @@ from jiuwenswarm.server.aidc.experience import ExperienceLibrary
 from jiuwenswarm.server.aidc.report import render_report
 from jiuwenswarm.server.aidc.models import ModelProfiles
 from jiuwenswarm.server.aidc.alerts import Notification, ingest
+from jiuwenswarm.server.aidc.site_scope import match_alert
 from jiuwenswarm.server.aidc.connectors import configured, discover
 from jiuwenswarm.server.aidc.runtime import pump_once
 from jiuwenswarm.server.jiuwenmate.agent_manager import AgentManager
@@ -55,6 +58,17 @@ class ModelInput(BaseModel):
     api_key: SecretStr
 
 
+class AlertSelector(BaseModel):
+    source: str = Field(min_length=1, max_length=150)
+    labels: dict[str, str] = Field(min_length=1, max_length=32)
+
+
+class RuleChange(BaseModel):
+    revision: str = Field(min_length=64, max_length=64)
+    rule: AlertSelector | None
+    revert: bool = False
+
+
 class Document(BaseModel):
     kind: str
     name: str
@@ -73,6 +87,7 @@ class Employee(BaseModel):
 def create_app() -> FastAPI:
     root = Path(os.environ["JIUWENSWARM_DATA_DIR"]).resolve() / "aidc"
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    binding_rules.initialize(root)
     ledger = CaseLedger(root / "aidc.sqlite3")
     actions = Actions(ledger)
     channels = ChannelBindings(ledger)
@@ -221,6 +236,27 @@ def create_app() -> FastAPI:
         return [{"name":name,"transport":c["transport"],"reads":[v["id"] for v in c.get("reads",[])]}
                 for name,c in configured(t).items()]
 
+    @app.get("/api/site/alert-rules")
+    def alert_rules(t=Depends(roles("admin"))):
+        return {"bindings":binding_rules.rows(t),
+                "sources":[m["id"] for m in members() if m["tenant"] == t and m["role"] == "alert"]}
+
+    @app.put("/api/site/alert-rules/{server}/{kind}/{binding}")
+    def change_alert_rule(server: str, kind: str, binding: str, body: RuleChange, t=Depends(roles("admin")), person=Depends(principal)):
+        rule = body.rule.model_dump() if body.rule else None
+        if rule:
+            if rule["source"] not in {m["id"] for m in members() if m["tenant"] == t and m["role"] == "alert"}:
+                raise HTTPException(422,"请选择本站已登记的告警来源")
+            if any(not k.strip() or not v.strip() or len(k)>128 or len(v)>512 for k,v in rule["labels"].items()):
+                raise HTTPException(422,"标签名和值须是非空的短文本")
+        try:
+            binding_rules.update(t,person["id"],server,kind,binding,body.revision,rule,revert=body.revert)
+        except KeyError as exc:
+            raise HTTPException(404) from exc
+        except ValueError as exc:
+            raise HTTPException(409,str(exc)) from exc
+        return {"saved":True}
+
     @app.post("/api/connectors/{name}/discover")
     async def discover_tools(name: str,t=Depends(roles("admin"))):
         if name not in configured(t):
@@ -315,7 +351,7 @@ def create_app() -> FastAPI:
             raise HTTPException(403)
         return person["tenant"]
 
-    def intake(t, origin, body, owner):
+    def intake(t, origin, body, owner, *, alert_snapshot=None):
         workers = service.list_colleagues(t)
         chief = next((w for w in workers if w.source_template_id == CHIEF and w.enabled and w.current_version), None)
         if not chief:
@@ -323,7 +359,7 @@ def create_app() -> FastAPI:
         roster = {w.agent_id: {"name": w.name, "specialty":w.description,"version":w.current_version}
                   for w in workers if w.enabled and w.current_version and w.agent_id != chief.agent_id}
         try:
-            return {"id":ledger.open(t, origin, body.key, body.text, chief.agent_id, roster, owner, chief.current_version)}
+            return {"id":ledger.open(t, origin, body.key, body.text, chief.agent_id, roster, owner, chief.current_version, alert_snapshot=alert_snapshot)}
         except ValueError as exc:
             raise HTTPException(409,str(exc)) from exc
 
@@ -337,8 +373,9 @@ def create_app() -> FastAPI:
 
     @app.post("/api/alerts/alertmanager")
     def alertmanager(body: Notification, person=Depends(principal), t=Depends(roles("alert"))):
-        def create(key, text):
-            return intake(t, "alert", Input(key=key, text=text), None)["id"]
+        def create(key, text, labels):
+            matches = match_alert(configured(t), person["id"], labels)
+            return intake(t, "alert", Input(key=key, text=text), None, alert_snapshot={"source": person["id"], "bindings": matches})["id"]
         try:
             return {"alerts": ingest(body, ledger, t, person["id"], create)}
         except ValueError as exc:
@@ -516,10 +553,12 @@ def create_app() -> FastAPI:
                     payload = event.payload.model_dump(mode="json")
                     result.append({"request":request_id,"execution":run.execution_id,"event":event.event_id,
                                    "agent":state.record.agent_id,"version":state.record.config_version,
+                                   "occurred_at":event.occurred_at.astimezone(timezone.utc).isoformat(timespec="microseconds"),
+                                   "local_seq":event.local_seq,
                                    "kind":kind,"tool":payload.get("tool_name"),"call":payload.get("tool_call_id"),
                                    "referenced_documents":[a["ref"] for a in assets if a["ref"] in str(payload.get("args_summary",""))],
                                    "status":payload.get("status") or payload.get("reason")})
-        return result
+        return sorted(result,key=lambda r:(r["occurred_at"],r["execution"],r["local_seq"]))
 
     @app.get("/api/cases/{case_id}/report",response_class=PlainTextResponse)
     def report(case_id: str, person=Depends(principal)):

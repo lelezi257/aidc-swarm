@@ -50,6 +50,7 @@ def ingest(notification, ledger, tenant, source, open_case):
             case = open_case(
                 key,
                 f"监控告警 · {title}\n首次触发 {alert.startsAt.isoformat()}\n对象 {json.dumps(alert.labels, ensure_ascii=False, sort_keys=True)}",
+                alert.labels,
             )
         if alert.status == "resolved":
             text = f"Alertmanager 已停止报告 {title}。请核对当前业务是否恢复。"

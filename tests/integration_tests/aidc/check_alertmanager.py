@@ -11,7 +11,7 @@ import time
 from uuid import uuid4
 
 
-def verify(console_image, prometheus_image, alertmanager_image):
+def verify(console_image, prometheus_image, alertmanager_image, observability=False, evidence_dir=None):
     project = "aidc-alert-test-" + uuid4().hex[:12]
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
@@ -56,10 +56,10 @@ rule_files: [/tmp/rules.yml]
         def condition(firing):
             (root / "rules.yml").write_text(
                 "groups:\n- name: smoke\n  rules:\n  - alert: AIDCWireTest\n"
-                f"    expr: vector({int(firing)}) > 0\n"
+                f"    expr: vector({int(firing)}) > 0\n    labels:\n      site: east-wing\n      resource: vol-a\n"
             )
 
-        condition(True)
+        condition(not observability)
         services = {
             "console": {
                 "image": console_image,
@@ -94,6 +94,9 @@ rule_files: [/tmp/rules.yml]
                 ],
             },
         }
+        if observability:
+            import observability_stack
+            observability_stack.configure(root,services)
         (root / "compose.json").write_text(
             json.dumps({"services": services, "volumes": {"state": {}}})
         )
@@ -107,14 +110,13 @@ rule_files: [/tmp/rules.yml]
                 **kwargs,
             ).stdout
 
-        def site(method, path):
+        def site(method, path, body=None, *, raw=False):
             script = """import sys, json, urllib.request
 credentials=json.load(open('/tmp/auth.json'))[0]['token']
-request=urllib.request.Request('http://127.0.0.1:8080/api/'+sys.argv[2], method=sys.argv[1], headers={'Authorization':'Bearer '+credentials})
+request=urllib.request.Request('http://127.0.0.1:8080/api/'+sys.argv[2], method=sys.argv[1], data=sys.argv[3].encode() if sys.argv[3] else None, headers={'Authorization':'Bearer '+credentials,'Content-Type':'application/json'})
 print(urllib.request.urlopen(request,timeout=4).read().decode())
 """
-            return json.loads(
-                compose(
+            output = compose(
                     "exec",
                     "-T",
                     "console",
@@ -123,9 +125,10 @@ print(urllib.request.urlopen(request,timeout=4).read().decode())
                     script,
                     method,
                     path,
+                    json.dumps(body) if body is not None else "",
                     stderr=subprocess.DEVNULL,
                 )
-            )
+            return output.decode() if raw else json.loads(output)
 
         def until(action):
             for _ in range(90):
@@ -141,10 +144,16 @@ print(urllib.request.urlopen(request,timeout=4).read().decode())
         try:
             compose("up", "-d", "console")
             until(lambda: site("POST", "team/chief"))
+            if observability:
+                marker = observability_stack.prepare(root,compose,site,until)
             compose("up", "-d", "alertmanager", "prometheus")
+            if observability:
+                condition(True)
+                compose("kill", "-s", "HUP", "prometheus")
             rows = until(lambda: site("GET", "cases"))
             assert len(rows) == 1 and "AIDCWireTest" in rows[0]["goal"]
             case = rows[0]["id"]
+            observed = observability_stack.check(case,marker,site,until) if observability else {}
             condition(False)
             compose("kill", "-s", "HUP", "prometheus")
 
@@ -157,17 +166,16 @@ print(urllib.request.urlopen(request,timeout=4).read().decode())
 
             until(resolved)
             assert len(site("GET", "cases")) == 1
-            print(
-                json.dumps(
-                    {
-                        "case": case,
-                        "alert": "AIDCWireTest",
-                        "firing": "received",
-                        "resolved": "received in same case",
-                        "model_execution": "outside transport test",
-                    }
-                )
-            )
+            proof = {"case":case, "alert":"AIDCWireTest", "firing":"received", "resolved":"received in same case",
+                     "model_execution":"scripted tool selections" if observability else "outside transport test", **observed}
+            if evidence_dir is not None:
+                output = Path(evidence_dir) / case
+                output.mkdir(mode=0o700, parents=True, exist_ok=False)
+                (output/"report.md").write_text(site("GET","cases/"+case+"/report",raw=True))
+                (output/"executions.json").write_text(json.dumps(site("GET","cases/"+case+"/executions"),indent=2))
+                (output/"receipt.json").write_text(json.dumps(proof,ensure_ascii=False,indent=2))
+            print(json.dumps(proof))
+
         finally:
             compose("down", "--volumes", "--timeout", "3")
 
@@ -181,5 +189,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--alertmanager-image", default="mirror.gcr.io/prom/alertmanager:v0.28.1"
     )
+    parser.add_argument("--observability", action="store_true")
+    parser.add_argument("--evidence-dir",type=Path,help="Save the authenticated case report and native trace under a new case directory.")
     options = parser.parse_args()
-    verify(options.console_image, options.prometheus_image, options.alertmanager_image)
+    verify(options.console_image, options.prometheus_image, options.alertmanager_image, options.observability, options.evidence_dir)

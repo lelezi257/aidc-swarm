@@ -83,3 +83,44 @@ Prometheus Alertmanager 的 webhook_configs 可以直接发送标准 v4 通知�
 ```
 
 The site action journal is optional. Without a matching acknowledgement, execution remains unknown. Reconciliation queries the original command ID and target through an authorized read binding. It never resends the write. Business recovery requires a separate verification receipt.
+
+### 新告警怎样获得现场工具
+
+站点管理员可以在 MCP 的 reads 或 actions 条目中登记 alert_match。比如某存储对象的绑定如下，query_prometheus 的查询参数由管理员预先设定。
+
+```json
+{
+  "id": "volume-read-alert",
+  "method": "query_prometheus",
+  "arguments": {
+    "datasourceUid": "aidc-metrics",
+    "queryType": "instant",
+    "endTime": "now",
+    "expr": "ALERTS{alertname=\"VolumeReadSlow\",site=\"east-wing\",resource=\"vol-a\",alertstate=\"firing\"}"
+  },
+  "scope": "east-wing/vol-a",
+  "employees": ["填入已发布员工的 ID"],
+  "alert_match": {
+    "source": "monitor-a",
+    "labels": {"alertname":"VolumeReadSlow","site":"east-wing","resource":"vol-a"}
+  }
+}
+```
+
+当 monitor-a 身份通过 Alertmanager 接口建案，且标签逐项相等时，系统把当时匹配的操作随工单一起保存。值班人可在「现场证据 → 受理时匹配的现场范围」核对来源和操作。只有本案获准的员工能执行已匹配的读操作。生产写动作另走现场 Edit 和逐动作审批。更换查询参数、目标地址或删掉规则后，老工单中的这条自动匹配立即失效。告警重复投递会复用原来的工单和匹配记录。人工输入相同的标签文字不会触发自动授权。已有 cases 显式授权仍可使用。
+
+An authenticated Alertmanager source and an exact label match select fixed site bindings when a case is first accepted. Tool arguments come from the published site configuration. A repeated notification cannot broaden the incident's access. An explicit case assignment remains available for manually opened investigations.
+
+管理员也可以打开「站点接入 → 告警与现场工具」，选择已发布的操作、告警身份和必须全部命中的标签。保存后新告警按新规则匹配。可以关闭自动匹配，或恢复运维方部署的原规则。界面只修改告警关联；连接器地址、凭据引用、方法和参数沿用运维方的部署配置。服务器记录修改者、时间和变更，拒绝覆盖其他管理员已经保存的新版本。
+
+### 在独立 Docker 项目复演指标与日志取证
+
+在已有产品镜像的实验 VM 上运行以下命令。脚本会拉起临时实例、生成本次日志标记，在同一张工单上核对触发、取证和告警消退，最后清理本次容器、卷与网络。带 --evidence-dir 时，会在指定目录按新工单号保存原始 Markdown 报告、宿主轨迹和验收摘要。
+
+```sh
+python3 tests/integration_tests/aidc/check_alertmanager.py --observability --evidence-dir ./aidc-acceptance
+```
+
+这个用例运行真实的 Grafana、Grafana MCP、Prometheus、Loki、Alertmanager 和员工宿主。为稳定地复测数据路径，实验模型固定选择一次派工和两次读工具。判定依据为指定对象的 Prometheus 数值、Loki 中本轮唯一的日志行、另一对象日志的排除、两条 MCP 回执和宿主的工具完成事件。原始模型自主派工另外见 g0-run.json。Grafana 与 MCP 使用站点独立身份的方式及部署参数参见[官方 MCP 项目](https://github.com/grafana/mcp-grafana)。
+
+[本次跨系统验收摘要](observability-run.json) 包含实际数值、工单号、员工号和两份回执的 SHA-256，可与导出的原报告逐项对照。产品界面的「原始执行轨迹」按宿主事件时间展示派工、读工具和员工结束，跨员工查看时也沿用同一时间轴。

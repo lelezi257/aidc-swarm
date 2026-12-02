@@ -1,0 +1,35 @@
+{
+  "case": "OPS-632f13a1f88d4aedb244e087a05d6dcc",
+  "alert": "AIDCWireTest",
+  "firing": "received",
+  "resolved": "received in same case",
+  "model_execution": "scripted tool selections",
+  "metric_sample": {
+    "metric": {
+      "__name__": "ALERTS",
+      "alertname": "AIDCWireTest",
+      "alertstate": "firing",
+      "resource": "vol-a",
+      "site": "east-wing"
+    },
+    "value": [
+      1796234056.029,
+      "1"
+    ]
+  },
+  "worker": "mate_75a9c3b0042647c38898efb9afedd250",
+  "log_marker": "AIDC-SLOW-READ-b8f5f4dc6ac7",
+  "receipts": [
+    {
+      "method": "query_prometheus",
+      "scope": "east-wing/vol-a",
+      "sha256": "332f7875649aed5cfa27a204629ce2aa6ac78817dbc4b075e4426757364ca100"
+    },
+    {
+      "method": "query_loki_logs",
+      "scope": "east-wing/vol-a",
+      "sha256": "4beb79213625cfc9c3569da2f9987d0c6932c9c860f2a5dfd46457ff05a4e173"
+    }
+  ],
+  "other_resource_log_visible": false
+}

@@ -5,7 +5,7 @@ from jiuwenswarm.server.aidc.cases import CaseLedger
 def test_repeated_firing_resolution_and_new_lifetime(tmp_path):
     ledger = CaseLedger(tmp_path / "site.db")
 
-    def open_case(key, text):
+    def open_case(key, text, labels):
         return ledger.open("west", "alert", key, text, "chief", {})
 
     def notify(status, ts, note=""):

@@ -4,6 +4,7 @@ import hashlib
 import json
 import time
 
+from jiuwenswarm.server.aidc.site_scope import case_entries
 from jiuwenswarm.server.aidc.verification import matches
 from jiuwenswarm.server.aidc.connectors import configured, connected
 
@@ -28,13 +29,14 @@ class Actions:
                 db.execute("ALTER TABLE site_actions ADD COLUMN plan_digest TEXT")
 
     def options(self,t,case):
+        signatures = self.ledger.site_signatures(t, case)
         return [{"server":name,"binding":a["id"],"description":a["description"],"scope":a["scope"]}
-                for name,c in configured(t).items() for a in c.get("actions",[]) if case in a.get("cases",[])]
+                for name,c in configured(t).items() for a in case_entries(name,c,"actions",case,signatures).values()]
 
     def binding(self,t,case,server,binding):
         c=configured(t).get(server,{})
-        for a in c.get("actions",[]):
-            if a["id"]==binding and case in a.get("cases",[]):
+        for a in case_entries(server,c,"actions",case,self.ledger.site_signatures(t,case)).values():
+            if a["id"]==binding:
                 identity = [c.get("url"), c.get("command"), c.get("args"), a]
                 if a.get("acknowledgement") or a.get("reconciliation"):
                     # Bind the destination and query contract as well as the mutating tool.
@@ -169,8 +171,9 @@ class Actions:
         if digest != (row["plan_digest"] or row["digest"]):
             raise PermissionError("此提案的现场配置已改变")
         contract = action.get("reconciliation", {})
-        reads = [r for r in config.get("reads", []) if r["id"] == contract.get("read_binding")
-                 and r.get("scope") == action["scope"] and case in r.get("cases", [])]
+        eligible = case_entries(row["server"], config, "reads", case, self.ledger.site_signatures(tenant,case))
+        reads = [r for r in eligible.values() if r["id"] == contract.get("read_binding")
+                 and r.get("scope") == action["scope"]]
         if (len(reads) != 1 or not action.get("action_id_argument") or not contract.get("id_argument")
                 or not contract.get("id_path") or not contract.get("scope_path") or not contract.get("checks")):
             raise ValueError("站点尚未为此提案配置按动作编号和对象查询的只读回执")

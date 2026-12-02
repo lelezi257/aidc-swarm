@@ -5,20 +5,16 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 from contextlib import AsyncExitStack, asynccontextmanager
-from pathlib import Path
+
+from jiuwenswarm.server.aidc.binding_rules import effective as configured
+from jiuwenswarm.server.aidc.site_scope import case_entries, signature
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.sse import sse_client
 from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamablehttp_client
-
-
-def configured(tenant: str) -> dict:
-    path = os.getenv("AIDC_CONNECTORS_FILE")
-    if not path:
-        return {}
-    return json.loads(Path(path).read_text()).get(tenant, {})
 
 
 @asynccontextmanager
@@ -60,24 +56,27 @@ async def discover(tenant,server):
             seen.add(cursor)
 
 
-def allowed(config, employee):
-    return {item["id"]:item for item in config.get("reads",[]) if employee in item["employees"]}
+def allowed(server, config, employee, case, signatures):
+    entries = case_entries(server, config, "reads", case, signatures)
+    return {name: item for name, item in entries.items() if employee in item.get("employees", [])}
 
 
 async def collect(ledger, execution, server, binding):
     tenant, employee=execution.namespace_id,execution.agent_id
     config=configured(tenant)[server]
-    item=allowed(config,employee)[binding]
     # Only the site operator supplies the method and its resource scope. The model chooses a published binding.
     case = ledger.read_intake(tenant,execution.request_id,employee)["case"]
-    if case not in item.get("cases",[]):
+    signatures = ledger.site_signatures(tenant, case)
+    item = allowed(server, config, employee, case, signatures).get(binding)
+    if not item:
         raise PermissionError("Evidence source outside this incident")
     args=item.get("arguments",{})
     async with asyncio.timeout(35), connected(config) as session:
         def check_binding():
             current = configured(tenant).get(server, {})
-            authorized = allowed(current, employee).get(binding)
-            if current != config or authorized != item or case not in item.get("cases", []):
+            authorized = allowed(server, current, employee, case, signatures).get(binding)
+            if (not authorized or signature(server, current, "reads", authorized)
+                    != signature(server, config, "reads", item)):
                 raise PermissionError("Evidence authorization changed during the read")
         check_binding()
         with ledger.transaction() as db:
@@ -85,7 +84,14 @@ async def collect(ledger, execution, server, binding):
         result=await session.call_tool(item["method"],arguments=args)
         check_binding()
         if result.isError:
-            raise RuntimeError("MCP service reported a failed read")
+            text = getattr(result.content[0], "text", "") if result.content else ""
+            missing = re.fullmatch(r"([A-Za-z][A-Za-z0-9_]{0,63}) is required", text.strip())
+            failure = {"status":"failed","server":server,"binding":binding,"method":item["method"],
+                       "scope":item.get("scope"),"reason":"mcp_tool_error"}
+            if missing:
+                failure.update(reason="missing_required_argument", field=missing.group(1))
+            ledger.evidence(tenant, execution.request_id, employee, failure, failed=True)
+            return failure
         body=result.model_dump(mode="json",by_alias=True,exclude_none=True)
         encoded=json.dumps(body,ensure_ascii=False).encode()
         if len(encoded)>512000:

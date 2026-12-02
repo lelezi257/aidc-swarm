@@ -117,9 +117,10 @@ async def prepare_case_tools(spec, context, record, host_db: Path):
     tools = [*(spec.tools or []), BuiltinToolSpec(type=PROVIDER if chief else "aidc.case.input")]
     if not chief:
         case = ledger.read_intake(record.namespace_id,record.request_id,record.agent_id)["case"]
+        signatures = ledger.site_signatures(record.namespace_id, case)
         bindings = {}
         for name,config in configured(record.namespace_id).items():
-            matched = [k for k,v in allowed(config,record.agent_id).items() if case in v.get("cases",[])]
+            matched = list(allowed(name,config,record.agent_id,case,signatures))
             if matched:
                 bindings[name] = matched
         if bindings:

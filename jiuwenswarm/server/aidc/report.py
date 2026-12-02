@@ -15,6 +15,10 @@ def render_report(case: str, events: list[dict], executions: list[dict]) -> str:
         seq = event["seq"]
         if kind == "intake.queued":
             lines.append(json.loads(payload["text"])["goal"])
+        elif kind == "site.matched":
+            scopes = sorted({item["scope"] for item in payload["bindings"]})
+            lines.append(f"受理来源 {payload['source']} · 匹配的现场范围 {'、'.join(scopes) or '无'} · "
+                         f"[记录 {seq}](#event-{seq})")
         elif kind == "action.proposed":
             actions[payload["id"]] = {"description": payload["description"], "state": "待审批", "seq": seq}
         elif kind in {"action.approved","action.dispatching","action.executed","action.unknown","action.failed","action.denied"}:
@@ -22,6 +26,9 @@ def render_report(case: str, events: list[dict], executions: list[dict]) -> str:
                      "action.unknown":"结果未知，待核查","action.failed":"工具报错","action.denied":"下发前已拦截"}
             if payload["id"] in actions:
                 actions[payload["id"]].update(state=state[kind],seq=seq)
+        elif kind == "evidence.failed":
+            reason = f"缺少参数 {payload['field']}" if payload["reason"]=="missing_required_argument" else "现场工具返回错误"
+            evidence.append(f"- [记录 {seq}](#event-{seq}) · {payload['scope']} · {payload['method']} · 取证失败，{reason}")
         elif kind in {"evidence.collected","action.checked"}:
             evidence.append(f"- [记录 {seq}](#event-{seq}) · {payload.get('scope','')} · "
                             f"{payload.get('server','')} / {payload.get('method','')} · "
@@ -38,7 +45,7 @@ def render_report(case: str, events: list[dict], executions: list[dict]) -> str:
     for event in executions:
         if event["kind"] == "tool.completed" and event.get("status") == "succeeded":
             for ref in event.get("referenced_documents", []):
-                reads.append(f"- {event['agent']} · {event['tool']} · {ref} · 宿主事件 {event['event']}")
+                reads.append(f"- {event.get('occurred_at','')} · {event['agent']} · {event['tool']} · {ref} · 宿主事件 {event['event']}")
     lines.extend(["", "## 现场证据与对账查询", "", *(evidence or ["尚无现场回执。"]),
                   "", "## 员工实际读取的经验", "", *(reads or ["尚无带文档引用的成功读取记录。"]),
                   "", "## 原始工单时间线", "", *timeline])

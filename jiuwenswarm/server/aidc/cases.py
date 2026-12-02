@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from uuid import uuid4
 
@@ -22,6 +22,9 @@ class CaseLedger:
                     id TEXT PRIMARY KEY, tenant TEXT NOT NULL, origin TEXT NOT NULL,
                     intake_key TEXT NOT NULL, goal TEXT NOT NULL, chief TEXT NOT NULL,
                     roster TEXT NOT NULL, UNIQUE(tenant, origin, intake_key));
+                CREATE TABLE IF NOT EXISTS case_site_bindings (
+                    case_id TEXT NOT NULL REFERENCES cases(id), signature TEXT NOT NULL,
+                    PRIMARY KEY(case_id,signature));
                 CREATE TABLE IF NOT EXISTS members (
                     case_id TEXT NOT NULL REFERENCES cases(id), principal TEXT NOT NULL,
                     level TEXT NOT NULL CHECK(level IN ('owner','edit','view')),
@@ -70,7 +73,7 @@ class CaseLedger:
             self.event(db, case_id, key, kind + ".queued", {"agent": agent, "text": message})
         return key
 
-    def open(self, tenant: str, origin: str, intake_key: str, goal: str, chief: str, roster: dict, owner: str | None = None, chief_version: str | None = None) -> str:
+    def open(self, tenant: str, origin: str, intake_key: str, goal: str, chief: str, roster: dict, owner: str | None = None, chief_version: str | None = None, *, alert_snapshot: dict | None = None) -> str:
         if not all([tenant, origin, intake_key, goal.strip(), chief]) or chief in roster:
             raise ValueError("Invalid incident or worker roster")
         with self.transaction() as db:
@@ -87,7 +90,20 @@ class CaseLedger:
                 db.execute("INSERT INTO members VALUES(?,?,?)", (case_id, owner, "owner"))
             text = json.dumps({"goal": goal, "workers": roster}, ensure_ascii=False)
             self.enqueue(db, case_id, self.key(case_id, "intake"), chief, case_id, text, None, "intake")
+            if alert_snapshot is not None:
+                site_bindings = alert_snapshot["bindings"]
+                db.executemany("INSERT INTO case_site_bindings VALUES(?,?)",
+                               [(case_id, item["signature"]) for item in site_bindings])
+                self.event(db, case_id, self.key(case_id, "intake"), "site.matched", alert_snapshot)
             return case_id
+
+    def site_signatures(self, tenant: str, case: str) -> set[str]:
+        # Read-only lookup also works while the action path holds a write reservation.
+        with closing(sqlite3.connect(self.path)) as db:
+            return {r[0] for r in db.execute(
+                "SELECT b.signature FROM case_site_bindings b JOIN cases c ON c.id=b.case_id "
+                "WHERE c.id=? AND c.tenant=?", (case, tenant)
+            )}
 
     def delegate(self, tenant: str, request_id: str, actor: str, worker: str, question: str) -> str:
         if not question.strip():
@@ -217,14 +233,14 @@ class CaseLedger:
             if last and last[0] != "host.paused":
                 self.event(db,row["case_id"],delivery,"host.paused",{"reason":reason})
 
-    def evidence(self, tenant: str, request_id: str, employee: str, receipt: dict) -> None:
+    def evidence(self, tenant: str, request_id: str, employee: str, receipt: dict, *, failed: bool = False) -> None:
         with self.transaction() as db:
             row = db.execute("SELECT d.id,d.case_id FROM deliveries d JOIN cases c ON c.id=d.case_id "
                              "WHERE c.tenant=? AND d.request_id=? AND d.agent=? AND d.terminal IS NULL",
                              (tenant,request_id,employee)).fetchone()
             if not row:
                 raise PermissionError("Evidence requires an active incident delivery")
-            self.event(db,row["case_id"],row["id"],"evidence.collected",receipt)
+            self.event(db,row["case_id"],row["id"],"evidence.failed" if failed else "evidence.collected",receipt)
 
     def claim(self, tenant: str, case_id: str, actor: str) -> None:
         with self.transaction() as db:

@@ -13,7 +13,7 @@ type Task = { id: string; goal: string; origin: string };
 type Worker = { id: string; name: string; specialty: string; version?: string; chief: boolean };
 type Entry = { seq: number; delivery: string; kind: string; at: string; payload: string };
 const labels: Record<string, string> = {
-  'case.closed':'独立复验通过，工单已结案', 'intake.queued': 'HyperAgent 收到任务', 'delegation.queued': '总控已委派',
+  'case.closed':'独立复验通过，工单已结案', 'site.matched':'告警现场范围已核对', 'intake.queued': 'HyperAgent 收到任务', 'delegation.queued': '总控已委派',
   'host.accepted': '员工宿主已受理', 'evidence.collected':'现场证据已入案', 'host.paused':'等待确认', 'action.proposed':'待审提案', 'action.executed':'动作已执行，等待复验', 'host.ended': '执行已结束',
   'report.queued': '回报已送往总控队列', 'followup.queued': '值班员追加了问题',
 };
@@ -25,7 +25,7 @@ function App() {
   const [team, setTeam] = useState<Worker[]>([]);
   const [id, setId] = useState(location.hash.startsWith('#case/')?location.hash.slice(6):'');
   const [entries, setEntries] = useState<Entry[]>([]);
-  const [runs, setRuns] = useState<{event:string; execution:string; agent:string; kind:string; tool?:string; version:string; referenced_documents?:string[]}[]>([]);
+  const [runs, setRuns] = useState<{event:string; occurred_at:string; execution:string; agent:string; kind:string; tool?:string; version:string; referenced_documents?:string[]}[]>([]);
   const [input, setInput] = useState('');
   const [report, setReport] = useState('');
   const activeCase = React.useRef(id);
@@ -83,12 +83,12 @@ function App() {
     <main><nav><button onClick={()=>setPage('home')}>值班总览</button><button onClick={() => select('')}>新建运维任务</button><button onClick={() => setPage('team')}>Agent 团队</button><button onClick={()=>setPage('models')}>模型与凭据</button><button onClick={()=>setPage('library')}>Skill 与知识</button><button onClick={()=>setPage('site')}>站点接入</button>
       {list.map(t => <button aria-current={t.id === id} key={t.id} onClick={() => select(t.id)}>{t.goal}<small>{t.origin} · {t.id.slice(0, 12)}</small></button>)}</nav>
     {page === 'site' ? <Site api={api} token={key}/> : page === 'home' ? <Overview api={api} select={select}/> : page === 'library' ? <Library api={api} token={key}/> : page === 'models' ? <Models api={api}/> : page === 'team' ? <article><h1>Agent 团队</h1><button disabled={pending} onClick={() => act(async () => { await api('team/chief', {}); })}>启用 HyperAgent</button>
-      {team.map(w => <section key={w.id}><b>{w.name}</b><p>{w.specialty || '总控接收和分派任务'}</p><small>{w.version}</small></section>)}
+      {team.map(w => <section key={w.id}><b>{w.name}</b><p>{w.specialty || '总控接收和分派任务'}</p><small>{w.version} · {w.id}</small></section>)}
       <h2>新增专项员工</h2><label>姓名<input value={name} onChange={e=>setName(e.target.value)}/></label>
       <label>职责与证据要求<textarea value={specialty} onChange={e=>setSpecialty(e.target.value)}/></label>
       <button disabled={pending || !name || !specialty} onClick={()=>act(async()=>{ await api('team',{name,specialty});setName('');setSpecialty('');})}>发布员工</button></article> :
     <><article><h1>{task?.goal || '新建运维任务'}</h1>{id ? <><small>{id}</small><CaseDuty key={id+'-duty'} id={id} token={key} alert={task?.origin==='alert'} entries={entries}/><SceneActions key={id} id={id} token={key} proposals={entries}/><Evidence entries={entries} ask={question=>{setInput(question);chatInput.current?.focus();}}/>
-      <h2>原始执行轨迹</h2>{runs.map(r=><details key={r.event}><summary>{team.find(w=>w.id===r.agent)?.name || r.agent} · {r.tool || r.kind}</summary><small>{r.execution} · {r.version} · {r.kind}</small>{r.referenced_documents?.map(ref=><code key={ref}>{ref}</code>)}</details>)}
+      <h2>原始执行轨迹</h2>{runs.map(r=><details key={r.event}><summary>{team.find(w=>w.id===r.agent)?.name || r.agent} · {r.tool || r.kind}</summary><small><time dateTime={r.occurred_at}>{new Date(r.occurred_at).toLocaleString()}</time> · {r.execution} · {r.version} · {r.kind}</small>{r.referenced_documents?.map(ref=><code key={ref}>{ref}</code>)}</details>)}
       <button onClick={()=>act(async()=>{const selected=id;const response=await fetch('/api/cases/'+id+'/report',{headers:{Authorization:'Bearer '+key}});
         if(!response.ok)throw Error('无法读取报告');const body=await response.text();if(activeCase.current===selected)setReport(body);})}>查看工单报告</button>
       {report&&<section><h2>工单报告</h2><button onClick={()=>setReport('')}>收起报告</button><pre>{report}</pre></section>}
