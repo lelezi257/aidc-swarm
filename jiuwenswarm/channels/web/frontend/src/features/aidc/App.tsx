@@ -12,7 +12,8 @@ import { Evidence } from './Evidence';
 import { SceneActions } from './SceneActions';
 
 type Task = { id: string; goal: string; origin: string };
-type Worker = { id: string; name: string; specialty: string; version?: string; chief: boolean };
+import { Related } from './Related';
+import { WorkerRole, Worker } from './WorkerRole';
 type Entry = { seq: number; delivery: string; kind: string; at: string; payload: string };
 const labels: Record<string, string> = {
   'case.handoff_offered':'已发起交班，等待接班人确认','case.handoff_cancelled':'本次交班已取消',
@@ -87,6 +88,12 @@ function App() {
     finally { setPending(false); }
   }
   function ask(question:string) { setInput(question);chatInput.current?.focus(); }
+  const roster=React.useMemo<Record<string,{name:string}>>(()=>{
+    const intake=entries.find(e=>e.kind==='intake.queued');
+    if(!intake)return {};
+    return JSON.parse(JSON.parse(intake.payload).text).workers || {};
+  },[entries]);
+  function employeeName(agent:string){return roster[agent]?.name || team.find(w=>w.id===agent)?.name || agent;}
   const visibleRuns=inspected ? runs.filter(r=>r.request===inspected.request_id) : runs;
   const task = list.find(t => t.id === id);
   return <><header><b>AIDC Swarm</b><span>运维工作台</span>{entered && <button onClick={() => location.reload()}>退出</button>}</header>
@@ -96,12 +103,13 @@ function App() {
     <main><nav><button onClick={()=>setPage('home')}>值班总览</button><button onClick={() => select('')}>新建运维任务</button><button onClick={() => setPage('team')}>Agent 团队</button><button onClick={()=>setPage('models')}>模型与凭据</button><button onClick={()=>setPage('library')}>Skill 与知识</button><button onClick={()=>setPage('site')}>站点接入</button>
       {list.map(t => <button aria-current={t.id === id} key={t.id} onClick={() => select(t.id)}>{t.goal}<small>{t.origin} · {t.id.slice(0, 12)}</small></button>)}</nav>
     {page === 'site' ? <Site api={api} token={key}/> : page === 'home' ? <Overview api={api} select={select} manage={siteRole==='admin'} navigate={setPage}/> : page === 'library' ? <Library api={api} token={key} manage={siteRole==='admin'}/> : page === 'models' ? <Models api={api} manage={siteRole==='admin'}/> : page === 'team' ? <article><h1>Agent 团队</h1>{siteRole==='admin'&&<button disabled={pending} onClick={() => act(async () => { await api('team/chief', {}); })}>启用 HyperAgent</button>}
-      {team.map(w => <section key={w.id}><b>{w.name}</b><p>{w.specialty || '总控接收和分派任务'}</p><small>{w.version} · {w.id}</small></section>)}
+      {team.map(w => <WorkerRole key={w.id} worker={w} manage={siteRole==='admin'} save={async(path,body)=>{
+        const result=await api(path,body);setRevision(v=>v+1);return result;}}/>)}
       {siteRole==='admin'&&<><h2>新增专项员工</h2><label>姓名<input value={name} onChange={e=>setName(e.target.value)}/></label>
       <label>职责与证据要求<textarea value={specialty} onChange={e=>setSpecialty(e.target.value)}/></label>
       <button disabled={pending || !name || !specialty} onClick={()=>act(async()=>{ await api('team',{name,specialty});setName('');setSpecialty('');})}>发布员工</button></>}</article> :
-    <><article><h1>{task?.goal || '新建运维任务'}</h1>{id ? <><small>{id}</small><Assignments items={assignments} ask={ask} inspect={item=>{setInspected(item);tracePanel.current?.scrollIntoView({block:"start"});}}/><CaseDuty rights={rights} key={id+'-duty'} id={id} token={key} alert={task?.origin==='alert'} entries={entries}/><SceneActions rights={rights} key={id} id={id} token={key} proposals={entries}/><Evidence key={id+"-evidence"} caseId={id} token={key} entries={entries} ask={ask}/>
-      <h2 ref={tracePanel}>原始执行轨迹</h2>{inspected&&<div data-testid="aidc-worker-trace"><b>{inspected.employee_name} · {inspected.version}</b><small>{inspected.request_id}</small>{inspected.request_id&&<ExperienceTrace key={inspected.request_id} request={inspected.request_id} path={id} api={api}/>}<button onClick={()=>setInspected(undefined)}>查看全案轨迹</button>{visibleRuns.length===0&&<p>本轮尚无工具或结束事件。</p>}</div>}{visibleRuns.map(r=><details key={r.event}><summary>{team.find(w=>w.id===r.agent)?.name || r.agent} · {r.tool || r.kind}</summary><small><time dateTime={r.occurred_at}>{new Date(r.occurred_at).toLocaleString()}</time> · {r.execution} · {r.version} · {r.kind}</small>{r.referenced_documents?.map(ref=><code key={ref}>{ref}</code>)}</details>)}
+    <><article><h1>{task?.goal || '新建运维任务'}</h1>{id ? <><small>{id}</small><Assignments items={assignments} ask={ask} inspect={item=>{setInspected(item);tracePanel.current?.scrollIntoView({block:"start"});}}/><Related key={id+'-related'} id={id} token={key} edit={Boolean(rights?.edit)} select={select}/><CaseDuty rights={rights} key={id+'-duty'} id={id} token={key} alert={task?.origin==='alert'} entries={entries}/><SceneActions rights={rights} key={id} id={id} token={key} proposals={entries}/><Evidence key={id+"-evidence"} caseId={id} token={key} entries={entries} ask={ask}/>
+      <h2 ref={tracePanel}>原始执行轨迹</h2>{inspected&&<div data-testid="aidc-worker-trace"><b>{inspected.employee_name} · {inspected.version}</b><small>{inspected.request_id}</small>{inspected.request_id&&<ExperienceTrace key={inspected.request_id} request={inspected.request_id} path={id} api={api}/>}<button onClick={()=>setInspected(undefined)}>查看全案轨迹</button>{visibleRuns.length===0&&<p>本轮尚无工具或结束事件。</p>}</div>}{visibleRuns.map(r=><details key={r.event}><summary>{employeeName(r.agent)} · {r.tool || r.kind}</summary><small><time dateTime={r.occurred_at}>{new Date(r.occurred_at).toLocaleString()}</time> · {r.execution} · {r.version} · {r.kind}</small>{r.referenced_documents?.map(ref=><code key={ref}>{ref}</code>)}</details>)}
       <button onClick={()=>act(async()=>{const selected=id;const response=await fetch('/api/cases/'+id+'/report',{headers:{Authorization:'Bearer '+key}});
         if(!response.ok)throw Error('无法读取报告');const body=await response.text();if(activeCase.current===selected)setReport(body);})}>查看工单报告</button>
       {report&&<section><h2>工单报告</h2><button onClick={()=>setReport('')}>收起报告</button><pre>{report}</pre></section>}
@@ -110,7 +118,7 @@ function App() {
         <pre>{JSON.stringify(JSON.parse(e.payload),null,2)}</pre></details>)}</> :
       <p>写下目标、受影响对象和观察时段，HyperAgent 将从站点已发布的员工中选择调查人。</p>}</article>
     <section className="dialog"><h2>HyperAgent</h2><div className="dialog-history">{entries.filter(e=>['host.ended','followup.queued'].includes(e.kind)).map(e=>{
-      const p=JSON.parse(e.payload);return <p key={e.seq}><strong>{p.text ? p.sender || '值班员' : team.find(w=>w.id===p.worker)?.name || '员工'}</strong><br/>{p.text || p.replies?.join('\n') || '本轮没有文本回报'}</p>;})}</div>
+      const p=JSON.parse(e.payload);return <p key={e.seq}><strong>{p.text ? p.sender || '值班员' : employeeName(p.worker) || '员工'}</strong><br/>{p.text || p.replies?.join('\n') || '本轮没有文本回报'}</p>;})}</div>
       {id&&rights&&<small>{rights.member} · {rights.edit?'Edit':'View'}</small>}
       <label>{id?(entries.some(e=>e.kind==='case.closed')?'向总控追问归档证据':'继续跟进这张任务'):'交给总控'}<textarea ref={chatInput} readOnly={id?!rights?.edit:siteRole==='view'} value={input} onChange={e=>setInput(e.target.value)}/></label>
       <button disabled={pending || !input.trim() || (id?!rights?.edit:siteRole==='view')} onClick={()=>act(async()=>{

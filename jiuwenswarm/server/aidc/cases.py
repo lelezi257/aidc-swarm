@@ -25,6 +25,9 @@ class CaseLedger:
                 CREATE TABLE IF NOT EXISTS case_site_bindings (
                     case_id TEXT NOT NULL REFERENCES cases(id), signature TEXT NOT NULL,
                     PRIMARY KEY(case_id,signature));
+                CREATE TABLE IF NOT EXISTS case_links (
+                    parent TEXT NOT NULL REFERENCES cases(id), child TEXT PRIMARY KEY REFERENCES cases(id));
+                CREATE INDEX IF NOT EXISTS related_cases_by_parent ON case_links(parent);
                 CREATE TABLE IF NOT EXISTS shift_offers (
                     case_id TEXT PRIMARY KEY REFERENCES cases(id), offered_by TEXT NOT NULL,
                     recipient TEXT NOT NULL, event_seq INTEGER NOT NULL);
@@ -114,10 +117,12 @@ class CaseLedger:
             self.event(db, case_id, key, kind + ".queued", details)
         return key
 
-    def open(self, tenant: str, origin: str, intake_key: str, goal: str, chief: str, roster: dict, owner: str | None = None, chief_version: str | None = None, *, alert_snapshot: dict | None = None) -> str:
+    def open(self, tenant: str, origin: str, intake_key: str, goal: str, chief: str, roster: dict, owner: str | None = None, chief_version: str | None = None, *, alert_snapshot: dict | None = None, parent: str | None = None) -> str:
         if not all([tenant, origin, intake_key, goal.strip(), chief]) or chief in roster:
             raise ValueError("Invalid incident or worker roster")
         with self.transaction() as db:
+            if parent and not db.execute("SELECT 1 FROM cases WHERE id=? AND tenant=?", (parent,tenant)).fetchone():
+                raise KeyError("Unknown parent incident")
             old = db.execute("SELECT * FROM cases WHERE tenant=? AND origin=? AND intake_key=?",
                              (tenant, origin, intake_key)).fetchone()
             if old:
@@ -131,12 +136,25 @@ class CaseLedger:
                 db.execute("INSERT INTO members VALUES(?,?,?)", (case_id, owner, "owner"))
             text = json.dumps({"goal": goal, "workers": roster}, ensure_ascii=False)
             self.enqueue(db, case_id, self.key(case_id, "intake"), chief, case_id, text, None, "intake")
+            if parent:
+                db.execute("INSERT INTO case_links VALUES(?,?)", (parent, case_id))
             if alert_snapshot is not None:
                 site_bindings = alert_snapshot["bindings"]
                 db.executemany("INSERT INTO case_site_bindings VALUES(?,?)",
                                [(case_id, item["signature"]) for item in site_bindings])
                 self.event(db, case_id, self.key(case_id, "intake"), "site.matched", alert_snapshot)
             return case_id
+
+    def related(self, tenant: str, case_id: str, member: str, admin: bool) -> list[dict]:
+        with self.transaction() as db:
+            return [dict(row) for row in db.execute("""
+                SELECT c.id,c.goal,CASE WHEN k.parent=? THEN 'child' ELSE 'parent' END AS relation
+                FROM case_links k JOIN cases c ON c.id=CASE WHEN k.parent=? THEN k.child ELSE k.parent END
+                WHERE (k.parent=? OR k.child=?) AND c.tenant=? AND (? OR EXISTS(
+                    SELECT 1 FROM members m WHERE m.case_id=c.id AND m.principal=?) OR EXISTS(
+                    SELECT 1 FROM shift_offers s WHERE s.case_id=c.id AND s.recipient=?))
+                ORDER BY c.rowid
+            """, (case_id,case_id,case_id,case_id,tenant,admin,member,member))]
 
     def site_signatures(self, tenant: str, case: str) -> set[str]:
         # Read-only lookup also works while the action path holds a write reservation.

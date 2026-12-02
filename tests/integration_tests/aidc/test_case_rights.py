@@ -84,3 +84,27 @@ def test_resource_publication_keeps_memory_and_rejects_stale_editor(tmp_path, mo
     assert api.put(path,params={"revision":old["revision"]},json=[first]).status_code==409
     assert api.get(path).json()==new.json()
     assert "+Verify a current response" in api.get("/api/library/"+second,params={"previous":first}).json()["changes"]
+
+    chief=api.post("/api/team/chief",json={}).json()["id"]
+    parent=api.post("/api/cases",json={"key":"original","text":"Investigate service"}).json()["id"]
+    old_team=api.get("/api/team").json()
+    role=next(r for r in old_team if r["id"]==worker)
+    change={"revision":role["revision"],"name":"Disk verifier","specialty":"Check storage latency"}
+    assert api.post(f"/api/team/{worker}/role",json=change).is_success
+    assert api.post(f"/api/team/{worker}/role",json=change).status_code==409
+    assert api.get(path).json()["refs"]==new.json()["refs"]
+    assert api.post(f"/api/team/{chief}/availability?enabled=false").status_code==409
+    linked=f"/api/cases/{parent}/related"
+    body={"key":"new-shift","text":"Verify storage latency"}
+    child=api.post(linked,json=body).json()["id"]
+    assert api.post(linked,json=body).json()["id"]==child
+    assert api.get(linked).json()[0]["id"]==child
+    assert api.get(f"/api/cases/{child}/related").json()[0]["id"]==parent
+    def frozen(case):
+        event=next(e for e in api.get("/api/cases/"+case).json() if e["kind"]=="intake.queued")
+        return json.loads(json.loads(event["payload"])["text"])["workers"]
+    assert frozen(parent)[worker]["name"]=="Verifier"
+    assert frozen(child)[worker]["name"]=="Disk verifier"
+    assert api.post(f"/api/team/{worker}/availability?enabled=false").is_success
+    inactive=api.post("/api/cases",json={"key":"after-pause","text":"Inspect"}).json()["id"]
+    assert worker not in frozen(inactive)

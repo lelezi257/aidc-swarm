@@ -48,7 +48,7 @@ class ChannelBindings:
                     raise ValueError("Conflicting channel message")
                 return old['delivery']
             key=self.ledger.key(t,kind,account,msg)
-            self.ledger.enqueue(db,case,key,scope['chief'],case,body,None,"followup")
+            self.ledger.enqueue(db,case,key,scope['chief'],case,body,None,"followup",row[0])
             db.execute("INSERT INTO im_receipts VALUES(?,?,?,?,?,?,?,?,?)",(t,kind,account,msg,case,key,row[0],digest,"accepted"))
             self.ledger.event(db,case,key,"channel.accepted",{"member":row[0],"channel":kind,"external_message":msg})
             return key

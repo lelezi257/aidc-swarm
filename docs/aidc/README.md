@@ -179,3 +179,7 @@ A verified closure stores the report in the same transaction. Follow-up question
 交班分两步。负责人填写接班成员和遗留事项，接班人可以从首页「待人工处理」打开同案，确认后才成为负责人。等待期间暂停新派工和新的现场指令，仍可阅读证据。发起人和接班人都能取消；收回被邀请人的本案访问时，旧确认链接也会失效。若本案处于人工接管，交班成功后由新负责人接续。
 
 A handoff requires the named recipient to accept the current offer. Its temporary case access ends on cancellation or revocation. Confirming it preserves the operator history and transfers an existing manual hold.
+
+「Agent 团队」允许管理员修改专项员工名称与职责、发布新版本或停用。开案时总控收到本站已发布且启用的候选员工。旧案的名称、职责和版本保存在受理记录中。需要新能力时，有本案 Edit 的人在「关联调查」填写新的目标，交给总控按当前团队派工。两案分别管理访问权和现场授权。只有同时可读的任务才会出现在关联列表。
+
+Administrators can publish revised specialist roles or remove them from new assignments. Open a related investigation from the original case to use today's published team. Related cases have independent membership and source bindings.

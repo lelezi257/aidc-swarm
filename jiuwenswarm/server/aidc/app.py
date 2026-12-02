@@ -85,6 +85,12 @@ class Document(BaseModel):
     body: str = Field(min_length=1,max_length=64000)
 
 
+class WorkerRole(BaseModel):
+    revision: int = Field(ge=0)
+    name: str = Field(min_length=1,max_length=80)
+    specialty: str = Field(min_length=1,max_length=1000)
+
+
 class Employee(BaseModel):
     experience: list[str] = Field(default_factory=list,max_length=100)
     model_profile: int | None = None
@@ -386,11 +392,52 @@ def create_app() -> FastAPI:
         version = service.publish(t, agent, replace_model=chosen.model)
         return {"version": version.config_version, "model": chosen.model}
 
+    def published_team(tenant):
+        connected = {item.agent_id for item in employees.connections(tenant)}
+        result = []
+        for definition in employees.list(tenant):
+            if definition.hidden or definition.agent_id in connected:
+                continue
+            published = definition.published_settings
+            settings = published or definition.settings
+            result.append({"id": definition.agent_id, "name": settings.name, "specialty": settings.description,
+                           "version": definition.current_version, "revision": definition.revision,
+                           "unpublished": definition.has_unpublished_changes, "enabled": definition.enabled,
+                           "model": settings.capabilities.model, "chief": definition.source_template_id == CHIEF})
+        return result
+
     @app.get("/api/team")
     def team(t=Depends(roles("admin","edit","view"))):
-        return [{"id": w.agent_id, "name": w.name, "specialty": w.description, "version": w.current_version,
-                 "model":service.read_settings(t,w.agent_id).capabilities.model,
-                 "chief": w.source_template_id == CHIEF} for w in service.list_colleagues(t)]
+        return published_team(t)
+
+    def specialist(tenant, agent):
+        current = next((w for w in published_team(tenant) if w["id"] == agent), None)
+        if not current:
+            raise HTTPException(404)
+        if current["chief"]:
+            raise HTTPException(409, "HyperAgent 是本站的总控入口")
+        return current
+
+    def worker_persona(specialty):
+        return specialty + " 调查时先用 read_case_input 读取原始工单证据。只使用明确授权的现场工具。如果数据不足，报告缺口，不运行 shell 或查阅其他任务。"
+
+    @app.post("/api/team/{agent}/role")
+    def update_worker(agent: str, body: WorkerRole, t=Depends(roles("admin"))):
+        specialist(t, agent)
+        settings = service.read_settings(t, agent)
+        try:
+            service.update_settings(t, agent, replace(settings, name=body.name, description=body.specialty,
+                                    persona=worker_persona(body.specialty)), expected_revision=body.revision)
+            service.publish(t, agent, expected_revision=body.revision + 1)
+        except PersistentAgentError as exc:
+            raise HTTPException(409, exc.code) from exc
+        return specialist(t, agent)
+
+    @app.post("/api/team/{agent}/availability")
+    def worker_availability(agent: str, enabled: bool, t=Depends(roles("admin"))):
+        specialist(t, agent)
+        service.set_enabled(t, agent, enabled=enabled)
+        return {"enabled": enabled}
 
     @app.post("/api/team/chief")
     def init_chief(t=Depends(roles("admin"))):
@@ -404,7 +451,7 @@ def create_app() -> FastAPI:
     @app.post("/api/team")
     def worker(body: Employee,t=Depends(roles("admin"))):
         return {"id":service.create_colleague(t,ColleagueSettings(name=body.name,description=body.specialty,capabilities=replace(selection(t,body.model_profile),**library.select(t,body.experience)),
-                                 persona=body.specialty + " 调查时先用 read_case_input 读取原始工单证据。只使用明确授权的现场工具。如果数据不足，报告缺口，不运行 shell 或查阅其他任务。")).agent_id}
+                                 persona=worker_persona(body.specialty))).agent_id}
 
     def case_rights(person, case_id):
         role = person["role"]
@@ -427,21 +474,33 @@ def create_app() -> FastAPI:
             raise HTTPException(403)
         return person["tenant"]
 
-    def intake(t, origin, body, owner, *, alert_snapshot=None):
-        workers = service.list_colleagues(t)
-        chief = next((w for w in workers if w.source_template_id == CHIEF and w.enabled and w.current_version), None)
+    def intake(t, origin, body, owner, *, alert_snapshot=None, parent=None):
+        active = [w for w in published_team(t) if w["enabled"] and w["version"]]
+        chief = next((w for w in active if w["chief"]), None)
         if not chief:
             raise HTTPException(409, "总控员工没有已发布的模型配置")
-        roster = {w.agent_id: {"name": w.name, "specialty":w.description,"version":w.current_version}
-                  for w in workers if w.enabled and w.current_version and w.agent_id != chief.agent_id}
+        roster = {w["id"]: {"name": w["name"], "specialty": w["specialty"], "version": w["version"]}
+                  for w in active if not w["chief"]}
         try:
-            return {"id":ledger.open(t, origin, body.key, body.text, chief.agent_id, roster, owner, chief.current_version, alert_snapshot=alert_snapshot)}
+            return {"id":ledger.open(t, origin, body.key, body.text, chief["id"], roster, owner,
+                                     chief["version"], alert_snapshot=alert_snapshot, parent=parent)}
         except ValueError as exc:
             raise HTTPException(409,str(exc)) from exc
 
     @app.post("/api/cases")
     def open_case(body: Input,t=Depends(roles("admin","edit")),person=Depends(principal)):
         return intake(t,"web",Input(key=ledger.key(person["id"],body.key),text=body.text),person["id"])
+
+    @app.get("/api/cases/{case_id}/related")
+    def related_cases(case_id: str, person=Depends(principal)):
+        tenant = case_access(person, case_id)
+        return ledger.related(tenant, case_id, person["id"], person["role"] == "admin")
+
+    @app.post("/api/cases/{case_id}/related")
+    def open_related(case_id: str, body: Input, person=Depends(principal)):
+        tenant = case_access(person, case_id, edit=True)
+        scoped = Input(key=ledger.key("related", case_id, person["id"], body.key), text=body.text)
+        return intake(tenant, "web", scoped, person["id"], parent=case_id)
 
     @app.post("/api/alerts")
     def alert(body: Input,t=Depends(roles("alert"))):
