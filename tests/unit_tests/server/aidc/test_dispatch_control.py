@@ -11,7 +11,9 @@ def test_admission_survives_crash_before_submit_and_respects_site_limit(tmp_path
     first, second = [ledger.open("west", "alert", key, key, "chief", {}) for key in ("a", "b")]
     east = ledger.open("east", "alert", "a", "a", "chief", {})
     control.configure("west", "admin", 0, False, 1)
+    assert control.ready(admit=False) == []
     initial = control.ready()
+    assert control.ready(admit=False) == initial
     assert [r["case_id"] for r in initial] == [first, east]
     control.configure("west", "admin", 1, True, 1)
     restored = DispatchControl(CaseLedger(ledger.path))
@@ -58,3 +60,29 @@ def test_assignment_links_one_worker_turn_to_its_actual_return(tmp_path):
     assert other["id"]==second and other["return_delivery"] is None and other["request_id"] is None
     with pytest.raises(KeyError):
         ledger.assignments("east",case)
+
+
+@pytest.mark.asyncio
+async def test_case_cannot_grant_host_shell_approval(tmp_path):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from jiuwenswarm.server.aidc.runtime import pump_once
+
+    ledger = CaseLedger(tmp_path / "cases.db")
+    control = DispatchControl(ledger)
+    case = ledger.open("west", "web", "approval", "Read intake", "investigator", {})
+    row = control.ready()[0]
+    ledger.accepted(row["id"], "worker-request")
+    manager = AsyncMock()
+    manager.request_view.return_value = SimpleNamespace(state=SimpleNamespace(outcome="paused"),
+        approval={"approval_id": "native-permission", "intercepted": [{"tool_name": "bash"}]})
+    await pump_once(ledger, manager, control)
+    decision = manager.decide_permission_approval.await_args
+    assert decision.args == ("native-permission",)
+    assert decision.kwargs["decision"] == "reject"
+    assert decision.kwargs["target_id"] == row["conversation"]
+    assert [e["kind"] for e in ledger.history("west", case)].count("host.denied") == 1
+    manager.request_view.return_value.approval["intercepted"] = [{"tool_name": "other"}]
+    await pump_once(ledger, manager, control)
+    assert manager.decide_permission_approval.await_count == 1
+    assert ledger.history("west", case)[-1]["kind"] == "host.paused"

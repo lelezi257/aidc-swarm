@@ -119,7 +119,7 @@ def run(image, prior, count):
         host=docker("inspect","-f","{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",console)
         until(health)
         for case in ids.values():
-            assert [e["kind"] for e in api("GET","cases/"+case)]==["intake.queued"]
+            assert [e["kind"] for e in api("GET","cases/"+case)]==["intake.queued","duty.unstaffed"]
         recovery_s=time.monotonic()-t
         state=api("GET","site/dispatch")
         assert (state["paused"],state["revision"],state["queued"],state["active"])==(True,held["revision"],count,0)
@@ -136,7 +136,18 @@ def run(image, prior, count):
         policy(False,held["revision"])
         until(lambda: (gate/"worker-started").exists(),150)
         held=policy(True,2)
-        (gate/"release").touch(mode=0o644)
+        # SIGTERM arrives while the native worker is still waiting on the model.
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            stop = executor.submit(docker, "stop", "--time", "90", console)
+            until(lambda: "Shutting down" in subprocess.check_output(
+                ["docker","logs",console],stderr=subprocess.STDOUT,text=True),10)
+            assert not stop.done()
+            (gate/"release").touch(mode=0o644)
+            stop.result(timeout=90)
+        assert docker("inspect","-f","{{.State.ExitCode}}",console) in {"0","143"}
+        docker("start", console)
+        host=docker("inspect","-f","{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",console)
+        until(health)
         until(lambda: api("GET","site/dispatch")["active"]==0)
         waiting=api("GET","site/dispatch")["queued"]
         before={}
@@ -208,7 +219,7 @@ def run(image, prior, count):
         assert api("GET","cases/"+sample)==original and api("GET","cases/"+sample+"/report")==original_report
         rollback_s=time.monotonic()-t
         delays=sorted(row[2] for row in first)
-        return {"cases":count,"concurrent_senders":4,"initial_submissions":len(first),"redelivery_after_kill":count,
+        return {"graceful_stop_during_worker":"worker finished; durable parent reply survived restart","cases":count,"concurrent_senders":4,"initial_submissions":len(first),"redelivery_after_kill":count,
                 "unique_host_requests":len(requests),"delegations":count,"child_reports":count,
                 "duplicate_cases":0,"lost_acknowledged_cases_after_process_restart":0,
                 "active_limit":3,"peak_sampled_active":peak,"http_ack_p50_ms":round(statistics.median(delays),1),

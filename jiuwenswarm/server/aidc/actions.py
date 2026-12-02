@@ -31,13 +31,17 @@ class Actions:
 
     def options(self,t,case):
         signatures = self.ledger.site_signatures(t, case)
-        return [{"server":name,"binding":a["id"],"description":a["description"],"scope":a["scope"]}
+        return [{"server":name,"binding":a["id"],"description":a["description"],"scope":a["scope"],
+                 "executable":not bool(a.get("unavailable_reason")),"unavailable_reason":a.get("unavailable_reason"),
+                 "decision":{k:a.get("decision",{}).get(k) for k in ("benefit","cost","inaction","rollback","risk","prerequisite","basis")}}
                 for name,c in configured(t).items() for a in case_entries(name,c,"actions",case,signatures).values()]
 
     def binding(self,t,case,server,binding):
         c=configured(t).get(server,{})
         for a in case_entries(server,c,"actions",case,self.ledger.site_signatures(t,case)).values():
             if a["id"]==binding:
+                if a.get("unavailable_reason"):
+                    raise PermissionError(a["unavailable_reason"])
                 identity = [c.get("url"), c.get("command"), c.get("args"), a]
                 if a.get("acknowledgement") or a.get("reconciliation"):
                     # Bind the destination and query contract as well as the mutating tool.
@@ -112,6 +116,7 @@ class Actions:
             self.ledger.event(db,case,self.ledger.key(case,"intake"),"action.proposed",
                               {"id":ident,"scope":entry["scope"],"description":entry["description"],
                                "supersedes":previous["id"] if previous else None,
+                               "decision":entry.get("decision",{}),"server":server,"binding":binding,
                                "verification":entry.get("verification",{})})
         return ident
 

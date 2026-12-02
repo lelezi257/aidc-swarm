@@ -10,6 +10,7 @@ services:
     env_file: site.env
     volumes:
       - state:/data
+    stop_grace_period: 90s
     restart: unless-stopped
 volumes:
   state:

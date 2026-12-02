@@ -1,0 +1,10 @@
+{
+  "case": "OPS-a739fdee4c9948e081679073c0ba6a47",
+  "homeRow": "OPS-a739fdee\n待审批\n监控告警 · 验收冷却站 · 支路流量低于下限\n影响 · 冷却支路 B　持续 · 0 分钟\n等谁 · 站点管理员　下一步 · 请有批准资格的成员审阅方案\n继续等待 · 流量持续低于阈值",
+  "clicksFromAuthenticatedHome": 3,
+  "automationElapsedMs": 454,
+  "device": "Chromium desktop 1440x960",
+  "independentRead": "cooling/recheck",
+  "closedViaWeb": true,
+  "reportOpened": true
+}

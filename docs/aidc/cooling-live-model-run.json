@@ -1,0 +1,25 @@
+{
+  "case": "OPS-1de5987bd8774d3d90ae159df12fd39a",
+  "controlled_equipment": true,
+  "live_model": true,
+  "flows": [
+    [
+      "flow",
+      12
+    ],
+    [
+      "recheck",
+      42
+    ]
+  ],
+  "candidate_without_actuator": "403",
+  "closure": {
+    "state": "closed",
+    "action": "44a3a5a0756c5f5b8c6d78490364dde0ed832c0b754b4de24d8477409529f8ee",
+    "receipt_seq": 111,
+    "employee": "mate_be2d0f997d3a46d0a3d59d0de24b7bcb",
+    "scope": "冷却支路 B",
+    "digest": "86345045cbc4b8b71b4cc7ddbe629c74f0bbd356b438685aa90de4b2fcd259cf",
+    "accepted_by": "站点管理员"
+  }
+}

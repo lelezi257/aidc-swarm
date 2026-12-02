@@ -87,7 +87,8 @@ def verify(ledger, tenant, case, actor, *, host_reads=()):
                 continue
             p = json.loads(row["payload"])
             if (
-                p.get("read_started_after_seq", -1) < action["seq"]
+                p.get("evidence_gap")
+                or p.get("read_started_after_seq", -1) < action["seq"]
                 or row["agent"] in investigators
                 or row["agent"] == case_row["chief"]
                 or row["agent"] not in required.get("employees", [])

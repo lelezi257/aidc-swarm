@@ -1,0 +1,29 @@
+{
+  "site": "Linux VM jiuwen-ops-lab (Docker, authenticated browser)",
+  "entry": "http://127.0.0.1:18857/",
+  "pending_demo": "OPS-66c1c2555c054bc883d32e4fb7cd9563",
+  "closed_inference": "OPS-e93af0a6b2294ae9902ad84ab9e66d9f",
+  "startup_trial": "OPS-ed549216b3374a99ad51bb7d49ccd4d0",
+  "external_notifications": "No real recipients configured. Enterprise SDK and HTTP receiver tested under lab identities.",
+  "restored_backup": "40 manifest entries verified after transfer",
+  "active_source": "cooling (simulator, live MCP and model)",
+  "evidence_checks": [
+    "Pending action and blocked alternative visible",
+    "Original gateway receipt and archived report retained",
+    "Native employee read and return linked",
+    "Linux registry and live MCP handshake",
+    "Full log downloaded from report and SHA-256 verified in Chromium; unauthorized case member denied",
+    "Fresh two-worker model dispatch completed on final Linux image"
+  ],
+  "cloud_resources": [
+    {
+      "node": "cloud2",
+      "state": "released"
+    },
+    {
+      "node": "cloud1",
+      "state": "released"
+    }
+  ],
+  "image": "sha256:9ebd9f9381014ad53752513ef72585a56831b7511018f2da6aa483ad6c9d1076"
+}

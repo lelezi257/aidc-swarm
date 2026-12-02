@@ -1,0 +1,156 @@
+{
+  "case": "OPS-e93af0a6b2294ae9902ad84ab9e66d9f",
+  "origin": "Observer submitted Alertmanager v4 after failed ADX gateway request",
+  "baseline": "cmpl-8a82cf8c-4f06-45fe-b8a7-4bc28495be02",
+  "fault_status": 502,
+  "approved_action": "d6ce64e605a8ac58c56fe9eba05f9ca9e21eecb7b7429fa0561a38da493bfbf8",
+  "request": "cmpl-3738d989-b772-4f2e-90c0-58ca2307e3c9",
+  "text": " blue, and the sky is blue.",
+  "verification": {
+    "state": "closed",
+    "action": "d6ce64e605a8ac58c56fe9eba05f9ca9e21eecb7b7429fa0561a38da493bfbf8",
+    "receipt_seq": 31,
+    "employee": "mate_a1c24648937044bd839b24302ed75a9c",
+    "scope": "default-sandbox-04f72f5d-6464-4599-92cd-c6512d61a79f",
+    "digest": "fb500d08130b88be4a90142499a1ac1d10d2baaa86edfa5d22f6fb3f2f9b7f19",
+    "accepted_by": "接班负责人"
+  },
+  "log": {
+    "bytes": 8939,
+    "sha256": "6e8dae1a319ba790cff36bfb51c8002570fc3dc30674cfcc842948c14587023b",
+    "event_seq": 290,
+    "download_verified": true,
+    "ungranted_download_status": 403,
+    "duplicate_upload_reused": true
+  },
+  "events": [
+    {
+      "seq": 1,
+      "kind": "intake.queued"
+    },
+    {
+      "seq": 2,
+      "kind": "site.matched"
+    },
+    {
+      "seq": 3,
+      "kind": "duty.paged"
+    },
+    {
+      "seq": 4,
+      "kind": "followup.queued"
+    },
+    {
+      "seq": 5,
+      "kind": "case.claimed"
+    },
+    {
+      "seq": 6,
+      "kind": "host.accepted"
+    },
+    {
+      "seq": 7,
+      "kind": "host.accepted"
+    },
+    {
+      "seq": 8,
+      "kind": "duty.transport"
+    },
+    {
+      "seq": 9,
+      "kind": "delegation.queued"
+    },
+    {
+      "seq": 10,
+      "kind": "host.accepted"
+    },
+    {
+      "seq": 11,
+      "kind": "host.ended"
+    },
+    {
+      "seq": 12,
+      "kind": "evidence.collected"
+    },
+    {
+      "seq": 13,
+      "kind": "evidence.collected"
+    },
+    {
+      "seq": 14,
+      "kind": "action.proposed"
+    },
+    {
+      "seq": 15,
+      "kind": "approval.requested"
+    },
+    {
+      "seq": 16,
+      "kind": "scene.mode"
+    },
+    {
+      "seq": 17,
+      "kind": "action.approved"
+    },
+    {
+      "seq": 18,
+      "kind": "action.dispatching"
+    },
+    {
+      "seq": 19,
+      "kind": "action.executed"
+    },
+    {
+      "seq": 20,
+      "kind": "case.handoff_offered"
+    },
+    {
+      "seq": 21,
+      "kind": "case.handed_off"
+    },
+    {
+      "seq": 22,
+      "kind": "host.ended"
+    },
+    {
+      "seq": 23,
+      "kind": "followup.queued"
+    },
+    {
+      "seq": 24,
+      "kind": "host.accepted"
+    },
+    {
+      "seq": 25,
+      "kind": "delegation.queued"
+    },
+    {
+      "seq": 26,
+      "kind": "host.accepted"
+    },
+    {
+      "seq": 27,
+      "kind": "host.ended"
+    },
+    {
+      "seq": 28,
+      "kind": "report.queued"
+    },
+    {
+      "seq": 29,
+      "kind": "host.ended"
+    },
+    {
+      "seq": 30,
+      "kind": "host.accepted"
+    },
+    {
+      "seq": 31,
+      "kind": "evidence.collected"
+    },
+    {
+      "seq": 32,
+      "kind": "case.closed"
+    }
+  ]
+}

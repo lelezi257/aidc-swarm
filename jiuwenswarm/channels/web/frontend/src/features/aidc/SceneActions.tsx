@@ -1,12 +1,13 @@
 import React,{useEffect,useState} from 'react';
 import type {CaseRights} from './CaseDuty';
-type Option={server:string;binding:string;description:string;scope:string};
-type Props={rights?:CaseRights;id:string; token:string; proposals:{seq:number;kind:string;payload:string}[]};
-export function SceneActions({id,token,proposals,rights}:Props){
+type Option={server:string;binding:string;executable?:boolean;unavailable_reason?:string;description:string;scope:string;decision?:Record<string,string>};
+type Props={decision?:{reviewers:string[];observation?:{deadline:number;condition:string;due:boolean};unknown_action_ids:string[]};rights?:CaseRights;id:string; token:string; proposals:{seq:number;kind:string;payload:string}[]};
+export function SceneActions({id,token,proposals,rights,decision}:Props){
+  const [review,setReview]=useState(''),[reviewer,setReviewer]=useState(''),[when,setWhen]=useState(''),[condition,setCondition]=useState('');
   const [session] = useState(() => crypto.randomUUID());
   const [options,setOptions]=useState<Option[]>([]),[note,setNote]=useState(''),[busy,setBusy]=useState(false);
-  async function request(path:string,method:string){
-    const result=await fetch('/api/cases/'+id+'/'+path,{method,headers:{Authorization:'Bearer '+token,'X-AIDC-Scene':session}});
+  async function request(path:string,method:string,body?:unknown){
+    const result=await fetch('/api/cases/'+id+'/'+path,{method,body:body===undefined?undefined:JSON.stringify(body),headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,'X-AIDC-Scene':session}});
     if(!result.ok)throw Error((await result.json()).detail||String(result.status));return result.json();
   }
   useEffect(()=>{let live=true;setNote('');setOptions([]);request('actions','GET').then(rows=>{if(live)setOptions(rows);})
@@ -28,13 +29,25 @@ export function SceneActions({id,token,proposals,rights}:Props){
   const proposed=proposals.filter(e=>e.kind==='action.proposed').map(e=>JSON.parse(e.payload));
   const lastTransition=proposals.filter(e=>e.kind==='case.closed'||e.kind==='action.executed').at(-1);
   if(lastTransition?.kind==='case.closed')return <section><h2>现场处置</h2><p>本案已结案。可以在右侧追问归档证据。</p></section>;
-  if(!options.length&&!proposed.length&&!note)return null;
-  return <section><h2>现场处置</h2><button disabled={busy||!rights?.approve} onClick={()=>act('scene?enabled=true','PUT')}>切换现场 Edit</button>
-    <button disabled={busy||!rights?.approve} onClick={()=>act('scene?enabled=false','PUT')}>切回 View</button>
-    {options.map(o=><p key={o.server+o.binding}><b>{o.description}</b><small>{o.scope}</small>
-      <button disabled={busy||!rights?.edit} onClick={()=>act('proposals?'+new URLSearchParams({server:o.server,binding:o.binding}),'POST')}>生成提案</button></p>)}
-    {proposed.map(p=><p key={p.id}>{p.description} <button disabled={busy||!rights?.approve||proposals.some(e=>e.kind.startsWith('action.')&&e.kind!=='action.proposed'&&JSON.parse(e.payload).id===p.id)} onClick={()=>act('actions/'+p.id+'/approve','POST')}>批准此动作</button>
-      {needsCheck(p.id)&&<button data-testid={'aidc-reconcile-action-'+p.id} disabled={busy||!rights?.approve}
-        onClick={()=>act('actions/'+p.id+'/reconcile','POST')}>{reconcileLabel}</button>}</p>)}
+  async function perform(f:()=>Promise<string>){setBusy(true);try{setNote(await f());}catch(e){setNote(String(e));}finally{setBusy(false);}}
+  return <section className="decision-box"><h2>处置决策</h2>
+    {options.filter(o=>!proposed.some(p=>p.server===o.server&&p.binding===o.binding)).map(o=><div className="option" key={o.server+o.binding}><b>{o.description}</b><small>{o.scope} · {o.server}/{o.binding}</small>
+      <details><summary>影响、代价与退路</summary>{[['basis','方案依据'],['prerequisite','前提'],['benefit','预期收益'],['cost','代价'],['inaction','继续等待的影响'],['rollback','退路'],['risk','风险']].map(([k,l])=><p key={k}>{l} · {o.decision?.[k]||'站点尚未提供依据'}</p>)}</details>
+      {o.unavailable_reason&&<p className="notice">{o.unavailable_reason}</p>}<button disabled={busy||!rights?.edit||o.executable===false} onClick={()=>act('proposals?'+new URLSearchParams({server:o.server,binding:o.binding}),'POST')}>生成提案</button></div>)}
+    {proposed.map(p=>{const terminal=proposals.some(e=>['action.approved','action.executed','action.unknown','action.denied','action.failed'].includes(e.kind)&&JSON.parse(e.payload).id===p.id);
+      return <div className="option" key={p.id}><b>{p.description}</b><small>对象 {p.scope} · 动作 {p.id.slice(0,12)}</small>
+        <p>{p.decision?.benefit} {p.decision?.cost&&" · "+p.decision.cost}</p><details><summary>依据、风险与退路</summary>{["basis","prerequisite","risk","inaction","rollback"].map(k=>p.decision?.[k]&&<p key={k}>{p.decision[k]}</p>)}</details>
+        {!terminal&&rights?.approve&&<button onClick={()=>setReview(p.id)}>审阅并批准</button>}
+        {review===p.id&&!terminal&&<div><p>确认在本人工会话启用现场 Edit，并批准对 {p.scope} 的这一个动作？</p>
+          <button disabled={busy} onClick={()=>perform(async()=>{await request('scene?enabled=true','PUT');const r=await request('actions/'+p.id+'/approve','POST');setReview('');return stateLabels[r.state]||r.state;})}>确认批准此动作</button><button onClick={()=>setReview('')}>取消</button></div>}
+        {!terminal&&rights?.edit&&!rights.approve&&<><select aria-label="审批人" value={reviewer} onChange={e=>setReviewer(e.target.value)}><option value="">选择有资格的审批人</option>{decision?.reviewers.map(x=><option key={x}>{x}</option>)}</select>
+          <button disabled={busy||!reviewer} onClick={()=>perform(async()=>{await request('review','POST',{key:p.id,text:reviewer});return '已提请 '+reviewer+' 审批';})}>提请批准</button></>}
+        {needsCheck(p.id)&&<button disabled={busy||!rights?.approve} onClick={()=>act('actions/'+p.id+'/reconcile','POST')}>{reconcileLabel}</button>}</div>})}
+    {!options.length&&!proposed.length&&<p className="muted">当前没有绑定到此案的可执行动作。</p>}
+    {decision?.observation&&<p>{decision.observation.due?'复查已到期':'已安排观察'} · {new Date(decision.observation.deadline*1000).toLocaleString()} · {decision.observation.condition}</p>}
+    {rights?.edit&&<details><summary>先观察，安排复查</summary><label>复查条件<input value={condition} onChange={e=>setCondition(e.target.value)}/></label>
+      <label>复查时间<input type="datetime-local" value={when} onChange={e=>setWhen(e.target.value)}/></label>
+      <button disabled={busy||!condition.trim()||!when} onClick={()=>perform(async()=>{await request('observe','POST',{condition,deadline:Math.floor(new Date(when).getTime()/1000)});return '已登记观察期限';})}>安排复查</button></details>}
+    {rights?.approve&&<button disabled={busy} onClick={()=>act('scene?enabled=false','PUT')}>切回现场 View</button>}
     <button disabled={busy||!rights?.edit||!proposals.some(e=>e.kind==='action.executed')||proposals.some(e=>e.kind==='case.closed')} onClick={()=>act('verify','POST')}>核对独立复验并结案</button><output>{note}</output></section>;
 }

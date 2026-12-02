@@ -3,7 +3,7 @@ import React, {useState} from 'react';
 type Entry = {seq:number; kind:string; at:string; payload:string};
 
 export function Evidence({entries,ask,token,caseId}:{token:string;caseId:string;entries:Entry[];ask:(question:string)=>void}) {
-  const [notice,setNotice]=useState('');
+  const [notice,setNotice]=useState(''),[source,setSource]=useState('');
   async function download(seq:number){
     try {
       const r=await fetch('/api/cases/'+encodeURIComponent(caseId)+'/evidence/'+seq+'/original',{headers:{Authorization:'Bearer '+token}});
@@ -36,16 +36,18 @@ export function Evidence({entries,ask,token,caseId}:{token:string;caseId:string;
         failure.reason==='missing_required_argument' ? (english?'Missing argument ':'缺少参数 ')+failure.field :
         (english?'Source returned an error':'现场工具返回错误')}</p>;
     })}
-    {receipts.map(entry=>{
-      const receipt=JSON.parse(entry.payload);
-      return <details key={entry.seq}><summary>#{entry.seq} · {receipt.scope || receipt.server} · {receipt.method}</summary>
-        <small>{entry.at} UTC · {receipt.server} / {receipt.binding}</small>
-        {receipt.restricted_original&&<small>{english?'Authorized summary fields':'此处显示来源允许共享的字段'}</small>}
-        <pre>{JSON.stringify(receipt.result,null,2)}</pre>
-        {receipt.restricted_original&&<button onClick={()=>download(entry.seq)}>{english?'Download restricted original':'下载受限原件'}</button>}
-        <button onClick={()=>ask('请根据本案第 '+entry.seq+' 条回执解释，已证实什么，还需要查什么？')}>向 HyperAgent 追问这条证据</button>
-      </details>;
-    })}
+    {receipts.length>0&&<div className="case-filters"><button aria-pressed={!source} onClick={()=>setSource('')}>全部回执 · {receipts.length}</button>
+      {[...new Set(receipts.map(e=>String(JSON.parse(e.payload).scope||'')))].filter(Boolean).map(k=><button key={k} aria-pressed={source===k} onClick={()=>setSource(k)}>{k}</button>)}</div>}
+    <div className="receipt-grid">{receipts.filter(e=>!source||JSON.parse(e.payload).scope===source).map(entry=>{
+      const r=JSON.parse(entry.payload);let value=r.result?.structuredContent||r.result?.content?.[0]?.text||r.result;
+      if(typeof value==='string'){try{value=JSON.parse(value)}catch{}}
+      const preview=typeof value==='object'&&value?Object.entries(value).filter(([,v])=>['string','boolean','number'].includes(typeof v)).slice(0,4):[];
+      return <div className="receipt-card" key={entry.seq}><small>现场记录 #{entry.seq} · {entry.at.slice(11)} UTC</small><b>{r.scope||r.server}</b><code>{r.server} / {r.method}</code>{r.evidence_gap&&<p className="notice">证据存在缺口 · {r.evidence_gap}，不可作为恢复依据</p>}
+        {preview.map(([k,v])=><p key={k}>{k} · {String(v).slice(0,140)}</p>)}{!preview.length&&<p>{typeof value==='string'?value.slice(0,180):'已保存工具返回'}</p>}
+        <details><summary>原始返回</summary><small>{r.restricted_original?'授权共享字段':'来源'} · {r.binding}</small><pre>{JSON.stringify(r.result,null,2)}</pre>
+        {r.restricted_original&&<button onClick={()=>download(entry.seq)}>下载受限原件</button>}</details>
+        <button onClick={()=>ask('请根据本案第 '+entry.seq+' 条回执解释，已证实什么，还需要查什么？')}>追问这条证据</button></div>;
+    })}</div>
   {actionAttachments.map(e=><div key={e.seq}><small>#{e.seq} · {e.kind} · {e.at} UTC</small>
     <button onClick={()=>download(e.seq)}>{english?'Download restricted action receipt':'下载受限处置回执'}</button></div>)}
   <output role="status">{notice}</output></section>;

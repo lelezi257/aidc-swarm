@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import signal
+import sys
 import time
 
 import httpx
@@ -64,10 +65,26 @@ class IncidentRouter:
         if not isinstance(text,str) or not remote_id or not account:
             return
         match=re.match(r"^\s*(OPS-[a-f0-9]{32})\s+(.+)$",text,re.S)
-        if not match:
-            return
-        case,body=match.groups()
         base="/api/channels/"+self.kind
+        if match:
+            case,body=match.groups()
+        else:
+            choices=await self.api.get(base+"/choices",params={"account":account,"message":str(remote_id)},headers=self.bot_headers())
+            if not choices.is_success:
+                return
+            cases=choices.json()
+            if len(cases)!=1:
+                guidance=("请在消息开头指定一张工单，再写问题。\n"+"\n".join(cases)
+                          if cases else "你当前没有可办理的未结工单。")
+                metadata=({"wechat_user_id":account,"wechat_context_token":meta.get("wechat_context_token") or meta.get("context_token")}
+                          if self.kind=="wechat" else {"reply_scope":"dm","reply_wecom_user_id":account,"wecom_user_id":account})
+                if self.kind=="wechat" and not metadata["wechat_context_token"]:
+                    return
+                await self.adapter.send(Message(id="select-"+str(remote_id),type="event",channel_id=msg.channel_id,
+                    session_id=msg.session_id,params={"content":guidance},payload={"content":guidance},
+                    event_type=EventType.CHAT_FINAL,timestamp=time.time(),ok=True,metadata=metadata))
+                return
+            case,body=cases[0],text
         confirmation = re.fullmatch(r"已收到\s+([a-f0-9]{64})",body.strip())
         if confirmation:
             await self.api.post(base+"/confirm",headers=self.bot_headers(),params={"case_id":case,"account":account,"receipt":confirmation[1]})
@@ -98,6 +115,17 @@ class IncidentRouter:
         item = result.json()
         if not item.get("submit"):
             return False
+        if self.kind=="wecom" and item.get("duty_notice"):
+            label="值班升级" if item["phase"]=="escalated" else "当班告警"
+            try:
+                await self.adapter._ws_client.send_message(item["account"],{"msgtype":"markdown",
+                    "markdown":{"content":label+" · "+item["case"]+"，请在本站工作台核对并认领。"}})
+                state="submitted"
+            except Exception:
+                state="unknown"
+            confirmation=await self.api.post(base+"/duty/"+item["duty_notice"],params={"state":state},headers=headers)
+            confirmation.raise_for_status()
+            return True
         account, case, route = item["account"], item["case"], item["route"]
         params = {"account":account,"message":item["message"]}
         if self.kind=="wechat":
@@ -129,6 +157,30 @@ class IncidentRouter:
             await asyncio.sleep(3)
 
 
+async def track_login(api):
+    from agent_gateway.channel_manager.im_platforms.wechat.wechat_connect import snapshot_wechat_login_ui_state
+    while True:
+        state=await snapshot_wechat_login_ui_state()
+        try:
+            # The upstream snapshot also contains tokens. Forward only the active display challenge.
+            await api.post("/api/channels/wechat/login-progress",json={"phase":state["phase"],
+                           "qr":state.get("qr") if state["phase"] in {"awaiting_scan","scanned"} else None})
+        except httpx.HTTPError:
+            pass
+        await asyncio.sleep(3)
+
+
+async def changed_credential(api,revision):
+    while True:
+        await asyncio.sleep(5)
+        try:
+            r=await api.get("/api/channels/wecom/config")
+            if r.is_success and r.json().get("revision")!=revision:
+                return
+        except httpx.HTTPError:
+            pass
+
+
 async def main():
     kind=os.environ["AIDC_CHANNEL"]
     cfg=json.loads(os.environ.get("AIDC_CHANNEL_OPTIONS","{}"))
@@ -137,14 +189,25 @@ async def main():
     async with httpx.AsyncClient(base_url=base,headers={"Authorization":"Bearer "+os.environ["AIDC_GATEWAY_TOKEN"]},
                                  timeout=20) as api:
         router=IncidentRouter(kind,api)
+        managed=False
+        credential={}
         if kind=="wechat":
             from agent_gateway.channel_manager.im_platforms.wechat.wechat_connect import WechatChannel,WechatConfig
             cfg["credential_file"]=os.environ["AIDC_WECHAT_CREDENTIAL_FILE"]
             channel=WechatChannel(WechatConfig(enabled=True,enable_streaming=False,**cfg),router)
         elif kind=="wecom":
             from agent_gateway.channel_manager.im_platforms.wecom.wecom_connect import WecomChannel,WecomConfig
-            channel=WecomChannel(WecomConfig(enabled=True,bot_id=os.environ["AIDC_WECOM_BOT_ID"],
-                                 secret=os.environ["AIDC_WECOM_SECRET"],send_thinking_message=False,**cfg),router)
+            managed=os.environ.get("AIDC_MANAGED_CHANNEL_CONFIG")=="1"
+            if managed:
+                while True:
+                    result=await api.get("/api/channels/wecom/config")
+                    result.raise_for_status()
+                    credential=result.json()
+                    if credential.get("revision"):
+                        break
+                    await asyncio.sleep(5)
+            channel=WecomChannel(WecomConfig(enabled=True,bot_id=credential.get("bot_id") or os.environ["AIDC_WECOM_BOT_ID"],
+                                 secret=credential.get("secret") or os.environ["AIDC_WECOM_SECRET"],send_thinking_message=False,**cfg),router)
         else:
             raise ValueError("Unsupported channel")
         router.adapter=channel
@@ -154,8 +217,13 @@ async def main():
         task=asyncio.create_task(channel.start())
         outbox=asyncio.create_task(router.run_outbox())
         wait=asyncio.create_task(stop.wait())
+        config_task=(asyncio.create_task(track_login(api)) if kind=="wechat" else
+                     asyncio.create_task(changed_credential(api,credential["revision"])) if managed else None)
+        tasks={task,outbox,wait}
+        if config_task:
+            tasks.add(config_task)
         try:
-            await asyncio.wait({task,outbox,wait},return_when=asyncio.FIRST_COMPLETED)
+            await asyncio.wait(tasks,return_when=asyncio.FIRST_COMPLETED)
             if outbox.done():
                 outbox.result()
             if task.done():
@@ -167,8 +235,12 @@ async def main():
             await channel.stop()
             wait.cancel()
             task.cancel()
-            await asyncio.gather(task,outbox,wait,return_exceptions=True)
+            reload=bool(managed and config_task and config_task.done() and not stop.is_set())
+            if config_task:config_task.cancel()
+            await asyncio.gather(*tasks,return_exceptions=True)
+        return reload
 
 
 if __name__=="__main__":
-    asyncio.run(main())
+    if asyncio.run(main()):
+        os.execv(sys.executable,[sys.executable,"-m","jiuwenswarm.server.aidc.gateway"])

@@ -55,6 +55,23 @@ class ChannelBindings:
         with self.ledger.transaction() as db:
             return [dict(r) for r in db.execute("SELECT channel,account,member,reply_content FROM im_bindings WHERE tenant=?",(t,))]
 
+    def choices(self,t,kind,account,message,members):
+        """Resolve an unnumbered DM only from currently authorized cases; pin retries to the first case."""
+        with self.ledger.transaction() as db:
+            link=db.execute("SELECT member FROM im_bindings WHERE tenant=? AND channel=? AND account=?",(t,kind,account)).fetchone()
+            actor=next((m for m in members if link and m["tenant"]==t and m["id"]==link[0]),None)
+            if not actor or actor["role"] not in ("admin","edit"):
+                raise PermissionError("请先绑定有案件协作权限的成员")
+            old=db.execute("SELECT case_id FROM im_receipts WHERE tenant=? AND channel=? AND account=? AND message=? AND member=?",
+                           (t,kind,account,message,link[0])).fetchone()
+            rows=db.execute("""SELECT c.id FROM cases c WHERE c.tenant=? AND
+                (? OR EXISTS(SELECT 1 FROM members m WHERE m.case_id=c.id AND m.principal=? AND m.level IN ('owner','edit')))
+                AND ((? IS NOT NULL AND c.id=?) OR (? IS NULL AND NOT EXISTS(
+                SELECT 1 FROM events e WHERE e.case_id=c.id AND e.kind='case.closed')))
+                ORDER BY c.rowid DESC LIMIT 10""",(t,actor["role"]=="admin",link[0],old[0] if old else None,
+                                                    old[0] if old else None,old[0] if old else None))
+            return [r[0] for r in rows]
+
     def deliver(self,t,kind,account,msg,case,body,members,route=None,gateway=None):
         digest=hashlib.sha256(body.encode()).hexdigest()
         with self.ledger.transaction() as db:

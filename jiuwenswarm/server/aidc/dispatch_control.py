@@ -48,7 +48,7 @@ class DispatchControl:
             """, (tenant, int(paused), active_limit, revision + 1, actor))
             return self._status(db, tenant)
 
-    def ready(self) -> list[dict]:
+    def ready(self, *, admit: bool = True) -> list[dict]:
         # Persist admission before calling WorkSwarm. If the process dies between them,
         # the next dispatcher retries the original idempotent message even if the site is now paused.
         with self.ledger.transaction() as db:
@@ -65,9 +65,9 @@ class DispatchControl:
                 )
                 INSERT INTO dispatch_admissions(delivery)
                 SELECT r.id FROM ranked r LEFT JOIN dispatch_policy p ON p.tenant=r.tenant
-                WHERE r.active=0 AND COALESCE(p.paused,0)=0
+                WHERE ? AND r.active=0 AND COALESCE(p.paused,0)=0
                   AND (COALESCE(p.active_limit,0)=0 OR r.rank+r.occupied<=p.active_limit)
-            """)
+            """, (int(admit),))
             return [dict(row) for row in db.execute("""
                 SELECT d.*,c.tenant FROM deliveries d JOIN cases c ON c.id=d.case_id
                 LEFT JOIN dispatch_admissions a ON a.delivery=d.id

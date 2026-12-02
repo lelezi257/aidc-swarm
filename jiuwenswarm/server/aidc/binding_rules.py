@@ -8,6 +8,7 @@ from contextlib import closing
 from pathlib import Path
 
 from jiuwenswarm.server.aidc.site_scope import signature
+from jiuwenswarm.server.aidc import provider_catalog
 
 
 def deployment(tenant: str) -> dict:
@@ -21,8 +22,8 @@ def database() -> Path | None:
 
 
 def effective(tenant: str) -> dict:
-    services = deployment(tenant)
     path = database()
+    services = provider_catalog.services(path,tenant,deployment(tenant))
     if path is None or not path.exists():
         return services
     with closing(sqlite3.connect(path)) as db:
@@ -38,6 +39,7 @@ def effective(tenant: str) -> dict:
 
 def initialize(root: Path) -> None:
     with closing(sqlite3.connect(root / "binding_rules.sqlite3")) as db, db:
+        provider_catalog.initialize(db)
         db.execute("CREATE TABLE IF NOT EXISTS binding_rule_changes (tenant TEXT NOT NULL,actor TEXT NOT NULL,"
                    "server TEXT NOT NULL,kind TEXT NOT NULL,binding TEXT NOT NULL,previous TEXT NOT NULL,"
                    "mode TEXT NOT NULL,rule TEXT,at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)")
@@ -59,7 +61,7 @@ def update(tenant: str, actor: str, server: str, kind: str, binding: str, expect
         raise KeyError("Unknown binding kind")
     with closing(sqlite3.connect(database(), timeout=10)) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        config = deployment(tenant).get(server, {})
+        config = provider_catalog.services(database(),tenant,deployment(tenant)).get(server, {})
         found = [e for e in config.get(kind, []) if e["id"] == binding]
         if len(found) != 1:
             raise KeyError("Unknown or ambiguous binding")

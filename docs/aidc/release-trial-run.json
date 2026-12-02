@@ -1,0 +1,123 @@
+{
+  "origin": "Web trial and live tool-capable model, authenticated histories read back from the restored Linux site",
+  "trial": {
+    "case": "OPS-ed549216b3374a99ad51bb7d49ccd4d0",
+    "assignments": [
+      {
+        "employee_name": "现场调查员",
+        "version": "v1",
+        "request_id": "req_8bf040446a234f53be1af44d26f67cc4",
+        "chief_request": "req_1cb4107efdb24888b9e5fa7a4af32c76",
+        "return_request": "req_1e5f3000ce96488faf04a24af8791f04",
+        "return_outcome": "completed"
+      }
+    ],
+    "native_calls": [
+      {
+        "tool": "delegate_task",
+        "request": "req_1cb4107efdb24888b9e5fa7a4af32c76",
+        "status": "succeeded",
+        "occurred_at": "2026-12-02T23:24:33.752129+00:00"
+      },
+      {
+        "tool": "read_case_input",
+        "request": "req_8bf040446a234f53be1af44d26f67cc4",
+        "status": "succeeded",
+        "occurred_at": "2026-12-02T23:24:35.047440+00:00"
+      }
+    ]
+  },
+  "two_workers": {
+    "case": "OPS-68bbb592d50f4b69a37baf1af470b9a4",
+    "assignments": [
+      {
+        "employee_name": "队列调查员",
+        "version": "v1",
+        "request_id": "req_5979eb12aa0545938cc308f9cb19ca4b",
+        "chief_request": "req_7a0419f4f14a4d69a4ae0b35c5646ce1",
+        "return_request": "req_91d3b37e08704e56af5e9df0b83c915b",
+        "return_outcome": "completed"
+      },
+      {
+        "employee_name": "时延调查员",
+        "version": "v1",
+        "request_id": "req_eaf5f1c3024d4d63bcc7fb9be06075c5",
+        "chief_request": "req_7a0419f4f14a4d69a4ae0b35c5646ce1",
+        "return_request": "req_8b6bcc4c475141829ddc22677d4bc28b",
+        "return_outcome": "completed"
+      }
+    ],
+    "native_calls": [
+      {
+        "tool": "delegate_task",
+        "request": "req_7a0419f4f14a4d69a4ae0b35c5646ce1",
+        "status": "succeeded",
+        "occurred_at": "2026-12-02T23:30:59.123521+00:00"
+      },
+      {
+        "tool": "delegate_task",
+        "request": "req_7a0419f4f14a4d69a4ae0b35c5646ce1",
+        "status": "succeeded",
+        "occurred_at": "2026-12-02T23:30:59.124893+00:00"
+      },
+      {
+        "tool": "read_case_input",
+        "request": "req_eaf5f1c3024d4d63bcc7fb9be06075c5",
+        "status": "succeeded",
+        "occurred_at": "2026-12-02T23:31:00.811398+00:00"
+      },
+      {
+        "tool": "read_case_input",
+        "request": "req_5979eb12aa0545938cc308f9cb19ca4b",
+        "status": "succeeded",
+        "occurred_at": "2026-12-02T23:31:00.852521+00:00"
+      }
+    ]
+  },
+  "case_memory": [
+    {
+      "seq": 79,
+      "kind": "experience.drafted",
+      "member": "接班负责人"
+    },
+    {
+      "seq": 80,
+      "kind": "experience.published",
+      "member": "站点管理员"
+    }
+  ],
+  "final_linux_two_worker_case": {
+    "case": "OPS-a8ff61e5092a426b935d01de06700d60",
+    "assignments": [
+      {
+        "employee_name": "队列调查员",
+        "id": "53d6ecd2170c87aecfd1b0807decbe38ee18f651a0c1cae10acba1523385e0d0",
+        "request_id": "req_39b3b12c753745708a16042e475f9bef",
+        "outcome": "completed",
+        "return_request": "req_5e0606a51ab841149cb81abb47808f81",
+        "return_outcome": "completed"
+      },
+      {
+        "employee_name": "时延调查员",
+        "id": "2f6b2e7e127eb69d180796e899238eafc1c6f9e297a7820f7e57d53bef019a3e",
+        "request_id": "req_9e87ed56f57b48f890e335e81ca80cf1",
+        "outcome": "completed",
+        "return_request": "req_c3a433f8c2ec42afb58f3153e82d609a",
+        "return_outcome": "completed"
+      }
+    ],
+    "host_rounds": 5,
+    "native_worker_reads": [
+      {
+        "employee": "mate_555b46d0ed0a4ace95b605aeaa4a6dc2",
+        "request": "req_39b3b12c753745708a16042e475f9bef",
+        "event": "evt_2981be1dfd7d72a43ed2ba24df0182d737eb38c01b9efd841b21d753432625ee"
+      },
+      {
+        "employee": "mate_724fcea7bc094907a226e636c4d522a2",
+        "request": "req_9e87ed56f57b48f890e335e81ca80cf1",
+        "event": "evt_3d7192f646a72d98443eb1238fd7ec369819d98e84251ddadc303fec2347a86f"
+      }
+    ]
+  }
+}

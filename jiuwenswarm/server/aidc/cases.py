@@ -5,6 +5,7 @@ import hashlib
 import json
 import sqlite3
 from contextlib import closing, contextmanager
+from jiuwenswarm.server.aidc.decisions import snapshot as decision_snapshot
 from pathlib import Path
 from uuid import uuid4
 
@@ -37,6 +38,7 @@ class CaseLedger:
                     case_id TEXT NOT NULL REFERENCES cases(id), principal TEXT NOT NULL,
                     level TEXT NOT NULL CHECK(level IN ('owner','edit','view')),
                     PRIMARY KEY(case_id,principal));
+                CREATE TABLE IF NOT EXISTS prepared_followups (delivery TEXT PRIMARY KEY,text TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS deliveries (
                     id TEXT PRIMARY KEY, case_id TEXT NOT NULL REFERENCES cases(id),
                     agent TEXT NOT NULL, conversation TEXT NOT NULL, text TEXT NOT NULL,
@@ -117,7 +119,7 @@ class CaseLedger:
             self.event(db, case_id, key, kind + ".queued", details)
         return key
 
-    def open(self, tenant: str, origin: str, intake_key: str, goal: str, chief: str, roster: dict, owner: str | None = None, chief_version: str | None = None, *, alert_snapshot: dict | None = None, parent: str | None = None) -> str:
+    def open(self, tenant: str, origin: str, intake_key: str, goal: str, chief: str, roster: dict, owner: str | None = None, chief_version: str | None = None, *, alert_snapshot: dict | None = None, parent: str | None = None, on_open=None) -> str:
         if not all([tenant, origin, intake_key, goal.strip(), chief]) or chief in roster:
             raise ValueError("Invalid incident or worker roster")
         with self.transaction() as db:
@@ -143,6 +145,8 @@ class CaseLedger:
                 db.executemany("INSERT INTO case_site_bindings VALUES(?,?)",
                                [(case_id, item["signature"]) for item in site_bindings])
                 self.event(db, case_id, self.key(case_id, "intake"), "site.matched", alert_snapshot)
+            if on_open is not None:
+                on_open(db, case_id)
             return case_id
 
     def related(self, tenant: str, case_id: str, member: str, admin: bool) -> list[dict]:
@@ -237,6 +241,19 @@ class CaseLedger:
             return [dict(r) for r in db.execute("SELECT id,goal,origin FROM cases WHERE tenant=? ORDER BY rowid DESC",
                                                 (tenant,))]
 
+    def dispatch_text(self,row):
+        if row["kind"] != "followup":
+            return row["text"]
+        with self.transaction() as db:
+            previous=db.execute("SELECT text FROM prepared_followups WHERE delivery=?",(row["id"],)).fetchone()
+            if previous:
+                return previous[0]
+            state=decision_snapshot(db,row["case_id"])
+            text=(row["text"]+"\n案件当前记录（unknown_action_ids 须按编号核查，不得重发）\n"+
+                  json.dumps(state,ensure_ascii=False))
+            db.execute("INSERT INTO prepared_followups VALUES(?,?)",(row["id"],text))
+            return text
+
     def reply(self, tenant: str, case_id: str, source: str, message: str, sender: str | None = None) -> str:
         with self.transaction() as db:
             case = db.execute("SELECT chief FROM cases WHERE tenant=? AND id=?", (tenant, case_id)).fetchone()
@@ -305,6 +322,7 @@ class CaseLedger:
                                      (row["id"], proof.get("receipt_seq"))).fetchone()
                 intake["archive"] = {"closed_at_seq": seq, "verification": proof,
                                      "shared_receipt": json.loads(receipt[0]) if receipt else None}
+            intake["decision_state"] = decision_snapshot(db,row["id"])
             return intake
 
     def assignments(self, tenant: str, case_id: str) -> list[dict]:
@@ -346,6 +364,15 @@ class CaseLedger:
             if last and last[0] != "host.paused":
                 self.event(db,row["case_id"],delivery,"host.paused",{"reason":reason})
 
+    def host_denial(self, delivery: str, approval: str) -> None:
+        with self.transaction() as db:
+            row = db.execute("SELECT case_id FROM deliveries WHERE id=?", (delivery,)).fetchone()
+            exists = db.execute("SELECT 1 FROM events WHERE delivery=? AND kind='host.denied' AND "
+                                "json_extract(payload,'$.approval')=?", (delivery,approval)).fetchone()
+            if not exists:
+                self.event(db,row["case_id"],delivery,"host.denied",
+                           {"approval":approval,"tool":"bash","reason":"本案未授权宿主命令，继续用同案证据调查"})
+
     def evidence(self, tenant: str, request_id: str, employee: str, receipt: dict, *, failed: bool = False,
                  original: tuple[str, bytes] | None = None) -> None:
         with self.transaction() as db:
@@ -370,11 +397,14 @@ class CaseLedger:
                 raise PermissionError("缺少此来源的原件读取权限")
             return item["content"]
 
-    def claim(self, tenant: str, case_id: str, actor: str) -> None:
+    def claim(self, tenant: str, case_id: str, actor: str, *, require_member: bool = False) -> None:
         with self.transaction() as db:
             case = db.execute("SELECT id FROM cases WHERE id=? AND tenant=? AND origin='alert'",(case_id,tenant)).fetchone()
             if not case:
                 raise KeyError("Unknown alert")
+            self.require_open(db,case_id)
+            if require_member and not db.execute("SELECT 1 FROM members WHERE case_id=? AND principal=? AND level IN ('edit','owner')",(case_id,actor)).fetchone():
+                raise PermissionError("本案协作权已收回")
             owner = db.execute("SELECT principal FROM members WHERE case_id=? AND level='owner'",(case_id,)).fetchone()
             if owner:
                 if owner[0] != actor:
@@ -392,7 +422,7 @@ class CaseLedger:
                 raise PermissionError("Only the current owner may invite another member")
             offer = db.execute("SELECT e.payload,s.event_seq FROM shift_offers s JOIN events e ON e.seq=s.event_seq "
                                "WHERE s.case_id=?", (case_id,)).fetchone()
-            payload = {"from":actor,"to":recipient,"notes":notes}
+            payload = {"from":actor,"to":recipient,"notes":notes,"decisions":decision_snapshot(db,case_id)}
             if offer and json.loads(offer["payload"]) == payload:
                 return offer["event_seq"]
             seq = self.event(db,case_id,self.key(case_id,"intake"),"case.handoff_offered",payload)

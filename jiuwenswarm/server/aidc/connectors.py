@@ -6,10 +6,12 @@ import hashlib
 import json
 import os
 import re
+import time
 from contextlib import AsyncExitStack, asynccontextmanager
 
 from jiuwenswarm.server.aidc.artifacts import evidence_policy, shared_receipt
 from jiuwenswarm.server.aidc.binding_rules import effective as configured
+from jiuwenswarm.server.aidc.scene import observation, quality
 from jiuwenswarm.server.aidc.site_scope import case_entries, signature
 
 from mcp import ClientSession, StdioServerParameters
@@ -40,7 +42,10 @@ async def connected(config):
 
 
 async def discover(tenant,server):
-    config=configured(tenant)[server]
+    return await discover_config(configured(tenant)[server])
+
+
+async def discover_config(config):
     async with asyncio.timeout(25), connected(config) as session:
         cursor=None
         seen=set()
@@ -62,13 +67,25 @@ def allowed(server, config, employee, case, signatures):
     return {name: item for name, item in entries.items() if employee in item.get("employees", [])}
 
 
+def available(ledger, server, config, employee, case, signatures):
+    entries=allowed(server,config,employee,case,signatures)
+    gated={key:item for key,item in entries.items() if item.get("after_action")}
+    if not gated:
+        return entries
+    with ledger.transaction() as db:
+        completed={(row["server"],row["binding"]) for row in db.execute(
+            "SELECT server,binding FROM site_actions WHERE case_id=? AND state='executed'",(case,))}
+    return {key:item for key,item in entries.items() if key not in gated or
+            (item["after_action"].get("server"),item["after_action"].get("binding")) in completed}
+
+
 async def collect(ledger, execution, server, binding):
     tenant, employee=execution.namespace_id,execution.agent_id
     config=configured(tenant)[server]
     # Only the site operator supplies the method and its resource scope. The model chooses a published binding.
     case = ledger.read_intake(tenant,execution.request_id,employee)["case"]
     signatures = ledger.site_signatures(tenant, case)
-    item = allowed(server, config, employee, case, signatures).get(binding)
+    item = available(ledger, server, config, employee, case, signatures).get(binding)
     if not item:
         raise PermissionError("Evidence source outside this incident")
     policy = evidence_policy(item)
@@ -76,7 +93,7 @@ async def collect(ledger, execution, server, binding):
     async with asyncio.timeout(35), connected(config) as session:
         def check_binding():
             current = configured(tenant).get(server, {})
-            authorized = allowed(server, current, employee, case, signatures).get(binding)
+            authorized = available(ledger, server, current, employee, case, signatures).get(binding)
             if (not authorized or signature(server, current, "reads", authorized)
                     != signature(server, config, "reads", item)):
                 raise PermissionError("Evidence authorization changed during the read")
@@ -106,5 +123,11 @@ async def collect(ledger, execution, server, binding):
             receipt.pop("arguments")
             receipt["restricted_original"] = True
             receipt["result"] = shared
+        fact = observation(tenant,server,item,receipt["result"])
+        if fact:
+            receipt["observation"] = fact
+        gap=quality(item,fact,time.time())
+        if gap:
+            receipt["evidence_gap"]=gap
         ledger.evidence(tenant,execution.request_id,employee,receipt,original=original)
         return receipt

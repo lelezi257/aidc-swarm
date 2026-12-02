@@ -1,0 +1,13 @@
+{
+  "case": "OPS-af2cc2af22c94b3eb0e33e46706d284a",
+  "scope": "Local CDU simulator and controlled model; real WorkSwarm, HTTP authentication and stdio MCP.",
+  "flow_lpm": [
+    12,
+    42
+  ],
+  "action": "4f2ea983d4c66486350425b97883e232c92da13c9749e4407a2b395d6015684a",
+  "investigator": "mate_971c0e7adbf2469fa86b1f53b83af3a9",
+  "verified_by": "mate_6f99c0429f584023bf08df3755a3e66e",
+  "receipt_sequence": 21,
+  "state": "closed"
+}

@@ -9,7 +9,7 @@ from openjiuwen.core.foundation.tool import Tool, ToolCard
 from openjiuwen.harness.schema.deep_agent_spec import BuiltinToolSpec, register_tool_provider
 
 from jiuwenswarm.server.aidc.cases import CaseLedger
-from jiuwenswarm.server.aidc.connectors import allowed, collect, configured
+from jiuwenswarm.server.aidc.connectors import available, collect, configured
 from jiuwenswarm.server.jiuwenmate.execution_models import AccessSnapshot, ConversationRef
 
 PROVIDER = "aidc.case.delegate"
@@ -123,33 +123,53 @@ async def prepare_case_tools(spec, context, record, host_db: Path):
         signatures = ledger.site_signatures(record.namespace_id, case)
         bindings = {}
         for name,config in configured(record.namespace_id).items():
-            matched = list(allowed(name,config,record.agent_id,case,signatures))
+            matched = list(available(ledger,name,config,record.agent_id,case,signatures))
             if matched:
                 bindings[name] = matched
         if bindings:
             context.extras["aidc.mcp.bindings"] = bindings
             tools.append(BuiltinToolSpec(type="aidc.mcp.read"))
-    spec = spec.model_copy(update={"tools":tools})
+    scope_instruction = (
+        "当前为 AIDC 同案运行。只用本案的派工、原始输入、已绑定的 Skill、知识和 MCP 工具。"
+        "请直接在本次回复中交付结果，不运行 bash，不搜索其他群或任务。没有实测数据时说明缺口。"
+    )
+    spec = spec.model_copy(update={"tools":tools, "system_prompt":(spec.system_prompt or "") + "\n" + scope_instruction})
     context.execution = replace(context.execution, config_fingerprint=spec.fingerprint())
     return spec
 
 
-async def pump_once(ledger: CaseLedger, manager, control) -> None:
+async def pump_once(ledger: CaseLedger, manager, control, *, admit: bool = True) -> int:
     scopes = frozenset({"direct_message", "workspace_read"})
     access = AccessSnapshot(principal_ref=ACTOR, startup_scope=scopes, source_scope=scopes, policy_revision=POLICY)
-    for row in await asyncio.to_thread(control.ready):
+    running = 0
+    for row in await asyncio.to_thread(control.ready, admit=admit):
         try:
             if row["request_id"] is None:
+                text = await asyncio.to_thread(ledger.dispatch_text,row)
                 view = await manager.submit_direct_message(
                     row["tenant"], row["agent"], ConversationRef.web(row["conversation"]),
-                    message_id=row["id"], text=row["text"], access=access, sender_name="AIDC Swarm",
+                    message_id=row["id"], text=text, access=access, sender_name="AIDC Swarm",
                 )
                 await asyncio.to_thread(ledger.accepted, row["id"], view.state.record.request_id)
             else:
                 view = await manager.request_view(row["tenant"], row["request_id"])
             if view.state.outcome == "paused" and view.approval:
-                await asyncio.to_thread(ledger.waiting, row["id"], "awaiting_confirmation")
+                intercepted = view.approval.get("intercepted", [])
+                if intercepted and all(call.get("tool_name") == "bash" and not call.get("approval_ref")
+                                       for call in intercepted):
+                    # The case grants cover MCP and the assigned workspace. The dispatcher
+                    # can decline a host shell request; it can never approve it on the user's behalf.
+                    await manager.decide_permission_approval(view.approval["approval_id"],
+                        decision="reject", access=access, channel="web", target_id=row["conversation"])
+                    await asyncio.to_thread(ledger.host_denial, row["id"], view.approval["approval_id"])
+                    running += 1
+                else:
+                    await asyncio.to_thread(ledger.waiting, row["id"], "awaiting_confirmation")
             elif view.state.status == "ended" and not view.running:
                 await asyncio.to_thread(ledger.ended, row["id"], view.state.outcome or "unknown", list(view.replies))
+            else:
+                running += 1
         except Exception as exc:
+            running += 1
             await asyncio.to_thread(ledger.delivery_error, row, type(exc).__name__)
+    return running
