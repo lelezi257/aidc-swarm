@@ -34,6 +34,8 @@ def until(check, timeout=120):
 
 
 def run(image, prior, count):
+    image = docker("image", "inspect", "-f", "{{.Id}}", image)
+    prior = docker("image", "inspect", "-f", "{{.Id}}", prior)
     prefix = "aidc-g5-" + uuid4().hex[:10]
     model, console = prefix + "-model", prefix + "-site"
     tokens = {role: secrets.token_urlsafe(32) for role in ("admin", "alert", "view")}
@@ -219,8 +221,8 @@ def run(image, prior, count):
                 "restore_to_authenticated_history_and_report_s":round(restore_s,3),
                 "old_image_start_to_authenticated_identical_history_and_report_s":round(rollback_s,3),
                 "backup_boundary":{"saved_cases":count,"later_events_missing":1,"redelivery_created_new_case":True},
-                "image":docker("image","inspect","-f","{{.Id}}",image),
-                "previous_image":docker("image","inspect","-f","{{.Id}}",prior),
+                "image":image,
+                "previous_image":prior,
                 "model":"scripted tool decisions, real WorkSwarm employee host","sample_case":sample}
 
 
