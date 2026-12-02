@@ -157,3 +157,13 @@ Case owners share or revoke case access from the duty panel. The conversation di
 「Skill 与知识」让管理员打开实际发布的 SKILL.md 和 Memory 原文，并与同名经验的早期版本逐行对照。选择员工会预选当前发布版本的全部绑定。修改一项保留其余选择；另一个管理员已经修改过时，提示重新载入。宿主先保存草稿，再发布到员工；发布失败时旧发布版本继续生效，页面标记有未发布配置。
 
 In a worker's turn, compare the resources available to its frozen release with successful native read events. Administrators can inspect the original published documents, compare releases, and edit an employee's current selections with revision checks.
+
+### 在工单中共享指标，单独授权查看原始日志
+
+站点可以在 MCP 的读取绑定、写动作或对账读取上设置 `original_grant`。例如，Loki 绑定指定 `"original_grant":"source:raw-loki"`，并通过 `"summary_fields":{"resource":["content",0,"text","$json","data",0,"labels","resource"]}` 只共享资源名。字段路径由站点配置，`$json` 表示解析该层的 JSON 文本。授权来源只允许公开标量字段。未配置共享字段时只给出回执标识和校验值。已有的普通绑定继续按原契约返回完整结果。
+
+站点收到受限结果时，将原件和共享回执在同一事务中落盘。员工工具结果、共享聊天和报告只得到所选字段；原件下载按当前案件访问权及身份的具体 grant 再次授权。现场验证器仍可在服务端按预先发布的验收条件核对原始业务回执。原件授权对新采集的受限记录生效。部署时需要同时检查历史工单、外部 MCP 日志和备份的保留范围。
+
+[真实 Loki 原件撤权演练](source-grant-run.json) 在独立容器中运行 Prometheus、Alertmanager、Grafana、Loki、Grafana MCP 与 WorkSwarm。只将卷名放入工单，实际日志行保存在原件；授权人下载后核对摘要。撤掉原件 grant 后，同一身份可读报告，原下载地址返回 403。复跑命令为 `python3 tests/integration_tests/aidc/check_alertmanager.py --protected-log`。
+
+Protected source operations publish only approved scalar fields to the worker and the shared case. The immutable original requires both current case access and the specific source grant on each download. Enabling a grant applies to newly collected evidence.

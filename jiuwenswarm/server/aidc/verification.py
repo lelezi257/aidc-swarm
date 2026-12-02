@@ -94,7 +94,11 @@ def verify(ledger, tenant, case, actor):
                 or p.get("scope") != proposal.get("scope")
             ):
                 continue
-            if matches(p.get("result"), required.get("checks", [])):
+            value = p.get("result")
+            if p.get("restricted_original"):
+                stored = db.execute("SELECT content FROM evidence_originals WHERE seq=?", (row["seq"],)).fetchone()
+                value = json.loads(stored["content"]) if stored else None
+            if matches(value, required.get("checks", [])):
                 proof = {
                     "action": action_id,
                     "receipt_seq": row["seq"],

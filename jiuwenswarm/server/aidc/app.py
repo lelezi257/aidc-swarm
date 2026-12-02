@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -105,6 +105,11 @@ def create_app() -> FastAPI:
         if any(not isinstance(p.get("token"), str) or len(p["token"]) < 24 or not p.get("tenant")
                or not p.get("id") or p.get("role") not in {"admin", "edit", "view", "alert", "wechat", "wecom"} for p in identities):
             raise ValueError("Invalid site identities")
+        if any(not isinstance(p.get("grants", []), list) or
+               any(not isinstance(g, str) or not g for g in p["grants"]) for p in identities if "grants" in p):
+            raise ValueError("Invalid site grants")
+        if len({(p["tenant"],p["id"]) for p in identities}) != len(identities):
+            raise ValueError("Duplicate member in this site")
         if len({p["token"] for p in identities}) != len(identities):
             raise ValueError("Duplicate identity token")
         return identities
@@ -465,6 +470,18 @@ def create_app() -> FastAPI:
         if not events:
             raise HTTPException(404)
         return events
+
+    @app.get("/api/cases/{case_id}/evidence/{seq}/original")
+    def original_evidence(case_id: str, seq: int, person=Depends(principal)):
+        tenant = case_access(person, case_id)
+        try:
+            content = ledger.original(tenant, case_id, seq, person.get("grants", []))
+        except KeyError as exc:
+            raise HTTPException(404) from exc
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        return Response(content, media_type="application/json",
+                        headers={"Content-Disposition": f'attachment; filename="evidence-{seq}.json"'})
 
     @app.get("/api/cases/{case_id}/access")
     def access_info(case_id: str, person=Depends(principal)):

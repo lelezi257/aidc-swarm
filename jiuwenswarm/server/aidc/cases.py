@@ -38,6 +38,9 @@ class CaseLedger:
                     seq INTEGER PRIMARY KEY, case_id TEXT NOT NULL REFERENCES cases(id),
                     delivery TEXT NOT NULL REFERENCES deliveries(id), kind TEXT NOT NULL,
                     payload TEXT NOT NULL, at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+                CREATE TABLE IF NOT EXISTS evidence_originals (
+                    seq INTEGER PRIMARY KEY REFERENCES events(seq), required_grant TEXT NOT NULL,
+                    content BLOB NOT NULL);
             """)
             columns = {row["name"] for row in db.execute("PRAGMA table_info(cases)")}
             if "chief_version" not in columns:
@@ -60,9 +63,13 @@ class CaseLedger:
         return hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode()).hexdigest()
 
     @staticmethod
-    def event(db, case_id: str, delivery: str, kind: str, payload: dict) -> None:
-        db.execute("INSERT INTO events(case_id,delivery,kind,payload) VALUES (?,?,?,?)",
+    def event(db, case_id: str, delivery: str, kind: str, payload: dict,
+              *, original: tuple[str, bytes] | None = None) -> int:
+        cursor = db.execute("INSERT INTO events(case_id,delivery,kind,payload) VALUES (?,?,?,?)",
                    (case_id, delivery, kind, json.dumps(payload, ensure_ascii=False)))
+        if original:
+            db.execute("INSERT INTO evidence_originals VALUES(?,?,?)", (cursor.lastrowid, *original))
+        return cursor.lastrowid
 
     def enqueue(self, db, case_id: str, key: str, agent: str, conversation: str,
                 message: str, parent: str | None, kind: str) -> str:
@@ -270,14 +277,28 @@ class CaseLedger:
             if last and last[0] != "host.paused":
                 self.event(db,row["case_id"],delivery,"host.paused",{"reason":reason})
 
-    def evidence(self, tenant: str, request_id: str, employee: str, receipt: dict, *, failed: bool = False) -> None:
+    def evidence(self, tenant: str, request_id: str, employee: str, receipt: dict, *, failed: bool = False,
+                 original: tuple[str, bytes] | None = None) -> None:
         with self.transaction() as db:
             row = db.execute("SELECT d.id,d.case_id FROM deliveries d JOIN cases c ON c.id=d.case_id "
                              "WHERE c.tenant=? AND d.request_id=? AND d.agent=? AND d.terminal IS NULL",
                              (tenant,request_id,employee)).fetchone()
             if not row:
                 raise PermissionError("Evidence requires an active incident delivery")
-            self.event(db,row["case_id"],row["id"],"evidence.failed" if failed else "evidence.collected",receipt)
+            self.event(db, row["case_id"], row["id"], "evidence.failed" if failed else "evidence.collected",
+                       receipt, original=original)
+
+    def original(self, tenant, case_id, seq, grants):
+        with self.transaction() as db:
+            item = db.execute("""
+                SELECT o.required_grant,o.content FROM evidence_originals o JOIN events e ON e.seq=o.seq
+                JOIN cases c ON c.id=e.case_id WHERE c.tenant=? AND c.id=? AND e.seq=?
+            """, (tenant, case_id, seq)).fetchone()
+            if item is None:
+                raise KeyError("Unknown original")
+            if item["required_grant"] not in grants:
+                raise PermissionError("缺少此来源的原件读取权限")
+            return item["content"]
 
     def claim(self, tenant: str, case_id: str, actor: str) -> None:
         with self.transaction() as db:

@@ -39,7 +39,7 @@ datasources:
     })
 
 
-def prepare(root, compose, site, until):
+def prepare(root, compose, site, until, protected_log=False):
     compose("up","-d","model","grafana","mcp","loki","prometheus")
     # The caller starts Prometheus with the alert initially clear.
     worker=site("POST","team",{"name":"观测工程师","specialty":"读取告警指标和同一对象的日志。"})["id"]
@@ -51,6 +51,9 @@ def prepare(root, compose, site, until):
                 "queryType":"instant","endTime":"now"}},
              {**common,"id":"log","method":"query_loki_logs","arguments":{"datasourceUid":"aidc-logs",
                 "logql":'{site="east-wing",resource="vol-a"}',"limit":10,"startRfc3339":"now-10m"}}]
+    if protected_log:
+        entries[1].update(original_grant="source:raw-loki",summary_fields={
+            "resource":["content",0,"text","$json","data",0,"labels","resource"]})
     (root/"bindings.json").write_text(json.dumps({"wiretest":{"grafana":{"transport":"streamable-http",
         "url":"http://mcp:8000/mcp","header_env":{"Authorization":"AIDC_GRAFANA_AUTH"},"reads":entries}}}))
     until(lambda: all(m in site("POST","connectors/grafana/discover") for m in ("query_prometheus","query_loki_logs")))
@@ -67,7 +70,7 @@ assert u.urlopen(req,timeout=3).status==204
     return marker
 
 
-def check(case, marker, site, until):
+def check(case, marker, site, until, protected_log=False):
     def receipts():
         rows=site("GET","cases/"+case)
         result={p["binding"]:p for row in rows if row["kind"]=="evidence.collected"
@@ -79,7 +82,20 @@ def check(case, marker, site, until):
     metric, = json.loads(found["metric"]["result"]["content"][0]["text"])["data"]
     assert metric["metric"] == {"__name__":"ALERTS","site":"east-wing","alertname":"AIDCWireTest",
                                 "alertstate":"firing","resource":"vol-a"} and metric["value"][1]=="1"
-    logs = json.loads(found["log"]["result"]["content"][0]["text"])["data"]
+    extra = {}
+    if protected_log:
+        rows=site("GET","cases/"+case)
+        assert marker not in json.dumps(rows)
+        log_seq=next(r["seq"] for r in rows if r["kind"]=="evidence.collected" and json.loads(r["payload"])["binding"]=="log")
+        route=f"cases/{case}/evidence/{log_seq}/original"
+        original=site("GET",route)
+        assert found["log"]["result"]=={"resource":"vol-a"} and "arguments" not in found["log"]
+        import hashlib
+        assert hashlib.sha256(json.dumps(original,ensure_ascii=False).encode()).hexdigest()==found["log"]["sha256"]
+        extra={"original_route":route,"public_resource":"vol-a","authorized_original_digest_verified":True}
+    else:
+        original=found["log"]["result"]
+    logs = json.loads(original["content"][0]["text"])["data"]
     assert logs and all(r["labels"]["resource"]=="vol-a" and r["line"]==marker for r in logs)
     assert all(r["scope"]=="east-wing/vol-a" for r in found.values())
     until(lambda: any(r["kind"]=="report.queued" for r in site("GET","cases/"+case)))
@@ -89,4 +105,4 @@ def check(case, marker, site, until):
     assert sum(1 for n in names if n and n.endswith("read_site_evidence"))==2
     return {"metric_sample":metric, "worker":next(r["agent"] for r in trace if (r.get("tool") or "").endswith("read_site_evidence")),
             "log_marker":marker,"receipts":[{"method":p["method"],"scope":p["scope"],"sha256":p["sha256"]}
-                                           for p in found.values()],"other_resource_log_visible":False}
+                                           for p in found.values()],"other_resource_log_visible":False,**extra}

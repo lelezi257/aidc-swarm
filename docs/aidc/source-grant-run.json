@@ -1,0 +1,39 @@
+{
+  "case": "OPS-e2f2942009f042a6a6c635c13474d5e7",
+  "alert": "AIDCWireTest",
+  "firing": "received",
+  "resolved": "received in same case",
+  "model_execution": "scripted tool selections",
+  "metric_sample": {
+    "metric": {
+      "__name__": "ALERTS",
+      "alertname": "AIDCWireTest",
+      "alertstate": "firing",
+      "resource": "vol-a",
+      "site": "east-wing"
+    },
+    "value": [
+      1796235560.808,
+      "1"
+    ]
+  },
+  "worker": "mate_67a31d2c976a46bead85d4dd579e94b5",
+  "log_marker": "AIDC-SLOW-READ-4200f4335eeb",
+  "receipts": [
+    {
+      "method": "query_prometheus",
+      "scope": "east-wing/vol-a",
+      "sha256": "c890db77312472a0f1fa58788a38fcc8f51210faed4ad68d135e8653a84e2330"
+    },
+    {
+      "method": "query_loki_logs",
+      "scope": "east-wing/vol-a",
+      "sha256": "d4370a3cb75e1e5ebf4dd20bb9d8921e2f86cb022e3d881ba141142eb66d4d25"
+    }
+  ],
+  "other_resource_log_visible": false,
+  "original_route": "cases/OPS-e2f2942009f042a6a6c635c13474d5e7/evidence/10/original",
+  "public_resource": "vol-a",
+  "authorized_original_digest_verified": true,
+  "same_link_after_revocation": 403
+}

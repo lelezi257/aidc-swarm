@@ -8,6 +8,7 @@ import os
 import re
 from contextlib import AsyncExitStack, asynccontextmanager
 
+from jiuwenswarm.server.aidc.artifacts import evidence_policy, shared_receipt
 from jiuwenswarm.server.aidc.binding_rules import effective as configured
 from jiuwenswarm.server.aidc.site_scope import case_entries, signature
 
@@ -70,6 +71,7 @@ async def collect(ledger, execution, server, binding):
     item = allowed(server, config, employee, case, signatures).get(binding)
     if not item:
         raise PermissionError("Evidence source outside this incident")
+    policy = evidence_policy(item)
     args=item.get("arguments",{})
     async with asyncio.timeout(35), connected(config) as session:
         def check_binding():
@@ -98,5 +100,10 @@ async def collect(ledger, execution, server, binding):
             raise ValueError("Evidence exceeds the configured record limit")
         receipt={"server":server,"method":item["method"],"binding":binding,"scope":item.get("scope"),
                  "read_started_after_seq": starting_seq, "arguments":args,"sha256":hashlib.sha256(encoded).hexdigest(),"result":body}
-        ledger.evidence(tenant,execution.request_id,employee,receipt)
+        shared, original = shared_receipt(body, encoded, policy)
+        if original:
+            receipt.pop("arguments")
+            receipt["restricted_original"] = True
+            receipt["result"] = shared
+        ledger.evidence(tenant,execution.request_id,employee,receipt,original=original)
         return receipt

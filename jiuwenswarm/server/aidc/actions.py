@@ -4,6 +4,7 @@ import hashlib
 import json
 import time
 
+from jiuwenswarm.server.aidc.artifacts import evidence_policy, shared_receipt
 from jiuwenswarm.server.aidc.site_scope import case_entries
 from jiuwenswarm.server.aidc.verification import matches
 from jiuwenswarm.server.aidc.connectors import configured, connected
@@ -123,6 +124,7 @@ class Actions:
             self.require_edit(db, case, actor, session)
             if row["state"]!="proposed":
                 return {"state":row["state"],"id":ident}
+            policy = evidence_policy(a)
             unresolved = db.execute("SELECT 1 FROM site_actions WHERE case_id=? AND server=? AND binding=? "
                                     "AND id<>? AND state IN ('unknown','sending')",
                                     (case,row["server"],row["binding"],ident)).fetchone()
@@ -130,6 +132,7 @@ class Actions:
                 raise PermissionError("同一现场操作尚待核查，请先处理原动作")
             db.execute("UPDATE site_actions SET state='sending',approver=? WHERE id=?", (actor,ident))
             self.ledger.event(db,case,self.ledger.key(case,"intake"),"action.approved",{"id":ident,"by":actor})
+        original = None
         dispatched = False
         try:
             async with asyncio.timeout(60), connected(config) as client:
@@ -148,6 +151,13 @@ class Actions:
                 receipt=result.model_dump(mode="json",by_alias=True,exclude_none=True)
                 acknowledged = not result.isError and matches(receipt, a.get("acknowledgement", []))
                 state = "executed" if acknowledged else "unknown"
+                if policy is not None:
+                    encoded = json.dumps(receipt, ensure_ascii=False).encode()
+                    if len(encoded) > 512000:
+                        raise ValueError("Receipt is too large")
+                    shared, original = shared_receipt(receipt, encoded, policy)
+                    receipt = {"restricted_original": True, "sha256": hashlib.sha256(encoded).hexdigest(),
+                               "result": shared}
         except PermissionError:
             state = "unknown" if dispatched else "denied"
             receipt = {"never_dispatched": not dispatched,
@@ -156,7 +166,7 @@ class Actions:
             state,receipt="unknown",{"reason":type(exc).__name__}
         with self.ledger.transaction() as db:
             db.execute("UPDATE site_actions SET state=?,receipt=? WHERE id=?", (state,json.dumps(receipt),ident))
-            self.ledger.event(db,case,self.ledger.key(case,"intake"),"action."+state,{"id":ident,"receipt":receipt})
+            self.ledger.event(db,case,self.ledger.key(case,"intake"),"action."+state,{"id":ident,"receipt":receipt},original=original)
         return {"state":state,"id":ident}
 
     async def reconcile(self, tenant, case, actor, ident, recheck):
@@ -178,6 +188,8 @@ class Actions:
                 or not contract.get("id_path") or not contract.get("scope_path") or not contract.get("checks")):
             raise ValueError("站点尚未为此提案配置按动作编号和对象查询的只读回执")
         query = reads[0]
+        policy = evidence_policy(query)
+        original = None
         if any(binding.get("method") == query["method"] for binding in config.get("actions", [])):
             raise ValueError("对账须使用独立的只读查询方法")
         arguments = {**query.get("arguments", {}), contract["id_argument"]: ident}
@@ -199,7 +211,10 @@ class Actions:
                 encoded = json.dumps(receipt, ensure_ascii=False).encode()
                 if len(encoded) > 512000:
                     raise ValueError("Receipt is too large")
-                proof.update(receipt=receipt, sha256=hashlib.sha256(encoded).hexdigest())
+                shared, original = shared_receipt(receipt, encoded, policy)
+                proof.update(receipt=shared, sha256=hashlib.sha256(encoded).hexdigest())
+                if original:
+                    proof["restricted_original"] = True
                 confirmed = not result.isError and matches(receipt, checks)
         except PermissionError:
             raise
@@ -210,7 +225,7 @@ class Actions:
         with self.ledger.transaction() as db:
             state = db.execute("SELECT state FROM site_actions WHERE id=?", (ident,)).fetchone()[0]
             if state == "unknown":
-                self.ledger.event(db, case, self.ledger.key(case, "intake"), "action.checked", proof)
+                self.ledger.event(db, case, self.ledger.key(case, "intake"), "action.checked", proof, original=original)
                 if confirmed:
                     state = "executed"
                     db.execute("UPDATE site_actions SET state=?, receipt=? WHERE id=?", (state, json.dumps(proof), ident))

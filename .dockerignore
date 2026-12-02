@@ -45,3 +45,6 @@ _pptx_selftest_tmp/
 .research_cache/
 .ai_research/
 .learnings/
+
+# AIDC instance secrets are mounted when the service starts.
+deploy/aidc/site.env

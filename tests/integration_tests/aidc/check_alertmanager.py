@@ -11,7 +11,7 @@ import time
 from uuid import uuid4
 
 
-def verify(console_image, prometheus_image, alertmanager_image, observability=False, evidence_dir=None):
+def verify(console_image, prometheus_image, alertmanager_image, observability=False, evidence_dir=None, protected_log=False):
     project = "aidc-alert-test-" + uuid4().hex[:12]
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
@@ -25,6 +25,8 @@ def verify(console_image, prometheus_image, alertmanager_image, observability=Fa
             }
             for role in ("admin", "alert")
         ]
+        if protected_log:
+            ids[0]["grants"] = ["source:raw-loki"]
         (root / "auth.json").write_text(json.dumps(ids))
         (root / "credential").write_text(ids[1]["token"])
         # Volume files readable by non-root image UIDs. Parent directory stays mode 0700.
@@ -110,11 +112,15 @@ rule_files: [/tmp/rules.yml]
                 **kwargs,
             ).stdout
 
-        def site(method, path, body=None, *, raw=False):
+        def site(method, path, body=None, *, raw=False, status=False):
             script = """import sys, json, urllib.request
 credentials=json.load(open('/tmp/auth.json'))[0]['token']
 request=urllib.request.Request('http://127.0.0.1:8080/api/'+sys.argv[2], method=sys.argv[1], data=sys.argv[3].encode() if sys.argv[3] else None, headers={'Authorization':'Bearer '+credentials,'Content-Type':'application/json'})
-print(urllib.request.urlopen(request,timeout=4).read().decode())
+if sys.argv[4]=="status":
+ try:
+  with urllib.request.urlopen(request,timeout=4) as response: print(response.status)
+ except urllib.error.HTTPError as error: print(error.code)
+else: print(urllib.request.urlopen(request,timeout=4).read().decode())
 """
             output = compose(
                     "exec",
@@ -126,6 +132,7 @@ print(urllib.request.urlopen(request,timeout=4).read().decode())
                     method,
                     path,
                     json.dumps(body) if body is not None else "",
+                    "status" if status else "body",
                     stderr=subprocess.DEVNULL,
                 )
             return output.decode() if raw else json.loads(output)
@@ -145,7 +152,7 @@ print(urllib.request.urlopen(request,timeout=4).read().decode())
             compose("up", "-d", "console")
             until(lambda: site("POST", "team/chief"))
             if observability:
-                marker = observability_stack.prepare(root,compose,site,until)
+                marker = observability_stack.prepare(root,compose,site,until,protected_log)
             compose("up", "-d", "alertmanager", "prometheus")
             if observability:
                 condition(True)
@@ -153,7 +160,17 @@ print(urllib.request.urlopen(request,timeout=4).read().decode())
             rows = until(lambda: site("GET", "cases"))
             assert len(rows) == 1 and "AIDCWireTest" in rows[0]["goal"]
             case = rows[0]["id"]
-            observed = observability_stack.check(case,marker,site,until) if observability else {}
+            observed = observability_stack.check(case,marker,site,until,protected_log) if observability else {}
+            if protected_log:
+                ids[0]["grants"] = []
+                (root/"auth.json").chmod(0o600)
+                (root/"auth.json").write_text(json.dumps(ids))
+                (root/"auth.json").chmod(0o444)
+                assert site("GET",observed["original_route"],status=True)==403
+                report=site("GET","cases/"+case+"/report",raw=True)
+                assert marker not in report and observed["public_resource"] in report
+                assert marker not in json.dumps(site("GET","cases/"+case+"/assignments"))
+                observed["same_link_after_revocation"]=403
             condition(False)
             compose("kill", "-s", "HUP", "prometheus")
 
@@ -190,6 +207,7 @@ if __name__ == "__main__":
         "--alertmanager-image", default="mirror.gcr.io/prom/alertmanager:v0.28.1"
     )
     parser.add_argument("--observability", action="store_true")
+    parser.add_argument("--protected-log",action="store_true",help="Keep the raw Loki line under a separate grant, then revoke it.")
     parser.add_argument("--evidence-dir",type=Path,help="Save the authenticated case report and native trace under a new case directory.")
     options = parser.parse_args()
-    verify(options.console_image, options.prometheus_image, options.alertmanager_image, options.observability, options.evidence_dir)
+    verify(options.console_image, options.prometheus_image, options.alertmanager_image, options.observability or options.protected_log, options.evidence_dir, options.protected_log)
