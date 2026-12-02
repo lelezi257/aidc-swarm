@@ -1,6 +1,20 @@
 # AIDC Swarm
 
-[运维工作台安装与当前验收记录](docs/aidc/README.md)
+AIDC Swarm 是一个独立的运维工作台。值班人从 Web 提交问题，监控也可以直接发起工单。HyperAgent 在本站发布的员工里选择谁去调查。员工通过授权的 MCP 取证，回报进入同一张工单；右侧对话可以继续追问。现场写入需要单独审批，恢复后还要由另一名员工重新验证业务。
+
+从[安装与值班操作说明](docs/aidc/README.md)启动空站点，依次设置模型、员工和现场连接。在工单中打开「HyperAgent 派工」可核对父任务、员工调用和回报。用「值班与交接」交班，用「关联调查」在新的员工版本上继续调查。
+
+| 想核对什么 | 原始运行记录 |
+|---|---|
+| 总控是否真的派工、收到回报 | [WorkSwarm 原生请求及执行号](docs/aidc/g0-run.json) |
+| 服务到底有没有恢复 | [双节点 ADX 上的 vLLM CPU 故障与网关复验](docs/aidc/g2-run.json) |
+| 员工看得到的经验，哪些真正读了 | [候选与读取](docs/aidc/g4-candidates.json) · [原生工具时间线](docs/aidc/g4-run.json) |
+| 监控和日志接入后的权限 | [Prometheus 与 Loki](docs/aidc/observability-run.json) · [撤销原始日志访问](docs/aidc/source-grant-run.json) |
+| 重启或从备份恢复会发生什么 | [恢复演练、时延与备份边界](docs/aidc/recovery-run.json) |
+
+产品以 WorkSwarm 0.2.9 为宿主，直接依赖 Agent Core 0.1.21。实验站点有上述验收记录。真实微信送达、目标站点的容量与恢复目标需在对应环境验收。
+
+<details><summary>Upstream JiuwenSwarm project documentation</summary>
 
 <p align="center">
   <img src="https://raw.gitcode.com/openJiuwen/jiuwenswarm/raw/releases%2F0.2.9/docs/assets/images/logo.svg" alt="JiuwenSwarm Logo" width="160" />
@@ -220,3 +234,5 @@ This project is licensed under [Apache License 2.0](https://gitcode.com/openJiuw
 
 This product serves solely as a workflow orchestration tool and does not embed any AI model capabilities. When users integrate AI models for specific business scenarios, they shall bear full responsibility for compliance obligations under the EU AI Act and other relevant regulatory frameworks.
 
+
+</details>

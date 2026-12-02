@@ -1,3 +1,9 @@
+# AIDC Swarm
+
+[产品入口与核验记录](README.md) · [从空站点开始](docs/aidc/README.md)
+
+<details><summary>上游 JiuwenSwarm 项目说明</summary>
+
 <p align="center">
   <img src="docs/assets/images/logo.svg" alt="JiuwenSwarm Logo" width="160" />
 </p>
@@ -198,3 +204,5 @@ JiuwenSwarm 支持三种执行模式，按需切换：
 本项目基于 [Apache License 2.0](LICENSE) 开源。
 
 本产品仅作为流程编排工具，不包含 AI 模型能力；用户在连接 AI 模型用于特定业务场景时，需自行承担欧盟 AI 法案等相关合规义务。
+
+</details>
