@@ -73,3 +73,7 @@
 | `service.py` | `resolve` | `jiuwenswarm.runtime.model_catalog` |
 | `service.py` | `show_agent_template` | `jiuwenswarm.server.runtime.extension_package_manager` |
 | `welink_inbound.py` | `_welink_section` | `jiuwenswarm.common.config` |
+
+### Case tool authorization
+
+AIDC publishes construction-only employee versions in `service.py`. Channel refresh preserves that version. The invocation hook in `execution_driver.py` owns the effective capability list for case deliveries, including employees published before the change. The host binds its shell runtime only for specs with system operations enabled. AIDC removes Core's automatically registered history tools from the invocation-local ability manager before the first model call. Site permission overrides remain effective.

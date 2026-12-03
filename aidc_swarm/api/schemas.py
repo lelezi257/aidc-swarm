@@ -9,6 +9,7 @@ class Publication(BaseModel):
     active: bool
 
 class ProposalReview(BaseModel):
+    command: str | None = Field(default=None, max_length=8192)
     reason: str = Field(default="", max_length=2000)
 
 

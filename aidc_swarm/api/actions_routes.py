@@ -64,7 +64,8 @@ def register(app, *, actions, case_access, executions, ledger, principal, review
     def propose(case_id: str,server: str,binding: str,body: ProposalReview | None = None,person=Depends(principal)):
         t=case_access(person,case_id,edit=True)
         try:
-            return {"id":actions.propose(t,case_id,person["id"],server,binding,body.reason.strip() if body else "")}
+            return {"id":actions.propose(t,case_id,person["id"],server,binding,body.reason.strip() if body else "",
+                                         command=body.command if body else None)}
         except PermissionError as exc:
             raise HTTPException(403,str(exc)) from exc
 

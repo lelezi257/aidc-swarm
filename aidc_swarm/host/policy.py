@@ -12,6 +12,7 @@ def permission_rules() -> dict:
             "defaults": {"*": "ask"},
             "tools": dict.fromkeys((
                 "delegate_task", "read_case_input", "read_site_evidence",
+                "read_case_experience", "deliver_case_attachment", "request_sandbox_command",
                 "read_file", "list_skill", "skill_tool", "skill_index",
             ), "allow"),
         }

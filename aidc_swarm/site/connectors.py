@@ -64,7 +64,14 @@ async def discover_config(config):
 
 def allowed(server, config, employee, case, signatures):
     entries = case_entries(server, config, "reads", case, signatures)
-    return {name: item for name, item in entries.items() if employee in item.get("employees", [])}
+    if config.get("provider_kind") == "adx":
+        # The remaining ADX API includes creation, release and file/process mutations.
+        entries = {name: item for name, item in entries.items()
+                   if item["method"] in {"read_sandbox_text", "sandbox_info", "command_status"}
+                   and item.get("arguments", {}).get("environment_id")
+                   and item["arguments"]["environment_id"] == item.get("scope")}
+    return {name: item for name, item in entries.items() if employee in item.get("employees", [])
+            and item.get("method") != "command_run"}
 
 
 def available(ledger, server, config, employee, case, signatures):
@@ -79,14 +86,14 @@ def available(ledger, server, config, employee, case, signatures):
             (item["after_action"].get("server"),item["after_action"].get("binding")) in completed}
 
 
-async def collect(ledger, execution, server, binding):
+async def collect(ledger, execution, server, binding, *, expected_signature=None):
     tenant, employee=execution.namespace_id,execution.agent_id
     config=configured(tenant)[server]
     # Only the site operator supplies the method and its resource scope. The model chooses a published binding.
     case = ledger.read_intake(tenant,execution.request_id,employee)["case"]
     signatures = ledger.site_signatures(tenant, case)
     item = available(ledger, server, config, employee, case, signatures).get(binding)
-    if not item:
+    if not item or (expected_signature is not None and signature(server, config, "reads", item) != expected_signature):
         raise PermissionError("Evidence source outside this incident")
     policy = evidence_policy(item)
     args=item.get("arguments",{})

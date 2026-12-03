@@ -26,7 +26,7 @@ def register(app, *, case_access, db, employees, ledger, library, principal, ser
                     payload = event.payload.model_dump(mode="json")
                     refs = []
                     key = (state.record.agent_id, state.record.config_version)
-                    if payload.get("tool_name") in {"read_file", "skill_tool"}:
+                    if payload.get("tool_name") in {"read_file", "skill_tool", "read_case_experience"}:
                         if key not in versions:
                             saved = employees.get_version(t, *key)
                             versions[key] = saved[0] if saved else None

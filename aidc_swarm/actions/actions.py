@@ -26,6 +26,8 @@ class Actions:
                     expires REAL NOT NULL, PRIMARY KEY(case_id,member,session_id));
             """)
             columns = {column[1] for column in db.execute("PRAGMA table_info(site_actions)")}
+            if "sandbox_command" not in columns:
+                db.execute("ALTER TABLE site_actions ADD COLUMN sandbox_command TEXT")
             if "plan_digest" not in columns:
                 db.execute("ALTER TABLE site_actions ADD COLUMN plan_digest TEXT")
 
@@ -76,7 +78,7 @@ class Actions:
     def options(self,t,case):
         signatures = self.ledger.site_signatures(t, case)
         return [{"server":name,"binding":a["id"],"description":a["description"],"scope":a["scope"],
-                 "executable":not bool(a.get("unavailable_reason")),"unavailable_reason":a.get("unavailable_reason"),
+                 "command_required":a.get("command_mode") == "proposed", "executable":not bool(a.get("unavailable_reason")),"unavailable_reason":a.get("unavailable_reason"),
                  "decision":{k:a.get("decision",{}).get(k) for k in ("benefit","cost","inaction","rollback","risk","prerequisite","basis")}}
                 for name,c in configured(t).items() for a in case_entries(name,c,"actions",case,signatures).values()]
 
@@ -137,8 +139,28 @@ class Actions:
         if not active:
             raise PermissionError("请在当前任务窗口启用现场 Edit，有效期为 15 分钟")
 
-    def propose(self,t,case,actor,server,binding,reassessment=""):
-        _,entry,digest=self.binding(t,case,server,binding)
+    def command_plan(self, config, entry, digest, command):
+        if command is None:
+            if entry.get("command_mode") == "proposed":
+                raise ValueError("该沙箱操作需要提交具体命令供审批")
+            return config, entry, digest
+        args = entry.get("arguments", {})
+        if (config.get("provider_kind") != "adx" or entry.get("command_mode") != "proposed"
+                or entry["method"] != "command_run" or entry.get("action_id_argument") != "command_id"
+                or not args.get("environment_id") or args["environment_id"] != entry["scope"] or "command" in args):
+            raise PermissionError("此绑定不接受自拟命令")
+        if not isinstance(command, str) or not command.strip() or len(command.encode()) > 8192 or "\x00" in command:
+            raise ValueError("命令为空或超过大小限制")
+        return config, {**entry, "arguments": {**args, "command": command}}, self.ledger.key(digest, command)
+
+    def saved_plan(self, tenant, case, row):
+        return self.command_plan(*self.binding(tenant, case, row["server"], row["binding"]), row["sandbox_command"])
+
+    def propose(self,t,case,actor,server,binding,reassessment="", *, expected_digest=None, command=None):
+        config,entry,digest=self.binding(t,case,server,binding)
+        if expected_digest is not None and digest != expected_digest:
+            raise PermissionError("Sandbox authorization changed")
+        _, entry, digest = self.command_plan(config, entry, digest, command)
         with self.ledger.transaction() as db:
             self.ledger.require_open(db, case)
             previous = db.execute(
@@ -159,11 +181,12 @@ class Actions:
             ident = self.ledger.key(case,server,binding,attempt)
             deadline = time.time() + 900
             db.execute(
-                "INSERT INTO site_actions(id,case_id,server,binding,digest,state,requester,plan_digest,valid_until) "
-                "VALUES(?,?,?,?,?,'proposed',?,?,?)", (ident,case,server,binding,attempt,actor,digest,deadline)
+                "INSERT INTO site_actions(id,case_id,server,binding,digest,state,requester,plan_digest,valid_until,sandbox_command) "
+                "VALUES(?,?,?,?,?,'proposed',?,?,?,?)", (ident,case,server,binding,attempt,actor,digest,deadline,command)
             )
             self.ledger.event(db,case,self.ledger.key(case,"intake"),"action.proposed",
                               {"id":ident,"by":actor,"valid_until":deadline,"reassessment":reassessment,"scope":entry["scope"],"description":entry["description"],
+                               **({"command": entry["arguments"]["command"], "command_required": command is not None} if config.get("provider_kind") == "adx" and entry["method"] == "command_run" else {}),
                                "supersedes":previous["id"] if previous else None,
                                "decision":entry.get("decision",{}),"server":server,"binding":binding,
                                "verification":entry.get("verification",{})})
@@ -176,7 +199,7 @@ class Actions:
                 raise KeyError("Unknown action")
             if self._expire(db, row) or row["state"] == "expired":
                 return {"state": "expired", "id": ident}
-            config,a,digest=self.binding(t,case,row["server"],row["binding"])
+            config,a,digest=self.saved_plan(t,case,row)
             if digest!=(row["plan_digest"] or row["digest"]):
                 raise PermissionError("动作配置已变化，请重新生成提案")
             self.require_auto(db, case)
@@ -196,7 +219,7 @@ class Actions:
         try:
             async with asyncio.timeout(60), connected(config) as client:
                 recheck()
-                if self.binding(t,case,row["server"],row["binding"])[2]!=digest:
+                if self.saved_plan(t,case,row)[2]!=digest:
                     raise PermissionError("动作绑定已变更")
                 arguments = dict(a["arguments"])
                 if a.get("action_id_argument"):
@@ -240,7 +263,7 @@ class Actions:
                 raise KeyError("Unknown action")
             if row["state"] != "unknown":
                 return {"id": ident, "state": row["state"]}
-        config, action, digest = self.binding(tenant, case, row["server"], row["binding"])
+        config, action, digest = self.saved_plan(tenant, case, row)
         if digest != (row["plan_digest"] or row["digest"]):
             raise PermissionError("此提案的现场配置已改变")
         contract = action.get("reconciliation", {})
@@ -260,7 +283,7 @@ class Actions:
                   {"path": contract["scope_path"], "equals": action["scope"]}]
         def check_access():
             recheck()
-            current, _, current_digest = self.binding(tenant, case, row["server"], row["binding"])
+            current, _, current_digest = self.saved_plan(tenant, case, row)
             if current_digest != digest or query not in current.get("reads", []):
                 raise PermissionError("现场查询授权已变更")
         proof = {"id": ident, "actor": actor, "server": row["server"], "scope": action["scope"],

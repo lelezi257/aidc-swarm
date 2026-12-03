@@ -8,7 +8,7 @@ import sqlite3
 import tempfile
 from pathlib import Path
 
-from aidc_swarm.host.resource_assembly import InstalledResourceCatalog
+from aidc_swarm.host.resource_assembly import InstalledResourceCatalog, publication_digest
 
 
 class ExperienceLibrary:
@@ -80,6 +80,9 @@ class ExperienceLibrary:
             return []
         if not isinstance(args, dict) or not snapshot:
             return []
+        if tool == "read_case_experience":
+            ref = args.get("ref")
+            return [ref] if isinstance(ref, str) and ref in documents else []
         if tool == "skill_tool":
             name = args.get("skill_name")
             return [name] if isinstance(name,str) and documents.get(name) == "skill" and name in (snapshot.load_spec().skills or ()) else []
@@ -97,7 +100,11 @@ class ExperienceLibrary:
         available = True
         if snapshot.knowledge_root:
             root = office / snapshot.knowledge_root
-            if root.resolve().is_relative_to(office.resolve()) and root.is_dir():
+            # The publication signs the directory digest. Extra files in an old writable
+            # office must never enlarge the set of authorized knowledge references.
+            if (root.resolve().is_relative_to(office.resolve()) and root.is_dir()
+                    and not any(p.is_symlink() for p in root.rglob("*"))
+                    and publication_digest(root) == root.name):
                 pages = {page.name for page in root.iterdir() if page.is_file() and not page.is_symlink()}
             else:
                 available = False

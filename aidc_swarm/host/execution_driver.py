@@ -190,7 +190,7 @@ class ExecutionDriver:
 
     async def _prepare_runtime_spec(self, spec, context, record):
         if self._prepare_spec is not None:
-            spec = await self._prepare_spec(spec, context, record)
+            return await self._prepare_spec(spec, context, record)
         spec = prepare_group_directory_invocation(spec, context, self._groups)
         spec = await prepare_agent_mail_invocation(spec, context, self._agent_mail_runtime)
         spec = await prepare_dingtalk_cli_invocation(
@@ -344,13 +344,14 @@ class ExecutionDriver:
 
                 group_cli = CliGroupSharing(sharing=self._group_sharing, group_port=group_chat_port,
                                             cli=self._cli, session_workspace=session_workspace)
-            bind_bash_runtime(
-                context,
-                office=office,
-                cli=self._cli,
-                permission_profile=getattr(spec, "permission_profile", permission_profile),
-                group_cli=group_cli,
-            )
+            if spec.enable_sys_operation:
+                bind_bash_runtime(
+                    context,
+                    office=office,
+                    cli=self._cli,
+                    permission_profile=getattr(spec, "permission_profile", permission_profile),
+                    group_cli=group_cli,
+                )
             await handle.attach(context)
             inputs = record.request_input
             if record.request_input.kind == "group_message" and ports.group_chat is not None:

@@ -1,0 +1,45 @@
+// Exercise the same report and download controls an on-call engineer uses.
+const assert = require('node:assert/strict');
+const {createHash} = require('node:crypto');
+const {chromium} = require('playwright');
+
+(async () => {
+  const chunks = [];
+  for await (const chunk of process.stdin) chunks.push(chunk);
+  const args = JSON.parse(Buffer.concat(chunks));
+  const browser = await chromium.launch({executablePath: process.env.CHROMIUM_EXECUTABLE || undefined});
+  try {
+    const page = await browser.newPage();
+    await page.goto(args.url);
+    await page.getByLabel('站点访问凭据').fill(args.token);
+    await page.getByRole('button', {name: '进入', exact: true}).click();
+    await page.getByTestId('aidc-nav-tasks').click();
+    await page.getByRole('searchbox').fill(args.case);
+    await page.locator('.case-row').click();
+    if (args.command) {
+      const panel = page.locator('.conversation-decision');
+      await panel.locator(':scope > summary').click();
+      assert.equal(await panel.getByLabel('待审批的沙箱命令').innerText(), args.command);
+      await panel.getByRole('button', {name: '审阅并批准'}).click();
+      const approved = page.waitForResponse(r => r.url().endsWith('/approve') && r.request().method() === 'POST');
+      await panel.getByRole('button', {name: '确认批准此动作'}).click();
+      const response = await approved;
+      const receipt = await response.json();
+      assert.equal(response.status(), 200, JSON.stringify(receipt));
+      assert.equal(receipt.state, 'executed', JSON.stringify(receipt));
+      await page.locator('.dialog-history [data-event="action.executed"]').waitFor();
+      return;
+    }
+    await page.getByRole('button', {name: '打开验证报告'}).click();
+    await page.locator('.report-body').waitFor();
+    const pending = page.waitForEvent('download');
+    await page.getByRole('button', {name: '下载 verification.md'}).click();
+    const file = await pending;
+    assert.equal(file.suggestedFilename(), 'verification.md');
+    const hash = createHash('sha256');
+    for await (const data of await file.createReadStream()) hash.update(data);
+    assert.equal(hash.digest('hex'), args.sha256);
+  } finally {
+    await browser.close();
+  }
+})().catch(err => {console.error(err); process.exitCode = 1;});

@@ -43,7 +43,7 @@ def register(app, *, case_access, ledger, principal):
         if not row:
             raise HTTPException(404)
         try:
-            content=ledger.original(tenant,case_id,seq,person.get("grants",[]))
+            content=ledger.original(tenant,case_id,seq,[*person.get("grants",[]), "case:member"])
         except PermissionError as exc:
             raise HTTPException(403,str(exc)) from exc
         name=json.loads(row[0])["name"]

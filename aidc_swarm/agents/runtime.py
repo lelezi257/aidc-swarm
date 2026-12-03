@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import replace
-from pathlib import Path
 
 from openjiuwen.core.foundation.tool import Tool, ToolCard
-from openjiuwen.harness.schema.deep_agent_spec import BuiltinToolSpec, register_tool_provider
+from openjiuwen.harness.schema.deep_agent_spec import BuiltinToolSpec, RailSpec, register_tool_provider
 
+from aidc_swarm.agents.case_tools import sandbox_options
 from aidc_swarm.cases.cases import CaseLedger
+from aidc_swarm.host.spec_provider import model_identity_prompt
+from aidc_swarm.site.site_scope import signature
 from aidc_swarm.site.connectors import available, collect, configured
 from aidc_swarm.host.execution_models import AccessSnapshot, ConversationRef
 
@@ -62,7 +64,7 @@ class ReadCaseInput(Tool):
 class ReadSiteEvidence(Tool):
     def __init__(self, ledger, execution, bindings):
         super().__init__(ToolCard(id="aidc-mcp-read",name="read_site_evidence",
-            description="Fetch current site evidence through the listed authorised MCP operations: "+str(bindings),
+            description="Fetch current site evidence through the listed authorised MCP operations: "+str({k: list(v) for k, v in bindings.items()}),
             input_params={"type":"object","properties":{"server":{"type":"string","enum":list(bindings)},"binding":{"type":"string","enum":sorted({k for v in bindings.values() for k in v})}},
                           "required":["server","binding"],"additionalProperties":False}))
         self.ledger=ledger
@@ -71,7 +73,10 @@ class ReadSiteEvidence(Tool):
 
     async def invoke(self,inputs,**kwargs):
         try:
-            return await collect(self.ledger,self.execution,inputs["server"],inputs["binding"])
+            if inputs["binding"] not in self.bindings.get(inputs["server"], ()):
+                raise KeyError("Outside the offered bindings")
+            return await collect(self.ledger,self.execution,inputs["server"],inputs["binding"],
+                                 expected_signature=self.bindings[inputs["server"]][inputs["binding"]])
         except KeyError:
             return {"status":"invalid choice","available":self.bindings}
         except Exception as exc:
@@ -106,34 +111,65 @@ def build_delegate(params, context):
 register_tool_provider(PROVIDER, build_delegate)
 
 
-async def prepare_case_tools(spec, context, record, *, ledger: CaseLedger):
+async def prepare_case_tools(spec, context, record, *, ledger: CaseLedger, library, service, actions):
     if record.access.policy_revision != POLICY or record.access.principal_ref != ACTOR:
-        return spec
+        raise PermissionError("Case dispatcher identity required")
     chief = await asyncio.to_thread(ledger.bind_execution, record.namespace_id,
                                     record.request_input.source.message_id, record.agent_id,
                                     record.request_id, record.config_version)
     context.extras[PROVIDER] = ledger
-    tools = [*(spec.tools or []), BuiltinToolSpec(type=PROVIDER if chief else "aidc.case.input")]
     intake = await asyncio.to_thread(ledger.read_intake, record.namespace_id, record.request_id, record.agent_id)
+    case = intake["case"]
+    issued = {}
     if "archive" in intake:
-        tools = [BuiltinToolSpec(type="aidc.case.input")]
-    elif not chief:
-        case = intake["case"]
-        signatures = ledger.site_signatures(record.namespace_id, case)
-        bindings = {}
-        for name,config in configured(record.namespace_id).items():
-            matched = list(available(ledger,name,config,record.agent_id,case,signatures))
-            if matched:
-                bindings[name] = matched
-        if bindings:
-            context.extras["aidc.mcp.bindings"] = bindings
-            tools.append(BuiltinToolSpec(type="aidc.mcp.read"))
-    scope_instruction = (
-        "当前为 AIDC 同案运行。只用本案的派工、原始输入、已绑定的 Skill、知识和 MCP 工具。"
-        "请直接在本次回复中交付结果，不运行 bash，不搜索其他群或任务。没有实测数据时说明缺口。"
-    )
-    spec = spec.model_copy(update={"tools":tools, "system_prompt":(spec.system_prompt or "") + "\n" + scope_instruction})
-    context.execution = replace(context.execution, config_fingerprint=spec.fingerprint())
+        issued["aidc.case.input"] = "read_case_input"
+    else:
+        if chief:
+            issued[PROVIDER] = "delegate_task"
+        else:
+            issued["aidc.case.input"] = "read_case_input"
+            issued["aidc.case.attachment"] = "deliver_case_attachment"
+            signatures = ledger.site_signatures(record.namespace_id, case)
+            bindings = {name: {key: signature(name, config, "reads", entry) for key, entry in entries.items()}
+                        for name, config in configured(record.namespace_id).items()
+                        if (entries := available(ledger, name, config, record.agent_id, case, signatures))}
+            if bindings:
+                context.extras["aidc.mcp.bindings"] = bindings
+                issued["aidc.mcp.read"] = "read_site_evidence"
+        snapshot = service.snapshot(record.namespace_id, record.agent_id, record.config_version)
+        office = service.workspaces.path(record.namespace_id, record.agent_id)
+        catalog = library.candidates(record.namespace_id, snapshot, office)
+        documents = {d["ref"]: (d["kind"], d["summary"]) for d in catalog["documents"]}
+        if documents:
+            context.extras["aidc.documents"] = (documents, library, ledger)
+            issued["aidc.case.experience"] = "read_case_experience"
+        commands = sandbox_options(actions, record.namespace_id, case, record.agent_id)
+        if commands:
+            context.extras["aidc.sandbox"] = (ledger, actions, commands)
+            issued["aidc.case.sandbox"] = "request_sandbox_command"
+
+    features = frozenset({"construction"})
+    persona = (spec.system_prompt or "").partition("<!-- jiuwenmate-host-guidance -->")[0].rstrip()
+    # Map the shipped v1 defaults only. Site-specific confirmation and denial rules stay in force.
+    permissions = spec.permissions
+    if permissions and permissions.get("tools") == dict.fromkeys((
+        "delegate_task", "read_case_input", "read_site_evidence", "read_file", "list_skill", "skill_tool", "skill_index"
+    ), "allow") and permissions.get("defaults") == {"*": "ask"}:
+        permissions = {**permissions, "tools": {**permissions["tools"], **dict.fromkeys((
+            "read_case_experience", "deliver_case_attachment", "request_sandbox_command"), "allow")}}
+    spec = spec.model_copy(update={
+        "permissions": permissions,
+        "tools": [BuiltinToolSpec(type=name) for name in issued],
+        "rails": [RailSpec(type="aidc.case.boundary", params={"names": sorted(issued.values())})],
+        "enabled_features": features, "enable_sys_operation": False, "sys_operation": None,
+        "skills": None, "mcps": None, "workspace": None, "enable_skill_discovery": False,
+        "system_prompt": persona + model_identity_prompt(spec.model) +
+                         "\n只使用本轮提供的案件工具。需要命令时，申请本案绑定的 ADX 沙箱操作。",
+    })
+    if hasattr(context, "ports"):
+        context.ports = replace(context.ports, group_chat=None, workspace_access=None, workspace_write_access=None)
+        context.system_prompt_addendum = None
+    context.execution = replace(context.execution, config_fingerprint=spec.fingerprint(), capability_snapshot=features)
     return spec
 
 

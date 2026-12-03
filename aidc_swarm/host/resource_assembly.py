@@ -417,7 +417,7 @@ def _materialize_skills(
         private_dir(staging)
         for source in skills:
             _copy_skill(source.directory, staging / source.name)
-        digest = _digest(staging)
+        digest = publication_digest(staging)
         destination = parent / digest
         if destination.exists():
             shutil.rmtree(staging)
@@ -441,7 +441,7 @@ def _materialize_knowledge(office: Path, pages: tuple[KnowledgeSource, ...]) -> 
             private_dir(destination.parent)
             shutil.copyfile(source.path, destination)
             os.chmod(destination, 0o600)
-        digest = _digest(staging)
+        digest = publication_digest(staging)
         published = parent / digest
         if published.exists():
             shutil.rmtree(staging)
@@ -475,7 +475,7 @@ def _copy_skill(source: Path, destination: Path) -> None:
             os.chmod(target, 0o600)
 
 
-def _digest(root: Path) -> str:
+def publication_digest(root: Path) -> str:
     digest = hashlib.sha256()
     for path in sorted(item for item in root.rglob("*") if item.is_file()):
         digest.update(path.relative_to(root).as_posix().encode("utf-8"))

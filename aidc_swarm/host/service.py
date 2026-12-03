@@ -38,7 +38,7 @@ from aidc_swarm.host.models import (
     require_identifier,
 )
 from aidc_swarm.host.ports.window_backend import WindowBackendStore
-from aidc_swarm.host.ports.workspace_access import WORKSPACE_READ, WORKSPACE_WRITE, WorkspaceStore
+from aidc_swarm.host.ports.workspace_access import WorkspaceStore
 from aidc_swarm.host.repository import PersistentAgentRepository, TemplateStore
 from aidc_swarm.host.resource_assembly import (
     InstalledResourceCatalog,
@@ -57,17 +57,8 @@ from aidc_swarm.host.spec_provider import (
     model_identity_prompt,
     publish_spec,
 )
-from aidc_swarm.host.bash_runtime import (
-    BASH_PROMPT,
-    FULL_ACCESS_BASH_PROMPT,
-    WEB_FETCH_PROMPT,
-    HOST_PROMPT_MARKER,
-    PROVIDER as BASH_PROVIDER,
-    refresh_builtin_tools,
-    with_bash_tool,
-)
+from aidc_swarm.host.bash_runtime import HOST_PROMPT_MARKER
 from aidc_swarm.host.lark_cli_runtime import FeishuCliRuntime
-from aidc_swarm.host.resource_assembly import apply_feishu_skills
 
 logger = logging.getLogger(__name__)
 
@@ -87,23 +78,6 @@ DEFAULT_COLLEAGUE = ColleagueSettings(
     ),
 )
 
-# Write and edit parameter text is rewritten to these office-relative paths when the tool is registered.
-WORKSPACE_PROMPT = (
-    "\n\n# 办公目录\n\n"
-    "Agent 工作空间中的 `skills/` 和 `resources/` 是 Agent 级共享资产；普通文件工具只可访问这些资产以及本次 Session 的目录。"
-    "路径一律写成相对于 Agent 工作空间的路径，不要使用绝对路径。"
-    "新建文件和中间草稿默认放在本次 Session 目录 `sessions/<session_id>/`；"
-    "最终交付文件放在 `sessions/<session_id>/output/`。"
-    "修改已有文件前先读取它；如果提示版本冲突，说明文件已被改动，重新读取后再修改。"
-    "普通中间文件直接放在本次 Session 目录，Lark Slides 专用计划和截图放在其中的 `.lark-slides/`。"
-    "只能使用本次执行指定的 Session 目录；不要读取或修改其他 Session 的草稿或输出文件。"
-    "最终交付文件通过 `share_file` 登记 `sessions/<session_id>/output/<文件名>`。"
-    "具体可访问范围由本次请求授权决定；遇到拒绝时不要猜测文件内容或声称已经读取。"
-    "需要把已完成的文件交给对方时，用 share_file 登记；回答结束后由系统发送。"
-)
-
-# Feishu IM accepts uploaded files up to 30 MB, so no shared file may exceed it.
-SHARE_FILE_MAX_BYTES = 30_000_000
 # Keep capacity accounting separate from the provider's output limit. When no
 # output limit is configured, reserve 8192 tokens locally without sending that
 # reserve as max_tokens; the provider keeps its default, as in personal mode.
@@ -773,38 +747,27 @@ class PersistentAgentService:
             (models or self._models).resolve(settings.capabilities.model, client_id=f"jiuwenmate:{agent_id}")
         )
         context_engine = formal_context_engine(model)
-        fields = with_bash_tool({
+        fields = {
             "card": {"id": agent_id, "name": settings.name, "description": settings.description},
             "system_prompt": (
                 settings.persona
                 + HOST_PROMPT_MARKER
-                + WORKSPACE_PROMPT
                 + assembled.prompt
                 + model_identity_prompt(model)
-                + (FULL_ACCESS_BASH_PROMPT if settings.permission_profile == "full_access" else BASH_PROMPT)
-                + WEB_FETCH_PROMPT
             ),
             "model": model,
             "model_input_limit_tokens": input_limit,
             "capacity_safety_margin_tokens": margin,
-            "enabled_features": [
-                "construction",
-                WORKSPACE_READ,
-                WORKSPACE_WRITE,
-                "window_management",
-            ],
-            "share_file_max_bytes": SHARE_FILE_MAX_BYTES,
-            # Guarded file tools and the Invocation-local Bash adapter reuse core operations.
-            "enable_sys_operation": True,
+            "enabled_features": ["construction"],
+            "enable_sys_operation": False,
             "permission_profile": settings.permission_profile,
             "permissions": self._permission_snapshot(settings.permission_profile),
             # Otherwise core probes the model for image input outside the budget port.
             "enable_read_image_multimodal": False,
             **assembled.spec_fields,
-        })
+        }
         if context_engine is not None:
             fields["context_engine_config"] = context_engine
-        fields = apply_feishu_skills(fields, office, self.cli_runtime.skill_directories(namespace_id, agent_id))
         try:
             if agent.current_version is not None:
                 current = self.snapshot(namespace_id, agent_id, agent.current_version)
@@ -822,28 +785,9 @@ class PersistentAgentService:
     def refresh_feishu_capability(
         self, namespace_id: str, agent_id: str, *, skill_directories: tuple[Path, ...],
     ) -> ConfigVersionView | None:
-        """Derive automatic CLI assets from the live version, never from unpublished settings."""
-        import json
-
-        definition = self._require(namespace_id, agent_id)
-        if definition.current_version is None:
-            return None
-        current = self.current_snapshot(namespace_id, agent_id)
-        fields = json.loads(current.spec_json)
-        if not any(tool.get("type") == BASH_PROVIDER for tool in (fields.get("tools") or [])):
-            fields = with_bash_tool(fields)
-            fields["system_prompt"] += (
-                FULL_ACCESS_BASH_PROMPT if fields.get("permission_profile") == "full_access" else BASH_PROMPT
-            )
-        fields = refresh_builtin_tools(fields)
-        fields = apply_feishu_skills(fields, self._workspaces.path(namespace_id, agent_id), skill_directories)
-        if publish_spec(agent_id, current.config_version, fields).fingerprint == current.fingerprint:
-            return self._version_view(namespace_id, agent_id, current.config_version)
-        snapshot = publish_spec(agent_id, self._repository.next_version(namespace_id, agent_id), fields,
-                                knowledge_root=current.knowledge_root)
-        self._repository.save_capability_version(namespace_id, snapshot, previous_version=current.config_version,
-                                                 published_at=self._clock())
-        return self._version_view(namespace_id, agent_id, snapshot.config_version)
+        """Channel refreshes cannot grant tools to a published case employee."""
+        version = self._require(namespace_id, agent_id).current_version
+        return self._version_view(namespace_id, agent_id, version) if version else None
 
     def _version_view(self, namespace_id: str, agent_id: str, config_version: str) -> ConfigVersionView:
         stored = self._repository.get_version(namespace_id, agent_id, config_version)

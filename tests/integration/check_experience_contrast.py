@@ -117,7 +117,7 @@ class TestSite:
 
 
 @contextmanager
-def local_site(model: str, endpoint: str, *, api_key: str = "loopback-only"):
+def local_site(model: str, endpoint: str, *, api_key: str = "loopback-only", checkout=None):
     with tempfile.TemporaryDirectory(prefix="aidc-g4-site-") as path:
         root = Path(path)
         token = secrets.token_urlsafe(32)
@@ -135,26 +135,39 @@ def local_site(model: str, endpoint: str, *, api_key: str = "loopback-only"):
                    AIDC_MODEL_KEY=api_key, AIDC_MODEL_HOSTS=urlparse(endpoint).hostname, NO_PROXY="127.0.0.1,localhost")
         site = TestSite(f"http://127.0.0.1:{port}/api/", token, manifest)
         with (root / "site.log").open("wb") as log:
-            proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "aidc_swarm.api.app:create_app",
-                                     "--factory", "--host", "127.0.0.1", "--port", str(port), "--no-access-log"],
-                                    env=env, stdout=log, stderr=log)
-            try:
-                for _ in range(100):
+            proc = None
+
+            def stop():
+                if proc is not None:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=20)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait()
+
+            def restart(source=None):
+                nonlocal proc
+                stop()
+                proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "aidc_swarm.api.app:create_app",
+                                         "--factory", "--host", "127.0.0.1", "--port", str(port), "--no-access-log"],
+                                        cwd=source, env=env, stdout=log, stderr=log)
+                for _ in range(150):
                     try:
                         site.api("GET", "me")
-                        break
+                        return proc.pid
                     except URLError:
+                        if proc.poll() is not None:
+                            break
                         time.sleep(.2)
-                else:
-                    raise RuntimeError("Temporary site failed to start: " + (root / "site.log").read_text()[-1500:])
+                raise RuntimeError("Temporary site failed to start: " + (root / "site.log").read_text()[-1500:])
+
+            try:
+                site.restart = restart
+                restart(checkout)
                 yield site
             finally:
-                proc.terminate()
-                try:
-                    proc.wait(timeout=20)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait()
+                stop()
 
 
 def compare(site: TestSite, timeout: int, procedure: str) -> dict:
@@ -174,8 +187,8 @@ def compare(site: TestSite, timeout: int, procedure: str) -> dict:
         instructions = ("Consult the available knowledge page about the prior restart. Check the process, then "
                         "perform the current business probe. Report the fresh transaction ID and HTTP status.")
     else:
-        instructions = ("Read the assigned knowledge page that applies to this restart with the native read_file tool, "
-                        "using its full office-relative path. The page defines the second probe and the acceptance "
+        instructions = ("Read the assigned knowledge page that applies to this restart with the read_case_experience tool, "
+                        "using its published version reference. The page defines the second probe and the acceptance "
                         "fields for this site. If you cannot read it, report the missing source and stop. "
                         "Check the process binding, then follow that page. Cite its observed lesson and the fresh measurements.")
     if procedure == "receipt-checklist":

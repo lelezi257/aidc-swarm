@@ -113,13 +113,18 @@ def run(image, prior, count):
         ids={i:case for i,case,_ in first}
         assert len(set(ids.values()))==count and all(ids[i]==case for i,case,_ in first)
         assert api("GET","site/dispatch")["queued"]==count
+        # The separate duty worker appends one inbox receipt per fallback notice.
+        # Measure crash recovery after those writes have also been acknowledged.
+        until(lambda: all(any(e["kind"] == "duty.transport" and json.loads(e["payload"])["state"] == "inbox_only"
+                              for e in api("GET", "cases/" + case)) for case in ids.values()), timeout=count+60)
         t=time.monotonic()
         docker("kill","--signal","KILL",console)
         docker("start",console)
         host=docker("inspect","-f","{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",console)
         until(health)
         for case in ids.values():
-            assert [e["kind"] for e in api("GET","cases/"+case)]==["intake.queued","duty.unstaffed"]
+            kinds = [e["kind"] for e in api("GET", "cases/" + case)]
+            assert kinds == ["intake.queued", "duty.unstaffed", "duty.fallback", "duty.transport"], kinds
         recovery_s=time.monotonic()-t
         state=api("GET","site/dispatch")
         assert (state["paused"],state["revision"],state["queued"],state["active"])==(True,held["revision"],count,0)

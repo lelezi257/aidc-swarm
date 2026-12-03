@@ -124,7 +124,7 @@ def create_app() -> FastAPI:
     manager = AgentManager.create_default(
         service, root, employee_limit=employee_limit,
         limits=SchedulerLimits(max_running=settings.max_running, max_running_per_agent=settings.max_per_employee),
-        prepare_spec=partial(prepare_case_tools, ledger=ledger),
+        prepare_spec=partial(prepare_case_tools, ledger=ledger, library=library, service=service, actions=actions),
     )
 
     async def dispatch():
@@ -247,7 +247,7 @@ def create_app() -> FastAPI:
         return current
 
     def worker_persona(specialty):
-        return specialty + " 调查时先用 read_case_input 读取原始工单证据。只使用明确授权的现场工具。如果数据不足，报告缺口，不运行 shell 或查阅其他任务。"
+        return specialty + " 调查时先用 read_case_input 读取原始工单证据。只使用明确授权的现场工具。有已分配的经验可按摘要选读。需要命令时申请本案 ADX 沙箱操作；用交付工具把报告附到本案。缺少数据时说明缺口。"
 
     def case_rights(person, case_id):
         role = person["role"]

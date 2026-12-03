@@ -1,8 +1,10 @@
 """Incident ledger and transactional delivery queue for AIDC employee conversations."""
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
+import re
 import sqlite3
 from contextlib import closing, contextmanager
 from aidc_swarm.cases.decisions import snapshot as decision_snapshot
@@ -384,6 +386,39 @@ class CaseLedger:
             self.require_open(db, row["case_id"])
             self.event(db, row["case_id"], row["id"], "evidence.failed" if failed else "evidence.collected",
                        receipt, original=original)
+
+    def deliver_attachment(self, execution, name: str, markdown: str | None = None,
+                           content_base64: str | None = None) -> dict:
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,100}", name):
+            raise ValueError("Use a plain filename")
+        if (markdown is None) == (content_base64 is None):
+            raise ValueError("Supply one attachment body")
+        if markdown is not None:
+            if not isinstance(markdown, str) or not markdown.strip() or not name.endswith(".md"):
+                raise ValueError("Supply a nonempty Markdown report with a .md filename")
+            content = markdown.encode("utf-8")
+        else:
+            if not isinstance(content_base64, str) or not content_base64 or len(content_base64) > 349528:
+                raise ValueError("Invalid attachment size")
+            content = base64.b64decode(content_base64, validate=True)
+        if len(content) > 256 * 1024:
+            raise ValueError("Attachment exceeds 256 KiB")
+        digest = hashlib.sha256(content).hexdigest()
+        with self.transaction() as db:
+            row = db.execute("SELECT d.id,d.case_id FROM deliveries d JOIN cases c ON c.id=d.case_id "
+                             "WHERE c.tenant=? AND d.agent=? AND d.request_id=? AND d.terminal IS NULL "
+                             "AND d.kind='delegation'", (execution.namespace_id, execution.agent_id,
+                                                        execution.request_id)).fetchone()
+            if not row:
+                raise PermissionError("An active worker assignment is required")
+            self.require_open(db, row["case_id"])
+            metadata = {"by": execution.agent_id, "name": name, "sha256": digest, "bytes": len(content)}
+            previous = db.execute("SELECT seq FROM events WHERE delivery=? AND kind='report.attached' "
+                                  "AND json_extract(payload,'$.name')=? AND json_extract(payload,'$.sha256')=?",
+                                  (row["id"], name, digest)).fetchone()
+            seq = previous[0] if previous else self.event(db, row["case_id"], row["id"], "report.attached",
+                                                          metadata, original=("case:member", content))
+            return {**metadata, "seq": seq}
 
     def original(self, tenant, case_id, seq, grants):
         with self.transaction() as db:
