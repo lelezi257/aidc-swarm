@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from aidc_swarm.site import binding_rules
+from aidc_swarm.site import binding_rules, initialization
 from aidc_swarm.intake.duty import Duty, Shift, notification_routes
 from aidc_swarm.cases.dispatch_control import DispatchControl
 from aidc_swarm.actions.actions import Actions
@@ -34,7 +34,7 @@ from aidc_swarm.host.models import require_identifier
 from aidc_swarm.host.service import ConfiguredModelProvider, PersistentAgentService
 from aidc_swarm.host.ports.window_backend import WindowBackendStore
 from aidc_swarm.agents.identity import CHIEF, PERSONA
-from aidc_swarm.api import pack_routes, replay_routes, ticket_routes
+from aidc_swarm.api import initialization_routes, pack_routes, replay_routes, ticket_routes
 from aidc_swarm.intake.tickets import TicketBridge
 from aidc_swarm.api import (
     on_call_routes,
@@ -150,7 +150,8 @@ def create_app() -> FastAPI:
                 identities = members()
                 actions.expire_pending()
                 duty.advance(identities)
-                await duty.send_one(identities, notification_routes())
+                await duty.send_one(identities, notification_routes(), inbox_only=lambda t: bool(
+                    (template := initialization.policy(t)) and template["notification"]["mode"] == "inbox"))
             except Exception as exc:
                 log.warning("Duty delivery check failed: %s", type(exc).__name__)
             await asyncio.sleep(1)
@@ -318,6 +319,9 @@ def create_app() -> FastAPI:
                 and (m["role"]=="admin" or (m["role"]=="edit" and ledger.level(t,case,m["id"]) in ("owner","edit")))]
 
     ticket_routes.register(app, tickets=tickets, ledger=ledger, intake=intake, roles=roles, principal=principal, case_access=case_access)
+    station = initialization.StationInitialization(profiles=profiles, selection=selection, service=service, library=library,
+        duty=duty, members=members, worker_persona=worker_persona, health=connector_health)
+    initialization_routes.register(app, station=station, principal=principal, roles=roles)
     pack_routes.register(app, intake=intake, ledger=ledger, library=library, members=members, principal=principal, roles=roles,
                          selection=selection, service=service, worker_persona=worker_persona, signer=profiles.cipher)
     on_call_routes.register(app, duty=duty, members=members, principal=principal, roles=roles)

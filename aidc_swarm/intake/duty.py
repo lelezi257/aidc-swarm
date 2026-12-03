@@ -79,7 +79,7 @@ class Duty:
         return {"primary": next(iter(recipients), None), "backup": next(iter(recipients[1:]), None),
                 "timeout_minutes": policy["timeout"] // 60 if policy else 10, "configured": bool(policy)}
 
-    def schedule(self, tenant, shift, members):
+    def schedule(self, tenant, shift, members, *, ensure=False):
         allowed = {m["id"] for m in members if m["tenant"] == tenant and m["role"] in ("admin","edit")}
         if not {shift.primary,shift.backup} <= allowed:
             raise ValueError("主班和升级接收人必须是本站可协作成员")
@@ -90,6 +90,13 @@ class Duty:
         if not severity:
             raise ValueError("须指定告警等级或 *")
         with self.ledger.transaction() as db:
+            if ensure:
+                row = db.execute("SELECT id FROM duty_shifts WHERE tenant=? AND starts=? AND ends=? AND severity=? "
+                                 "AND primary_member=? AND backup=? AND timeout=? "
+                                 "AND id NOT IN (SELECT id FROM cancelled_shifts)",
+                                 (tenant, starts, ends, severity, shift.primary, shift.backup, shift.timeout_minutes * 60)).fetchone()
+                if row:
+                    return row["id"]
             conflict = db.execute("SELECT 1 FROM duty_shifts WHERE tenant=? AND starts<? AND ends>? "
                                   "AND severity=? AND id NOT IN (SELECT id FROM cancelled_shifts)", (tenant,ends,starts,severity)).fetchone()
             if conflict:
@@ -98,6 +105,9 @@ class Duty:
             db.execute("INSERT INTO duty_shifts VALUES(?,?,?,?,?,?,?,?)",
                        (key,tenant,starts,ends,shift.primary,shift.backup,severity,shift.timeout_minutes*60))
             return key
+
+    def ensure_shift(self, tenant, shift, members):
+        return self.schedule(tenant, shift, members, ensure=True)
 
     def cancel(self, tenant, shift, actor):
         with self.ledger.transaction() as db:
@@ -180,7 +190,7 @@ class Duty:
         db.execute("UPDATE duty_notices SET state=? WHERE id=?",(state,notice["id"]))
         self._event(db,notice["case_id"],"duty.transport",{"recipient":notice["member"],"state":state,"notice":notice["id"]})
 
-    async def send_one(self, members, routes):
+    async def send_one(self, members, routes, *, inbox_only=lambda tenant: False):
         with self.ledger.transaction() as db:
             row=db.execute("SELECT n.*,c.tenant FROM duty_notices n JOIN cases c ON c.id=n.case_id "
                            "WHERE state='queued' ORDER BY created LIMIT 1").fetchone()
@@ -191,6 +201,9 @@ class Duty:
                     or not db.execute("SELECT 1 FROM members WHERE case_id=? AND principal=?",(case,member)).fetchone()
                     or db.execute("SELECT 1 FROM members WHERE case_id=? AND level='owner'",(case,)).fetchone()):
                 self._record(db,row,"cancelled")
+                return
+            if inbox_only(row["tenant"]):
+                self._record(db,row,"inbox_only")
                 return
             target=routes.get(row["tenant"],{}).get(member)
             if not target:

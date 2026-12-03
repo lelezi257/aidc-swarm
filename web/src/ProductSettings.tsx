@@ -1,5 +1,5 @@
 import React,{createContext,useContext,useMemo,useRef} from 'react';
-import {Cpu,MessagesSquare,Network} from 'lucide-react';
+import {Cpu,LayoutTemplate,MessagesSquare,Network} from 'lucide-react';
 import i18next from 'i18next';
 import {initReactI18next} from 'react-i18next';
 import zh from '../upstream/i18n/locales/zh.json';
@@ -8,14 +8,15 @@ import {SettingsPageLayout} from '../upstream/features/settings/SettingsPageLayo
 import {SettingsServicesProvider} from '../upstream/features/settings/services/SettingsServicesProvider';
 import {Models} from './Models';
 import {Site} from './Site';
+import {StationInitialization} from './StationInitialization';
 import {ChannelsModule} from '../upstream/features/settings/modules/channels/ChannelsModule';
 import '../upstream/styles/foundation.css';
 import '../upstream/styles/themes/default/light.css';
 import './native-shell.css';
 
 i18next.use(initReactI18next).init({lng:'zh',fallbackLng:'en',initImmediate:false,
-  resources:{zh:{translation:{...zh,aidc:{newCase:'新任务',models:'模型与凭据',channels:'消息渠道',site:'站点接入'}}},
-  en:{translation:{...en,aidc:{newCase:'New task',models:'Model connections',channels:'Channels',site:'Site integrations'}}}},
+  resources:{zh:{translation:{...zh,aidc:{newCase:'新任务',models:'模型与凭据',channels:'消息渠道',site:'站点接入',initialization:'站点初始化'}}},
+  en:{translation:{...en,aidc:{newCase:'New task',models:'Model connections',channels:'Channels',site:'Site integrations',initialization:'Site initialization'}}}},
   interpolation:{escapeValue:false}});
 type Props={api:(path:string,data?:unknown)=>Promise<any>;token:string;select:(id:string)=>void;manage:boolean;initial:string};
 const SiteContext=createContext<Props|null>(null);
@@ -33,7 +34,8 @@ function ChannelPanel(){
     {configured&&<section><h2>WorkSwarm 消息网关</h2><ChannelsModule/></section>}</>;
 }
 function SitePanel(){return <Site {...useContext(SiteContext)!}/>;}
-const modules=[{id:'models',icon:Cpu,panel:ModelPanel},{id:'channels',icon:MessagesSquare,panel:ChannelPanel},
+function InitializationPanel(){const p=useContext(SiteContext)!;return <StationInitialization api={p.api} manage={p.manage}/>;}
+const modules=[{id:'initialization',icon:LayoutTemplate,panel:InitializationPanel},{id:'models',icon:Cpu,panel:ModelPanel},{id:'channels',icon:MessagesSquare,panel:ChannelPanel},
   {id:'site',icon:Network,panel:SitePanel}].map(({id,icon,panel})=>({id,titleKey:'aidc.'+id,icon,
   sections:[{id, separatedRows:true,items:[{id,component:'custom' as const,render:panel}]}]}));
 export function ProductSettings(props:Props){

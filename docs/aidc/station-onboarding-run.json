@@ -1,0 +1,1853 @@
+{
+  "date": "2026-12-03",
+  "execution": "real model and MCP tools via Chromium, isolated local environments",
+  "browser_setup": {
+    "kubernetes": {
+      "station": "kubernetes",
+      "startedEmpty": true,
+      "connector": {
+        "name": "kubernetes",
+        "discovery": "reachable",
+        "checked_at": 1796299816.5874848,
+        "tools": [
+          {
+            "name": "probe_logs",
+            "title": "probe_logs",
+            "category": "tool",
+            "access": "read"
+          },
+          {
+            "name": "request_metrics",
+            "title": "request_metrics",
+            "category": "observation",
+            "access": "read"
+          },
+          {
+            "name": "restore_replica",
+            "title": "restore_replica",
+            "category": "tool",
+            "access": "approval"
+          },
+          {
+            "name": "verify_completion",
+            "title": "verify_completion",
+            "category": "tool",
+            "access": "read"
+          },
+          {
+            "name": "workload_status",
+            "title": "workload_status",
+            "category": "resource",
+            "access": "read"
+          }
+        ],
+        "readings": [
+          {
+            "binding": "workload",
+            "kind": "resource",
+            "title": "工作负载",
+            "scope": "aidc-onboard-station-kube-c8b1a9/inference",
+            "state": "verified",
+            "fields": {
+              "命名空间": "aidc-onboard-station-kube-c8b1a9",
+              "名称": "inference",
+              "期望副本": 1,
+              "就绪副本": 1
+            }
+          },
+          {
+            "binding": "request-metrics",
+            "kind": "observation",
+            "title": "推理请求探测",
+            "scope": "aidc-onboard-station-kube-c8b1a9/inference",
+            "state": "verified",
+            "fields": {
+              "请求可用": "1"
+            }
+          }
+        ]
+      },
+      "assetCounts": {
+        "skills": 5,
+        "knowledge": 4
+      },
+      "employeeCount": 3,
+      "reappliedWithoutDuplicates": true,
+      "singleEdit": false,
+      "failedThenRetried": false
+    },
+    "adx_only": {
+      "station": "adx",
+      "startedEmpty": true,
+      "connector": {
+        "name": "adx",
+        "discovery": "reachable",
+        "checked_at": 1796299810.180258,
+        "tools": [
+          {
+            "name": "command_run",
+            "title": "command_run",
+            "category": "tool",
+            "access": "discovered"
+          },
+          {
+            "name": "command_status",
+            "title": "command_status",
+            "category": "tool",
+            "access": "discovered"
+          },
+          {
+            "name": "read_sandbox_text",
+            "title": "read_sandbox_text",
+            "category": "tool",
+            "access": "discovered"
+          },
+          {
+            "name": "sandbox_info",
+            "title": "sandbox_info",
+            "category": "resource",
+            "access": "read"
+          }
+        ],
+        "readings": [
+          {
+            "binding": "sandbox-profile",
+            "kind": "resource",
+            "title": "沙箱状态",
+            "scope": "default-station-102feb6b7a",
+            "state": "verified",
+            "fields": {
+              "沙箱 ID": "default-station-102feb6b7a",
+              "状态": "running",
+              "CPU": 500,
+              "内存": 1024
+            }
+          }
+        ]
+      },
+      "assetCounts": {
+        "skills": 5,
+        "knowledge": 4
+      },
+      "employeeCount": 0,
+      "reappliedWithoutDuplicates": true,
+      "singleEdit": true,
+      "failedThenRetried": true
+    },
+    "prometheus_and_loki": {
+      "blankKeyPartialApply": true,
+      "rows": [
+        {
+          "name": "loki",
+          "discovery": "reachable",
+          "readings": [
+            {
+              "binding": "logs",
+              "kind": "observation",
+              "title": "Loki 日志",
+              "scope": "station-observe/inference",
+              "state": "verified",
+              "fields": {
+                "日志行": "AIDC-SITE-PACK-LIVE-LOKI"
+              }
+            }
+          ]
+        },
+        {
+          "name": "prometheus",
+          "discovery": "reachable",
+          "readings": [
+            {
+              "binding": "signal",
+              "kind": "observation",
+              "title": "Prometheus 指标",
+              "scope": "station-observe/inference",
+              "state": "verified",
+              "fields": {
+                "样本值": "1"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "clean_user_entry_baseline": {
+    "status": 200,
+    "completion_id": "chatcmpl-o5WgG4fFrn21OljXhQyygU4d69qin9ld",
+    "success": true,
+    "text": " a canvas of colors,",
+    "sampled_at": 1796300469.1791975,
+    "target": "http://inference:8080/v1/completions"
+  },
+  "initial_kubernetes_request": {
+    "status": 200,
+    "completion_id": "chatcmpl-FuxK7TIEwL030ivPF9GZqKr9ToQagHhY",
+    "success": true,
+    "text": " a canvas of colors,",
+    "sampled_at": 1796299841.9927297
+  },
+  "classification": {
+    "suggestion": "模型建议 观测，请确认后保存。",
+    "tool": {
+      "name": "probe_logs",
+      "title": "probe_logs",
+      "category": "observation",
+      "access": "read",
+      "category_source": "operator"
+    }
+  },
+  "mobile_and_report_layout": {
+    "mobileWidth": 390,
+    "overflow": false,
+    "cleanTemplate": true,
+    "positions": {
+      "top": 70.171875,
+      "header": 0
+    }
+  },
+  "notification_sink": [
+    {
+      "case": "OPS-8ce0b0dd9dbd4bd7b006cb0c19360938",
+      "recipient": "operator",
+      "phase": "paged",
+      "notice": "0292d39b8431e331742ab5246e3083172e4e2393bfe06480ec88eef8bec4a290",
+      "idempotency_key": "0292d39b8431e331742ab5246e3083172e4e2393bfe06480ec88eef8bec4a290"
+    },
+    {
+      "case": "OPS-8ce0b0dd9dbd4bd7b006cb0c19360938",
+      "recipient": "backup",
+      "phase": "escalated",
+      "notice": "3c1d40068a39e1cd2b3e7f1c76817fac249d539738e58fda2f919adf8a6171fe",
+      "idempotency_key": "3c1d40068a39e1cd2b3e7f1c76817fac249d539738e58fda2f919adf8a6171fe"
+    }
+  ],
+  "external_alert_status": {
+    "station-kube": [
+      {
+        "case_id": "OPS-8ce0b0dd9dbd4bd7b006cb0c19360938",
+        "source": "alert",
+        "status": "resolved",
+        "utc_at": "2026-12-03 12:16:17"
+      },
+      {
+        "case_id": "OPS-ae1de880d4bd47208cb432ff651462d2",
+        "source": "alert",
+        "status": "resolved",
+        "utc_at": "2026-12-03 12:18:02"
+      }
+    ],
+    "station-auto": [
+      {
+        "case_id": "OPS-1b098a535ea5425c9e3b055555281376",
+        "source": "alert",
+        "status": "resolved",
+        "utc_at": "2026-12-03 12:21:32"
+      }
+    ]
+  },
+  "attachment_download": {
+    "name": "OPS-8ce0b0dd_first_pass_evidence.md",
+    "sha256": "e8430bced32dba74e3d1195761dcc5d904881a1f21fc634a3865226c654533ee"
+  },
+  "cases": {
+    "human_approval": {
+      "caseId": "OPS-8ce0b0dd9dbd4bd7b006cb0c19360938",
+      "mode": "approve-resume",
+      "result": {
+        "status": 200,
+        "completion": "chatcmpl-ndzAzCGU4bbTclfIkIoVfz6PVG4ASjEA",
+        "sample": " a canvas of colors,",
+        "evidenceSeq": 75,
+        "verifier": "mate_9d48a1055f524e1c8e57c8189da6c3c0",
+        "sha256": "207130b9288fb4904532bdcd2421192a82645300bf96483561fd7b6cae3b254d"
+      },
+      "assignments": [
+        {
+          "request": "req_5c7f85e035014772a254ed4109db1ca0",
+          "name": "现场调查员",
+          "version": "v1",
+          "chiefRequest": "req_f33ba607c18941cd9026db5373dd53de",
+          "outcome": "completed"
+        },
+        {
+          "request": "req_e6bd9eb0ffbf4f8caaf3c16191693b60",
+          "name": "现场调查员",
+          "version": "v1",
+          "chiefRequest": "req_ad48b948c856489c9083a8d156433da2",
+          "outcome": "completed"
+        },
+        {
+          "request": "req_23de01e4ce7743b6b1d7b9cd426d70d5",
+          "name": "独立复验员",
+          "version": "v1",
+          "chiefRequest": "req_ad48b948c856489c9083a8d156433da2",
+          "outcome": "completed"
+        },
+        {
+          "request": "req_e3bf16cb5a094f0d948fd99a4b4c3294",
+          "name": "现场调查员",
+          "version": "v1",
+          "chiefRequest": "req_3f07e8cbde7e4290bcb21cdba7b4e630",
+          "outcome": "completed"
+        },
+        {
+          "request": "req_e12c03b3eb344130972f07dde6f59f5b",
+          "name": "独立复验员",
+          "version": "v1",
+          "chiefRequest": "req_e9feed77331f46668751aa0b9768b18a",
+          "outcome": null
+        }
+      ],
+      "hostReads": [
+        {
+          "event": "evt_07d9c42d9b556e12700bd9291a42cb4c736a9136b6caa42ad23bc39959c23330",
+          "tool": "read_case_experience",
+          "agent": "mate_9a0c933eb83d426c93989f2c03a37c21",
+          "version": "v1",
+          "at": "2026-12-03T12:11:47.604128+00:00",
+          "refs": [
+            {
+              "id": "evidence-investigation-bcd4e3de1c835baf-f53ba06385921e54",
+              "kind": "skill"
+            }
+          ]
+        },
+        {
+          "event": "evt_add7bde2505d7da4ca7fb3fb1b1dd21489b1c9ce0a261f10459f82cc6098a496",
+          "tool": "read_case_experience",
+          "agent": "mate_9a0c933eb83d426c93989f2c03a37c21",
+          "version": "v1",
+          "at": "2026-12-03T12:11:47.604842+00:00",
+          "refs": [
+            {
+              "id": "recovery-planning-bcd4e3de1c835baf-569fc95d823bd829",
+              "kind": "skill"
+            }
+          ]
+        },
+        {
+          "event": "evt_b9b66b672a6d687d83a11f1cf83ebd9b345af53f5b26f90254eab418bcf26ae0",
+          "tool": "read_case_experience",
+          "agent": "mate_cae43092751b4b7bae6fccd22ba242cb",
+          "version": "v1",
+          "at": "2026-12-03T12:12:27.683124+00:00",
+          "refs": [
+            {
+              "id": "severity-impact-bcd4e3de1c835baf-4ec4edbf2f03fbaf.md",
+              "kind": "memory"
+            }
+          ]
+        },
+        {
+          "event": "evt_a9fb911724c5b0d09e1ebd554e76d68996dc1cec6713ef0c054f43231299f435",
+          "tool": "read_case_experience",
+          "agent": "mate_cae43092751b4b7bae6fccd22ba242cb",
+          "version": "v1",
+          "at": "2026-12-03T12:12:27.683378+00:00",
+          "refs": [
+            {
+              "id": "failure-signals-bcd4e3de1c835baf-ff22fea7fe1b3d8a.md",
+              "kind": "memory"
+            }
+          ]
+        },
+        {
+          "event": "evt_c6d77697e112ea2ca70193d36284120a0a098dc780470dbc23e97ae72da7efea",
+          "tool": "read_case_experience",
+          "agent": "mate_cae43092751b4b7bae6fccd22ba242cb",
+          "version": "v1",
+          "at": "2026-12-03T12:12:27.683916+00:00",
+          "refs": [
+            {
+              "id": "evidence-practice-bcd4e3de1c835baf-113c32e972c96b17.md",
+              "kind": "memory"
+            }
+          ]
+        },
+        {
+          "event": "evt_02f53f07e9a7e2cf25fc49a48578e40301b2e587e23172bc3c8acd62fcb89188",
+          "tool": "read_case_experience",
+          "agent": "mate_cae43092751b4b7bae6fccd22ba242cb",
+          "version": "v1",
+          "at": "2026-12-03T12:12:27.685092+00:00",
+          "refs": [
+            {
+              "id": "recovery-planning-bcd4e3de1c835baf-569fc95d823bd829",
+              "kind": "skill"
+            }
+          ]
+        },
+        {
+          "event": "evt_8c41729746d312b86d1ce0b42efe19de596e2c780d77f60badba9a381d405562",
+          "tool": "read_case_experience",
+          "agent": "mate_9a0c933eb83d426c93989f2c03a37c21",
+          "version": "v1",
+          "at": "2026-12-03T12:13:16.512893+00:00",
+          "refs": [
+            {
+              "id": "evidence-practice-bcd4e3de1c835baf-113c32e972c96b17.md",
+              "kind": "memory"
+            }
+          ]
+        },
+        {
+          "event": "evt_210f9a4427a3f65659140db0ebe7e2e46da6090dc1e5d19bd326f0172c8b50ed",
+          "tool": "read_case_experience",
+          "agent": "mate_9d48a1055f524e1c8e57c8189da6c3c0",
+          "version": "v1",
+          "at": "2026-12-03T12:13:24.222424+00:00",
+          "refs": [
+            {
+              "id": "independent-verification-bcd4e3de1c835baf-e16204fba8938d72",
+              "kind": "skill"
+            }
+          ]
+        },
+        {
+          "event": "evt_e5a7d190bc6eb3e4a0bf59496b9e79dbdb4fe0fbaa4e15ccd89fe394c6ee083f",
+          "tool": "read_case_experience",
+          "agent": "mate_9d48a1055f524e1c8e57c8189da6c3c0",
+          "version": "v1",
+          "at": "2026-12-03T12:13:24.222556+00:00",
+          "refs": [
+            {
+              "id": "evidence-practice-bcd4e3de1c835baf-113c32e972c96b17.md",
+              "kind": "memory"
+            }
+          ]
+        },
+        {
+          "event": "evt_e557e659b34168aa9923e99410f96093ab86b35825b3462327bb9ff28ec66f10",
+          "tool": "read_case_experience",
+          "agent": "mate_9d48a1055f524e1c8e57c8189da6c3c0",
+          "version": "v1",
+          "at": "2026-12-03T12:13:24.222882+00:00",
+          "refs": [
+            {
+              "id": "failure-signals-bcd4e3de1c835baf-ff22fea7fe1b3d8a.md",
+              "kind": "memory"
+            }
+          ]
+        },
+        {
+          "event": "evt_cc2e261338bb77e66c92f912b7afd89753dc00714de10f7c646926083947dc90",
+          "tool": "read_case_experience",
+          "agent": "mate_9d48a1055f524e1c8e57c8189da6c3c0",
+          "version": "v1",
+          "at": "2026-12-03T12:13:24.223730+00:00",
+          "refs": [
+            {
+              "id": "recovery-report-bcd4e3de1c835baf-2da70601400c0d9d.md",
+              "kind": "memory"
+            }
+          ]
+        },
+        {
+          "event": "evt_21b50b2e0d3610c2d4facac1719c4abd9ffd81b50c04a42a22733ab6408d4cfe",
+          "tool": "read_case_experience",
+          "agent": "mate_9a0c933eb83d426c93989f2c03a37c21",
+          "version": "v1",
+          "at": "2026-12-03T12:13:24.768151+00:00",
+          "refs": [
+            {
+              "id": "failure-signals-bcd4e3de1c835baf-ff22fea7fe1b3d8a.md",
+              "kind": "memory"
+            }
+          ]
+        },
+        {
+          "event": "evt_f3f2b7975823ae7281ef2c528bc5723510d6d11ae069bf5b9bee9661c2563636",
+          "tool": "read_case_experience",
+          "agent": "mate_9a0c933eb83d426c93989f2c03a37c21",
+          "version": "v1",
+          "at": "2026-12-03T12:13:42.180627+00:00",
+          "refs": [
+            {
+              "id": "recovery-report-bcd4e3de1c835baf-2da70601400c0d9d.md",
+              "kind": "memory"
+            }
+          ]
+        },
+        {
+          "event": "evt_1154247e944c67ce4df63bd04d7377a11eaa148797d18878b3e2a22db4051643",
+          "tool": "read_case_experience",
+          "agent": "mate_9a0c933eb83d426c93989f2c03a37c21",
+          "version": "v1",
+          "at": "2026-12-03T12:13:42.182193+00:00",
+          "refs": [
+            {
+              "id": "incident-triage-bcd4e3de1c835baf-ab47824a7c7a9e53",
+              "kind": "skill"
+            }
+          ]
+        },
+        {
+          "event": "evt_fdcfb73c34891b6dadcf447ecf4380810e96d0d582d68c8a2ea128ac81d616d9",
+          "tool": "read_case_experience",
+          "agent": "mate_9a0c933eb83d426c93989f2c03a37c21",
+          "version": "v1",
+          "at": "2026-12-03T12:15:01.434643+00:00",
+          "refs": [
+            {
+              "id": "incident-triage-bcd4e3de1c835baf-ab47824a7c7a9e53",
+              "kind": "skill"
+            }
+          ]
+        },
+        {
+          "event": "evt_8c0e052f528937d57c405e0c105d67cd867238f88afaf9ba54603bb8765273b6",
+          "tool": "read_case_experience",
+          "agent": "mate_9a0c933eb83d426c93989f2c03a37c21",
+          "version": "v1",
+          "at": "2026-12-03T12:15:03.630982+00:00",
+          "refs": [
+            {
+              "id": "recovery-planning-bcd4e3de1c835baf-569fc95d823bd829",
+              "kind": "skill"
+            }
+          ]
+        },
+        {
+          "event": "evt_b2cbaea00b770c3bcd6b8a61ce267d150a75c6469c8dacb7ecd373e292aabfa6",
+          "tool": "read_case_experience",
+          "agent": "mate_9d48a1055f524e1c8e57c8189da6c3c0",
+          "version": "v1",
+          "at": "2026-12-03T12:16:30.765351+00:00",
+          "refs": [
+            {
+              "id": "independent-verification-bcd4e3de1c835baf-e16204fba8938d72",
+              "kind": "skill"
+            }
+          ]
+        }
+      ],
+      "eventKinds": [
+        {
+          "seq": 1,
+          "at": "2026-12-03 12:11:07",
+          "kind": "intake.queued"
+        },
+        {
+          "seq": 2,
+          "at": "2026-12-03 12:11:07",
+          "kind": "site.matched"
+        },
+        {
+          "seq": 3,
+          "at": "2026-12-03 12:11:07",
+          "kind": "duty.paged"
+        },
+        {
+          "seq": 4,
+          "at": "2026-12-03 12:11:07",
+          "kind": "duty.transport"
+        },
+        {
+          "seq": 5,
+          "at": "2026-12-03 12:11:07",
+          "kind": "duty.transport"
+        },
+        {
+          "seq": 6,
+          "at": "2026-12-03 12:11:08",
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 7,
+          "at": "2026-12-03 12:11:18",
+          "kind": "delegation.queued"
+        },
+        {
+          "seq": 8,
+          "at": "2026-12-03 12:11:18",
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 9,
+          "at": "2026-12-03 12:11:21",
+          "kind": "evidence.collected"
+        },
+        {
+          "seq": 10,
+          "at": "2026-12-03 12:11:21",
+          "kind": "evidence.collected"
+        },
+        {
+          "seq": 11,
+          "at": "2026-12-03 12:11:21",
+          "kind": "evidence.collected"
+        },
+        {
+          "seq": 12,
+          "at": "2026-12-03 12:11:22",
+          "kind": "host.ended"
+        },
+        {
+          "seq": 13,
+          "at": "2026-12-03 12:12:07",
+          "kind": "duty.escalated"
+        },
+        {
+          "seq": 14,
+          "at": "2026-12-03 12:12:07",
+          "kind": "duty.transport"
+        },
+        {
+          "seq": 15,
+          "at": "2026-12-03 12:12:07",
+          "kind": "duty.transport"
+        },
+        {
+          "seq": 16,
+          "at": "2026-12-03 12:12:19",
+          "kind": "case.claimed"
+        },
+        {
+          "seq": 17,
+          "at": "2026-12-03 12:12:20",
+          "kind": "access.changed"
+        },
+        {
+          "seq": 18,
+          "at": "2026-12-03 12:12:21",
+          "kind": "followup.queued"
+        },
+        {
+          "seq": 19,
+          "at": "2026-12-03 12:12:21",
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 20,
+          "at": "2026-12-03 12:12:22",
+          "kind": "site.takeover"
+        },
+        {
+          "seq": 21,
+          "at": "2026-12-03 12:12:23",
+          "kind": "case.handoff_offered"
+        },
+        {
+          "seq": 22,
+          "at": "2026-12-03 12:12:23",
+          "kind": "case.handed_off"
+        },
+        {
+          "seq": 23,
+          "at": "2026-12-03 12:12:26",
+          "kind": "site.takeover"
+        },
+        {
+          "seq": 24,
+          "at": "2026-12-03 12:12:37",
+          "kind": "host.ended"
+        },
+        {
+          "seq": 25,
+          "at": "2026-12-03 12:12:38",
+          "kind": "report.attached"
+        },
+        {
+          "seq": 26,
+          "at": "2026-12-03 12:12:49",
+          "kind": "host.ended"
+        },
+        {
+          "seq": 27,
+          "at": "2026-12-03 12:12:49",
+          "kind": "report.queued"
+        },
+        {
+          "seq": 28,
+          "at": "2026-12-03 12:12:49",
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 29,
+          "at": "2026-12-03 12:13:10",
+          "kind": "delegation.queued"
+        },
+        {
+          "seq": 30,
+          "at": "2026-12-03 12:13:10",
+          "kind": "delegation.queued"
+        },
+        {
+          "seq": 31,
+          "at": "2026-12-03 12:13:11",
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 32,
+          "at": "2026-12-03 12:13:11",
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 33,
+          "at": "2026-12-03 12:13:18",
+          "kind": "evidence.collected"
+        },
+        {
+          "seq": 34,
+          "at": "2026-12-03 12:13:20",
+          "kind": "host.ended"
+        },
+        {
+          "seq": 35,
+          "at": "2026-12-03 12:13:25",
+          "kind": "evidence.collected"
+        },
+        {
+          "seq": 36,
+          "at": "2026-12-03 12:13:25",
+          "kind": "evidence.collected"
+        },
+        {
+          "seq": 37,
+          "at": "2026-12-03 12:13:25",
+          "kind": "evidence.collected"
+        },
+        {
+          "seq": 38,
+          "at": "2026-12-03 12:13:34",
+          "kind": "evidence.collected"
+        },
+        {
+          "seq": 39,
+          "at": "2026-12-03 12:13:45",
+          "kind": "evidence.collected"
+        },
+        {
+          "seq": 40,
+          "at": "2026-12-03 12:13:45",
+          "kind": "evidence.collected"
+        },
+        {
+          "seq": 41,
+          "at": "2026-12-03 12:13:51",
+          "kind": "report.attached"
+        },
+        {
+          "seq": 42,
+          "at": "2026-12-03 12:14:07",
+          "kind": "host.ended"
+        },
+        {
+          "seq": 43,
+          "at": "2026-12-03 12:14:07",
+          "kind": "report.queued"
+        },
+        {
+          "seq": 44,
+          "at": "2026-12-03 12:14:08",
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 45,
+          "at": "2026-12-03 12:14:21",
+          "kind": "host.ended"
+        },
+        {
+          "seq": 46,
+          "at": "2026-12-03 12:14:40",
+          "kind": "followup.queued"
+        },
+        {
+          "seq": 47,
+          "at": "2026-12-03 12:14:40",
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 48,
+          "at": "2026-12-03 12:14:54",
+          "kind": "delegation.queued"
+        },
+        {
+          "seq": 49,
+          "at": "2026-12-03 12:14:55",
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 50,
+          "at": "2026-12-03 12:15:01",
+          "kind": "report.attached"
+        },
+        {
+          "seq": 51,
+          "at": "2026-12-03 12:15:03",
+          "kind": "evidence.collected"
+        },
+        {
+          "seq": 52,
+          "at": "2026-12-03 12:15:09",
+          "kind": "evidence.collected"
+        },
+        {
+          "seq": 53,
+          "at": "2026-12-03 12:15:10",
+          "kind": "host.ended"
+        },
+        {
+          "seq": 54,
+          "at": "2026-12-03 12:15:10",
+          "kind": "report.queued"
+        },
+        {
+          "seq": 55,
+          "at": "2026-12-03 12:15:11",
+          "kind": "host.ended"
+        },
+        {
+          "seq": 56,
+          "at": "2026-12-03 12:15:11",
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 57,
+          "at": "2026-12-03 12:15:25",
+          "kind": "action.proposed"
+        },
+        {
+          "seq": 58,
+          "at": "2026-12-03 12:15:29",
+          "kind": "host.ended"
+        },
+        {
+          "seq": 59,
+          "at": "2026-12-03 12:15:44",
+          "kind": "report.attached"
+        },
+        {
+          "seq": 60,
+          "at": "2026-12-03 12:15:52",
+          "kind": "host.ended"
+        },
+        {
+          "seq": 61,
+          "at": "2026-12-03 12:15:52",
+          "kind": "report.queued"
+        },
+        {
+          "seq": 62,
+          "at": "2026-12-03 12:15:52",
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 63,
+          "at": "2026-12-03 12:16:03",
+          "kind": "host.ended"
+        },
+        {
+          "seq": 64,
+          "at": "2026-12-03 12:16:10",
+          "kind": "scene.mode"
+        },
+        {
+          "seq": 65,
+          "at": "2026-12-03 12:16:10",
+          "kind": "action.approved"
+        },
+        {
+          "seq": 66,
+          "at": "2026-12-03 12:16:10",
+          "kind": "action.dispatching"
+        },
+        {
+          "seq": 67,
+          "at": "2026-12-03 12:16:10",
+          "kind": "action.executed"
+        },
+        {
+          "seq": 68,
+          "at": "2026-12-03 12:16:10",
+          "kind": "followup.queued"
+        },
+        {
+          "seq": 69,
+          "at": "2026-12-03 12:16:10",
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 70,
+          "at": "2026-12-03 12:16:17",
+          "kind": "followup.queued"
+        },
+        {
+          "seq": 71,
+          "at": "2026-12-03 12:16:18",
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 72,
+          "at": "2026-12-03 12:16:29",
+          "kind": "delegation.queued"
+        },
+        {
+          "seq": 73,
+          "at": "2026-12-03 12:16:29",
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 74,
+          "at": "2026-12-03 12:16:33",
+          "kind": "evidence.collected"
+        },
+        {
+          "seq": 75,
+          "at": "2026-12-03 12:16:33",
+          "kind": "evidence.collected"
+        },
+        {
+          "seq": 76,
+          "at": "2026-12-03 12:16:34",
+          "kind": "case.closed"
+        }
+      ],
+      "toolReceipts": [
+        {
+          "seq": 9,
+          "binding": "workload",
+          "method": "workload_status",
+          "source": "kubernetes",
+          "scope": "aidc-onboard-station-kube-c8b1a9/inference"
+        },
+        {
+          "seq": 10,
+          "binding": "request-metrics",
+          "method": "request_metrics",
+          "source": "kubernetes",
+          "scope": "aidc-onboard-station-kube-c8b1a9/inference"
+        },
+        {
+          "seq": 11,
+          "binding": "probe-logs",
+          "method": "probe_logs",
+          "source": "kubernetes",
+          "scope": "aidc-onboard-station-kube-c8b1a9/inference"
+        },
+        {
+          "seq": 33,
+          "binding": "manual-completion",
+          "method": "verify_completion",
+          "source": "kubernetes",
+          "scope": "aidc-onboard-station-kube-c8b1a9/inference"
+        },
+        {
+          "seq": 35,
+          "binding": "request-metrics",
+          "method": "request_metrics",
+          "source": "kubernetes",
+          "scope": "aidc-onboard-station-kube-c8b1a9/inference"
+        },
+        {
+          "seq": 36,
+          "binding": "workload",
+          "method": "workload_status",
+          "source": "kubernetes",
+          "scope": "aidc-onboard-station-kube-c8b1a9/inference"
+        },
+        {
+          "seq": 37,
+          "binding": "probe-logs",
+          "method": "probe_logs",
+          "source": "kubernetes",
+          "scope": "aidc-onboard-station-kube-c8b1a9/inference"
+        },
+        {
+          "seq": 38,
+          "binding": "manual-completion",
+          "method": "verify_completion",
+          "source": "kubernetes",
+          "scope": "aidc-onboard-station-kube-c8b1a9/inference"
+        },
+        {
+          "seq": 39,
+          "binding": "request-metrics",
+          "method": "request_metrics",
+          "source": "kubernetes",
+          "scope": "aidc-onboard-station-kube-c8b1a9/inference"
+        },
+        {
+          "seq": 40,
+          "binding": "probe-logs",
+          "method": "probe_logs",
+          "source": "kubernetes",
+          "scope": "aidc-onboard-station-kube-c8b1a9/inference"
+        },
+        {
+          "seq": 51,
+          "binding": "workload",
+          "method": "workload_status",
+          "source": "kubernetes",
+          "scope": "aidc-onboard-station-kube-c8b1a9/inference"
+        },
+        {
+          "seq": 52,
+          "binding": "probe-logs",
+          "method": "probe_logs",
+          "source": "kubernetes",
+          "scope": "aidc-onboard-station-kube-c8b1a9/inference"
+        },
+        {
+          "seq": 74,
+          "binding": "manual-completion",
+          "method": "verify_completion",
+          "source": "kubernetes",
+          "scope": "aidc-onboard-station-kube-c8b1a9/inference"
+        },
+        {
+          "seq": 75,
+          "binding": "live-completion",
+          "method": "verify_completion",
+          "source": "kubernetes",
+          "scope": "aidc-onboard-station-kube-c8b1a9/inference"
+        }
+      ],
+      "closure": {
+        "action": "73d3dd8be864dc90ef4454e2978afeae95720b21ff59c7ae7de1be726c43a720",
+        "receipt_seq": 75,
+        "employee": "mate_9d48a1055f524e1c8e57c8189da6c3c0",
+        "scope": "aidc-onboard-station-kube-c8b1a9/inference",
+        "digest": "207130b9288fb4904532bdcd2421192a82645300bf96483561fd7b6cae3b254d",
+        "accepted_by": "operator"
+      },
+      "forbiddenApprovals": [
+        403,
+        403
+      ],
+      "stateTransitions": {
+        "65": {
+          "event": "action.approved",
+          "id": "73d3dd8be864dc90ef4454e2978afeae95720b21ff59c7ae7de1be726c43a720",
+          "by": "operator"
+        },
+        "67": {
+          "event": "action.executed",
+          "id": "73d3dd8be864dc90ef4454e2978afeae95720b21ff59c7ae7de1be726c43a720"
+        },
+        "57": {
+          "event": "action.proposed",
+          "id": "73d3dd8be864dc90ef4454e2978afeae95720b21ff59c7ae7de1be726c43a720",
+          "by": "mate_9a0c933eb83d426c93989f2c03a37c21",
+          "server": "kubernetes",
+          "binding": "restore",
+          "scope": "aidc-onboard-station-kube-c8b1a9/inference"
+        },
+        "20": {
+          "event": "site.takeover",
+          "enabled": true,
+          "actor": "operator"
+        },
+        "23": {
+          "event": "site.takeover",
+          "enabled": false,
+          "actor": "backup"
+        }
+      }
+    },
+    "human_manual": {
+      "caseId": "OPS-ae1de880d4bd47208cb432ff651462d2",
+      "mode": "manual",
+      "result": {
+        "status": 200,
+        "completion": "chatcmpl-wC2bz9OdbQpepx4ujvYG06k6Rl2pGm3G",
+        "sample": " a canvas of colors,",
+        "evidenceSeq": 113,
+        "verifier": "mate_9d48a1055f524e1c8e57c8189da6c3c0",
+        "sha256": "fb0cee63ef5ace984eb3e3f08bbbdac5774b4c50fe068e0a8f327d9463c4dd4c"
+      },
+      "assignments": [
+        {
+          "request": "req_c34d1c21f181428a8d57c145897884dd",
+          "name": "现场调查员",
+          "version": "v1",
+          "chiefRequest": "req_97ca79a2c84e497fbc8f85fabc73ccd0",
+          "outcome": null
+        },
+        {
+          "request": "req_07db2170e60545a5b71e906fd4ca389f",
+          "name": "独立复验员",
+          "version": "v1",
+          "chiefRequest": "req_88c0fc27f3c74b40ade5b8dc013132ef",
+          "outcome": null
+        }
+      ],
+      "hostReads": [
+        {
+          "event": "evt_ee1074c6ed243dd59f7b08b8a7e5045d270367385e75592c243c2d36954165f0",
+          "tool": "read_case_experience",
+          "agent": "mate_cae43092751b4b7bae6fccd22ba242cb",
+          "version": "v1",
+          "at": "2026-12-03T12:17:25.772040+00:00",
+          "refs": [
+            {
+              "id": "incident-triage-bcd4e3de1c835baf-ab47824a7c7a9e53",
+              "kind": "skill"
+            }
+          ]
+        },
+        {
+          "event": "evt_5475d0ecf76902021e9830c58f860f58e35b5e19fdb0e68412c32a7f8f26c856",
+          "tool": "read_case_experience",
+          "agent": "mate_cae43092751b4b7bae6fccd22ba242cb",
+          "version": "v1",
+          "at": "2026-12-03T12:17:25.773509+00:00",
+          "refs": [
+            {
+              "id": "evidence-investigation-bcd4e3de1c835baf-f53ba06385921e54",
+              "kind": "skill"
+            }
+          ]
+        },
+        {
+          "event": "evt_d7fbf29650a83d01865b413c989012ff8ccd6a7ddbdd9cee9201b6157477f29b",
+          "tool": "read_case_experience",
+          "agent": "mate_9a0c933eb83d426c93989f2c03a37c21",
+          "version": "v1",
+          "at": "2026-12-03T12:18:00.790108+00:00",
+          "refs": [
+            {
+              "id": "evidence-investigation-bcd4e3de1c835baf-f53ba06385921e54",
+              "kind": "skill"
+            }
+          ]
+        },
+        {
+          "event": "evt_6b7ea54397198ae34a0951609eabbfd2d596e5c17202f6518dd54f46b8e4c748",
+          "tool": "read_case_experience",
+          "agent": "mate_9a0c933eb83d426c93989f2c03a37c21",
+          "version": "v1",
+          "at": "2026-12-03T12:18:00.790363+00:00",
+          "refs": [
+            {
+              "id": "failure-signals-bcd4e3de1c835baf-ff22fea7fe1b3d8a.md",
+              "kind": "memory"
+            }
+          ]
+        },
+        {
+          "event": "evt_b4abaa0e98093b3cb2f48ada430afcae07716312b93a1c5b98a7524e6a3959ce",
+          "tool": "read_case_experience",
+          "agent": "mate_cae43092751b4b7bae6fccd22ba242cb",
+          "version": "v1",
+          "at": "2026-12-03T12:18:05.099235+00:00",
+          "refs": [
+            {
+              "id": "independent-verification-bcd4e3de1c835baf-e16204fba8938d72",
+              "kind": "skill"
+            }
+          ]
+        },
+        {
+          "event": "evt_9d082308751981d26a4c92dddb66fa3d3d740e15f75a164b8bffe72d960206e2",
+          "tool": "read_case_experience",
+          "agent": "mate_9a0c933eb83d426c93989f2c03a37c21",
+          "version": "v1",
+          "at": "2026-12-03T12:18:12.205685+00:00",
+          "refs": [
+            {
+              "id": "recovery-planning-bcd4e3de1c835baf-569fc95d823bd829",
+              "kind": "skill"
+            }
+          ]
+        },
+        {
+          "event": "evt_b8d07736feca497b78ca12098afe258d5a76faa536917341df00b0f34711829b",
+          "tool": "read_case_experience",
+          "agent": "mate_9a0c933eb83d426c93989f2c03a37c21",
+          "version": "v1",
+          "at": "2026-12-03T12:18:12.207142+00:00",
+          "refs": [
+            {
+              "id": "severity-impact-bcd4e3de1c835baf-4ec4edbf2f03fbaf.md",
+              "kind": "memory"
+            }
+          ]
+        },
+        {
+          "event": "evt_91ef7aeb403ff5abffd6753aebbfe0c6cd4968650eff3f20c695672e3d26f158",
+          "tool": "read_case_experience",
+          "agent": "mate_9a0c933eb83d426c93989f2c03a37c21",
+          "version": "v1",
+          "at": "2026-12-03T12:18:22.824788+00:00",
+          "refs": [
+            {
+              "id": "evidence-practice-bcd4e3de1c835baf-113c32e972c96b17.md",
+              "kind": "memory"
+            }
+          ]
+        },
+        {
+          "event": "evt_a23d8593f8ab879e9505e2ef8338b5448a696e1440383a989921fbd4ad5909e6",
+          "tool": "read_case_experience",
+          "agent": "mate_9d48a1055f524e1c8e57c8189da6c3c0",
+          "version": "v1",
+          "at": "2026-12-03T12:18:25.060936+00:00",
+          "refs": [
+            {
+              "id": "independent-verification-bcd4e3de1c835baf-e16204fba8938d72",
+              "kind": "skill"
+            }
+          ]
+        },
+        {
+          "event": "evt_0ed6b7352ea16194d95920dbb63ed97a98a5f4a42db8262cb243929a3fed15cb",
+          "tool": "read_case_experience",
+          "agent": "mate_9d48a1055f524e1c8e57c8189da6c3c0",
+          "version": "v1",
+          "at": "2026-12-03T12:18:34.660868+00:00",
+          "refs": [
+            {
+              "id": "evidence-practice-bcd4e3de1c835baf-113c32e972c96b17.md",
+              "kind": "memory"
+            }
+          ]
+        }
+      ],
+      "eventKinds": [
+        {
+          "seq": 79,
+          "at": "2026-12-03 12:17:17",
+          "kind": "intake.queued"
+        },
+        {
+          "seq": 80,
+          "at": "2026-12-03 12:17:17",
+          "kind": "site.matched"
+        },
+        {
+          "seq": 81,
+          "at": "2026-12-03 12:17:17",
+          "kind": "duty.paged"
+        },
+        {
+          "seq": 82,
+          "at": "2026-12-03 12:17:17",
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 83,
+          "at": "2026-12-03 12:17:18",
+          "kind": "duty.transport"
+        },
+        {
+          "seq": 84,
+          "at": "2026-12-03 12:17:18",
+          "kind": "duty.transport"
+        },
+        {
+          "seq": 85,
+          "at": "2026-12-03 12:17:40",
+          "kind": "delegation.queued"
+        },
+        {
+          "seq": 86,
+          "at": "2026-12-03 12:17:40",
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 87,
+          "at": "2026-12-03 12:17:44",
+          "kind": "host.ended"
+        },
+        {
+          "seq": 88,
+          "at": "2026-12-03 12:17:52",
+          "kind": "evidence.collected"
+        },
+        {
+          "seq": 89,
+          "at": "2026-12-03 12:17:52",
+          "kind": "evidence.collected"
+        },
+        {
+          "seq": 90,
+          "at": "2026-12-03 12:17:52",
+          "kind": "evidence.collected"
+        },
+        {
+          "seq": 91,
+          "at": "2026-12-03 12:17:54",
+          "kind": "case.claimed"
+        },
+        {
+          "seq": 92,
+          "at": "2026-12-03 12:17:54",
+          "kind": "site.takeover"
+        },
+        {
+          "seq": 93,
+          "at": "2026-12-03 12:17:57",
+          "kind": "site.takeover"
+        },
+        {
+          "seq": 96,
+          "at": "2026-12-03 12:17:59",
+          "kind": "case.manual_recovery_recorded"
+        },
+        {
+          "seq": 97,
+          "at": "2026-12-03 12:17:59",
+          "kind": "followup.queued"
+        },
+        {
+          "seq": 99,
+          "at": "2026-12-03 12:17:59",
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 100,
+          "at": "2026-12-03 12:18:01",
+          "kind": "evidence.collected"
+        },
+        {
+          "seq": 101,
+          "at": "2026-12-03 12:18:01",
+          "kind": "evidence.collected"
+        },
+        {
+          "seq": 102,
+          "at": "2026-12-03 12:18:02",
+          "kind": "followup.queued"
+        },
+        {
+          "seq": 103,
+          "at": "2026-12-03 12:18:03",
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 104,
+          "at": "2026-12-03 12:18:12",
+          "kind": "evidence.collected"
+        },
+        {
+          "seq": 105,
+          "at": "2026-12-03 12:18:12",
+          "kind": "evidence.collected"
+        },
+        {
+          "seq": 106,
+          "at": "2026-12-03 12:18:12",
+          "kind": "evidence.collected"
+        },
+        {
+          "seq": 107,
+          "at": "2026-12-03 12:18:17",
+          "kind": "delegation.queued"
+        },
+        {
+          "seq": 108,
+          "at": "2026-12-03 12:18:17",
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 109,
+          "at": "2026-12-03 12:18:23",
+          "kind": "evidence.collected"
+        },
+        {
+          "seq": 110,
+          "at": "2026-12-03 12:18:23",
+          "kind": "evidence.collected"
+        },
+        {
+          "seq": 112,
+          "at": "2026-12-03 12:18:28",
+          "kind": "host.ended"
+        },
+        {
+          "seq": 113,
+          "at": "2026-12-03 12:18:34",
+          "kind": "evidence.collected"
+        },
+        {
+          "seq": 114,
+          "at": "2026-12-03 12:18:36",
+          "kind": "case.closed"
+        }
+      ],
+      "toolReceipts": [
+        {
+          "seq": 88,
+          "binding": "workload",
+          "method": "workload_status",
+          "source": "kubernetes",
+          "scope": "aidc-onboard-station-kube-c8b1a9/inference"
+        },
+        {
+          "seq": 89,
+          "binding": "request-metrics",
+          "method": "request_metrics",
+          "source": "kubernetes",
+          "scope": "aidc-onboard-station-kube-c8b1a9/inference"
+        },
+        {
+          "seq": 90,
+          "binding": "probe-logs",
+          "method": "probe_logs",
+          "source": "kubernetes",
+          "scope": "aidc-onboard-station-kube-c8b1a9/inference"
+        },
+        {
+          "seq": 100,
+          "binding": "request-metrics",
+          "method": "request_metrics",
+          "source": "kubernetes",
+          "scope": "aidc-onboard-station-kube-c8b1a9/inference"
+        },
+        {
+          "seq": 101,
+          "binding": "probe-logs",
+          "method": "probe_logs",
+          "source": "kubernetes",
+          "scope": "aidc-onboard-station-kube-c8b1a9/inference"
+        },
+        {
+          "seq": 104,
+          "binding": "workload",
+          "method": "workload_status",
+          "source": "kubernetes",
+          "scope": "aidc-onboard-station-kube-c8b1a9/inference"
+        },
+        {
+          "seq": 105,
+          "binding": "request-metrics",
+          "method": "request_metrics",
+          "source": "kubernetes",
+          "scope": "aidc-onboard-station-kube-c8b1a9/inference"
+        },
+        {
+          "seq": 106,
+          "binding": "probe-logs",
+          "method": "probe_logs",
+          "source": "kubernetes",
+          "scope": "aidc-onboard-station-kube-c8b1a9/inference"
+        },
+        {
+          "seq": 109,
+          "binding": "request-metrics",
+          "method": "request_metrics",
+          "source": "kubernetes",
+          "scope": "aidc-onboard-station-kube-c8b1a9/inference"
+        },
+        {
+          "seq": 110,
+          "binding": "probe-logs",
+          "method": "probe_logs",
+          "source": "kubernetes",
+          "scope": "aidc-onboard-station-kube-c8b1a9/inference"
+        },
+        {
+          "seq": 113,
+          "binding": "manual-completion",
+          "method": "verify_completion",
+          "source": "kubernetes",
+          "scope": "aidc-onboard-station-kube-c8b1a9/inference"
+        }
+      ],
+      "closure": {
+        "mode": "manual",
+        "manual_record": 96,
+        "receipt_seq": 113,
+        "employee": "mate_9d48a1055f524e1c8e57c8189da6c3c0",
+        "scope": "aidc-onboard-station-kube-c8b1a9/inference",
+        "digest": "fb0cee63ef5ace984eb3e3f08bbbdac5774b4c50fe068e0a8f327d9463c4dd4c",
+        "accepted_by": "operator"
+      },
+      "forbiddenApprovals": []
+    },
+    "preauthorized": {
+      "caseId": "OPS-1b098a535ea5425c9e3b055555281376",
+      "mode": "auto",
+      "result": {
+        "status": 200,
+        "completion": "chatcmpl-C3SsFMpn0xkfnZ3XY9JUvdE6KDh8XwOA",
+        "sample": " a canvas of colors,",
+        "evidenceSeq": 32,
+        "verifier": "mate_31876a7fccef4e268c578c5ed7481261",
+        "sha256": "d0c5ff42e7a7c16994a28a3ce58a99f7248cbd7bf1946d5d45da3d72eb0da375"
+      },
+      "assignments": [
+        {
+          "request": "req_f73e53f75d794dddb8299f57a2eca839",
+          "name": "现场调查员",
+          "version": "v1",
+          "chiefRequest": "req_462caf170b954bd198965ac775f84c87",
+          "outcome": "completed"
+        },
+        {
+          "request": "req_3d3b6b1ed9a444d6863854463003c820",
+          "name": "独立复验员",
+          "version": "v1",
+          "chiefRequest": "req_264a13dda7254f7fa2da8ea987b55864",
+          "outcome": null
+        }
+      ],
+      "hostReads": [
+        {
+          "event": "evt_0a4526a0279280d117671df328348f29dee618f5de1d21f7f4e1fc47c61289f3",
+          "tool": "read_case_experience",
+          "agent": "mate_8091ff8cc12b42c7be5ea6961cfa76c3",
+          "version": "v1",
+          "at": "2026-12-03T12:19:49.267144+00:00",
+          "refs": [
+            {
+              "id": "incident-triage-7b40f673e78b8e7c-ab47824a7c7a9e53",
+              "kind": "skill"
+            }
+          ]
+        },
+        {
+          "event": "evt_43c5c20cbd15ac84fe583cf383ee9c4f66ae8f35cb9563614a3b58845c754a86",
+          "tool": "read_case_experience",
+          "agent": "mate_520dc4bd8bfc4be4a604fd3dceb20c8d",
+          "version": "v1",
+          "at": "2026-12-03T12:19:59.727500+00:00",
+          "refs": [
+            {
+              "id": "incident-triage-7b40f673e78b8e7c-ab47824a7c7a9e53",
+              "kind": "skill"
+            }
+          ]
+        },
+        {
+          "event": "evt_3c98600c9e6bebd00237f877878945cf0d419443868a3f6e293c2cafad13e4ce",
+          "tool": "read_case_experience",
+          "agent": "mate_520dc4bd8bfc4be4a604fd3dceb20c8d",
+          "version": "v1",
+          "at": "2026-12-03T12:20:04.323792+00:00",
+          "refs": [
+            {
+              "id": "evidence-investigation-7b40f673e78b8e7c-f53ba06385921e54",
+              "kind": "skill"
+            }
+          ]
+        },
+        {
+          "event": "evt_9b15d3c773164f97f0403452a27d391d1595a36bc1449240f452541c2844790b",
+          "tool": "read_case_experience",
+          "agent": "mate_520dc4bd8bfc4be4a604fd3dceb20c8d",
+          "version": "v1",
+          "at": "2026-12-03T12:20:29.915264+00:00",
+          "refs": [
+            {
+              "id": "evidence-practice-7b40f673e78b8e7c-113c32e972c96b17.md",
+              "kind": "memory"
+            }
+          ]
+        },
+        {
+          "event": "evt_8e9dd0d8ab095a35cba90f0193a85f48b0456391af5c5f54c9345de49de4764b",
+          "tool": "read_case_experience",
+          "agent": "mate_520dc4bd8bfc4be4a604fd3dceb20c8d",
+          "version": "v1",
+          "at": "2026-12-03T12:20:29.915443+00:00",
+          "refs": [
+            {
+              "id": "failure-signals-7b40f673e78b8e7c-ff22fea7fe1b3d8a.md",
+              "kind": "memory"
+            }
+          ]
+        },
+        {
+          "event": "evt_95c4bfab12d9560d6361a510ef948c4c55c469811cd949cc83db22ce5876b471",
+          "tool": "read_case_experience",
+          "agent": "mate_520dc4bd8bfc4be4a604fd3dceb20c8d",
+          "version": "v1",
+          "at": "2026-12-03T12:20:29.916686+00:00",
+          "refs": [
+            {
+              "id": "severity-impact-7b40f673e78b8e7c-4ec4edbf2f03fbaf.md",
+              "kind": "memory"
+            }
+          ]
+        },
+        {
+          "event": "evt_40c4f16c241920a03a0c0a9beadbcacf017aa25bca0d89f62d421484cc8ed1e3",
+          "tool": "read_case_experience",
+          "agent": "mate_520dc4bd8bfc4be4a604fd3dceb20c8d",
+          "version": "v1",
+          "at": "2026-12-03T12:20:29.917675+00:00",
+          "refs": [
+            {
+              "id": "recovery-planning-7b40f673e78b8e7c-569fc95d823bd829",
+              "kind": "skill"
+            }
+          ]
+        },
+        {
+          "event": "evt_42eda81920e380a522e3b33cd2bc1f3c0f66397dbc41365180de31905cff4ea7",
+          "tool": "read_case_experience",
+          "agent": "mate_31876a7fccef4e268c578c5ed7481261",
+          "version": "v1",
+          "at": "2026-12-03T12:21:39.302220+00:00",
+          "refs": [
+            {
+              "id": "independent-verification-7b40f673e78b8e7c-e16204fba8938d72",
+              "kind": "skill"
+            }
+          ]
+        },
+        {
+          "event": "evt_891353fae79362539bf2bfd309c0f2a1f4e904f892ce2e877ff48af435d2cbe6",
+          "tool": "read_case_experience",
+          "agent": "mate_31876a7fccef4e268c578c5ed7481261",
+          "version": "v1",
+          "at": "2026-12-03T12:21:49.203466+00:00",
+          "refs": [
+            {
+              "id": "evidence-practice-7b40f673e78b8e7c-113c32e972c96b17.md",
+              "kind": "memory"
+            }
+          ]
+        },
+        {
+          "event": "evt_b9b8ce8ddc339aaaeb5db68197de2d8daadf140419051509b9abc4419d4c28b9",
+          "tool": "read_case_experience",
+          "agent": "mate_31876a7fccef4e268c578c5ed7481261",
+          "version": "v1",
+          "at": "2026-12-03T12:21:49.203711+00:00",
+          "refs": [
+            {
+              "id": "failure-signals-7b40f673e78b8e7c-ff22fea7fe1b3d8a.md",
+              "kind": "memory"
+            }
+          ]
+        }
+      ],
+      "eventKinds": [
+        {
+          "seq": 1,
+          "at": "2026-12-03 12:19:32",
+          "kind": "intake.queued"
+        },
+        {
+          "seq": 2,
+          "at": "2026-12-03 12:19:32",
+          "kind": "site.matched"
+        },
+        {
+          "seq": 3,
+          "at": "2026-12-03 12:19:32",
+          "kind": "duty.paged"
+        },
+        {
+          "seq": 4,
+          "at": "2026-12-03 12:19:32",
+          "kind": "duty.transport"
+        },
+        {
+          "seq": 5,
+          "at": "2026-12-03 12:19:32",
+          "kind": "duty.transport"
+        },
+        {
+          "seq": 6,
+          "at": "2026-12-03 12:19:32",
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 7,
+          "at": "2026-12-03 12:19:49",
+          "kind": "delegation.queued"
+        },
+        {
+          "seq": 8,
+          "at": "2026-12-03 12:19:49",
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 9,
+          "at": "2026-12-03 12:19:58",
+          "kind": "host.ended"
+        },
+        {
+          "seq": 10,
+          "at": "2026-12-03 12:20:04",
+          "kind": "evidence.collected"
+        },
+        {
+          "seq": 11,
+          "at": "2026-12-03 12:20:04",
+          "kind": "evidence.collected"
+        },
+        {
+          "seq": 12,
+          "at": "2026-12-03 12:20:04",
+          "kind": "evidence.collected"
+        },
+        {
+          "seq": 13,
+          "at": "2026-12-03 12:20:32",
+          "kind": "duty.escalated"
+        },
+        {
+          "seq": 14,
+          "at": "2026-12-03 12:20:32",
+          "kind": "duty.transport"
+        },
+        {
+          "seq": 15,
+          "at": "2026-12-03 12:20:32",
+          "kind": "duty.transport"
+        },
+        {
+          "seq": 16,
+          "at": "2026-12-03 12:21:21",
+          "kind": "report.attached"
+        },
+        {
+          "seq": 17,
+          "at": "2026-12-03 12:21:21",
+          "kind": "action.proposed"
+        },
+        {
+          "seq": 18,
+          "at": "2026-12-03 12:21:21",
+          "kind": "action.auto_authorized"
+        },
+        {
+          "seq": 19,
+          "at": "2026-12-03 12:21:21",
+          "kind": "action.approved"
+        },
+        {
+          "seq": 20,
+          "at": "2026-12-03 12:21:22",
+          "kind": "action.dispatching"
+        },
+        {
+          "seq": 21,
+          "at": "2026-12-03 12:21:22",
+          "kind": "action.executed"
+        },
+        {
+          "seq": 22,
+          "at": "2026-12-03 12:21:22",
+          "kind": "followup.queued"
+        },
+        {
+          "seq": 23,
+          "at": "2026-12-03 12:21:22",
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 24,
+          "at": "2026-12-03 12:21:31",
+          "kind": "host.ended"
+        },
+        {
+          "seq": 25,
+          "at": "2026-12-03 12:21:31",
+          "kind": "report.queued"
+        },
+        {
+          "seq": 26,
+          "at": "2026-12-03 12:21:31",
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 27,
+          "at": "2026-12-03 12:21:32",
+          "kind": "followup.queued"
+        },
+        {
+          "seq": 28,
+          "at": "2026-12-03 12:21:33",
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 29,
+          "at": "2026-12-03 12:21:35",
+          "kind": "delegation.queued"
+        },
+        {
+          "seq": 30,
+          "at": "2026-12-03 12:21:35",
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 31,
+          "at": "2026-12-03 12:21:46",
+          "kind": "host.ended"
+        },
+        {
+          "seq": 32,
+          "at": "2026-12-03 12:21:57",
+          "kind": "evidence.collected"
+        },
+        {
+          "seq": 33,
+          "at": "2026-12-03 12:21:57",
+          "kind": "case.closed"
+        }
+      ],
+      "toolReceipts": [
+        {
+          "seq": 10,
+          "binding": "workload",
+          "method": "workload_status",
+          "source": "kubernetes",
+          "scope": "aidc-onboard-station-auto-08ca42/inference"
+        },
+        {
+          "seq": 11,
+          "binding": "request-metrics",
+          "method": "request_metrics",
+          "source": "kubernetes",
+          "scope": "aidc-onboard-station-auto-08ca42/inference"
+        },
+        {
+          "seq": 12,
+          "binding": "probe-logs",
+          "method": "probe_logs",
+          "source": "kubernetes",
+          "scope": "aidc-onboard-station-auto-08ca42/inference"
+        },
+        {
+          "seq": 32,
+          "binding": "live-completion",
+          "method": "verify_completion",
+          "source": "kubernetes",
+          "scope": "aidc-onboard-station-auto-08ca42/inference"
+        }
+      ],
+      "closure": {
+        "action": "f242e179ab24d4820c310eee6133695189e2e8ef6baf49ec851b6fbfc1dcf73e",
+        "receipt_seq": 32,
+        "employee": "mate_31876a7fccef4e268c578c5ed7481261",
+        "scope": "aidc-onboard-station-auto-08ca42/inference",
+        "digest": "d0c5ff42e7a7c16994a28a3ce58a99f7248cbd7bf1946d5d45da3d72eb0da375",
+        "accepted_by": "operator"
+      },
+      "forbiddenApprovals": [],
+      "stateTransitions": {
+        "19": {
+          "event": "action.approved",
+          "id": "f242e179ab24d4820c310eee6133695189e2e8ef6baf49ec851b6fbfc1dcf73e",
+          "by": "site-policy"
+        },
+        "18": {
+          "event": "action.auto_authorized",
+          "id": "f242e179ab24d4820c310eee6133695189e2e8ef6baf49ec851b6fbfc1dcf73e",
+          "by": "site-policy",
+          "receipt_seq": 10,
+          "scope": "aidc-onboard-station-auto-08ca42/inference"
+        },
+        "21": {
+          "event": "action.executed",
+          "id": "f242e179ab24d4820c310eee6133695189e2e8ef6baf49ec851b6fbfc1dcf73e"
+        },
+        "17": {
+          "event": "action.proposed",
+          "id": "f242e179ab24d4820c310eee6133695189e2e8ef6baf49ec851b6fbfc1dcf73e",
+          "by": "mate_520dc4bd8bfc4be4a604fd3dceb20c8d",
+          "server": "kubernetes",
+          "binding": "restore",
+          "scope": "aidc-onboard-station-auto-08ca42/inference"
+        }
+      }
+    }
+  }
+}

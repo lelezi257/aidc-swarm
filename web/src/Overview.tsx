@@ -1,6 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import {ArrowUpRight, Bell, Plus, Settings2, Workflow} from 'lucide-react';
 import {CaseSummary,caseTitle,Page,Stats,Status,TeamPreview} from './Workspace';
+import {WorkspaceInventory} from './WorkspaceInventory';
 import type {Worker} from './WorkerRole';
 type Ready={model:string;chief:boolean;workers:number;connectors:number;channel_bindings:number};
 type Notice={id:string;case_id:string;phase:string;state:string;deadline:number};
@@ -32,22 +33,22 @@ export function Overview({api,select,manage,navigate,cases,team,tasks,inbox,canE
   const visible=sorted.filter(c=>(filter==='全部'||filter==='我负责'&&c.mine||filter==='待人工处理'&&attention(c)||filter==='未结案'&&!c.closed||filter==='已结案'&&c.closed)
     &&[c.id,c.goal,c.owner,...c.scope].join(' ').toLowerCase().includes(search.toLowerCase().trim()));
   const stamp=(c:CaseSummary)=>Math.max(0,Math.floor((Date.now()-Date.parse(c.opened?.replace(' ','T')+'Z'))/60000));
-  const setup=<div className="setup-links">{[['models','连接模型',readiness?.model==='missing'?'待配置凭据':'检查模型连接'],['team','发布员工',readyCount()],['site','接入现场',String(readiness?.connectors??0)+' 个 MCP 服务']].map(([k,title,desc])=><button key={k} onClick={()=>navigate(k as Page)}><b>{title}</b><small>{desc}</small></button>)}</div>;
-  function readyCount(){return (readiness?.chief?'总控已启用':'总控待启用')+' · '+(readiness?.workers??0)+' 位专项员工';}
+  const setup=<div className="setup-links"><button className="primary" onClick={()=>navigate('initialization')}>
+    <b>站点初始化</b><small>编辑默认模板 · 保存并启用</small></button></div>;
   function rows(items:CaseSummary[]){return items.map(c=><button className="case-row" key={c.id} onClick={()=>select(c.id)} title={c.goal}>
     <span className="case-meta"><code>{c.id.slice(0,12)}</code><Status c={c}/></span><strong>{caseTitle(c.goal)}</strong>
     <small>涉及对象 · {c.scope.join('、')||'待核实'}　工单已开 · {Number.isFinite(stamp(c))?stamp(c)+' 分钟':'待核实'}</small>
     <small>等谁 · {c.handoff_to||c.reviewer||c.owner||c.duty_recipient||'待认领'}　下一步 · {nextAction(c)}</small>{!c.closed&&c.inaction&&<small>继续等待 · {c.inaction}</small>}</button>)}
   return <article className="board"><div className="page-head"><div><h1>{tasks?'运维任务':'全厂运行态势'}</h1><p>{tasks?'按工单追踪调查、处置和交班':'当班任务与待决策事件'}</p></div>
     {canEdit&&<button className="primary" onClick={()=>navigate('new')}><Plus/>发起任务</button>}</div>
-    {readiness&&readiness.model==='missing'&&<div className="notice"><Settings2/><b>站点待配置</b> HyperAgent 缺少可用模型。<button className="quiet" onClick={()=>navigate('models')}>查看准备情况 ›</button></div>}
+    {readiness&&readiness.model==='missing'&&<div className="notice"><Settings2/><b>站点待配置</b> HyperAgent 缺少可用模型。<button className="quiet" onClick={()=>navigate('initialization')}>打开初始化 ›</button></div>}
     <Stats values={[[ '待人工处理',cases.filter(attention).length ],['未结案',open.length],['已结案',cases.length-open.length]]}/>
     {inbox.length>0&&<section className="panel"><h2><Bell/>我的值班通知</h2>{inbox.slice(0,8).map(n=><button key={n.id} onClick={()=>select(n.case_id)}>{n.phase==='escalated'?'超时升级':n.phase==='fallback'?'无人排班 · 兜底通知':'主班通知'} · {n.case_id.slice(0,12)}<small>{deliveryState[n.state]||n.state} · 升级期限 {new Date(n.deadline*1000).toLocaleString()}</small></button>)}</section>}
     {!tasks&&<div className="board-grid"><section className="panel spotlight"><div className="panel-heading"><b>继续跟进</b><code>{first?.id.slice(0,12)}</code></div>
       <h2>{first?nextAction(first):'启用本站的第一项运维任务'}</h2><p>{first?caseTitle(first.goal):'由总控接单，专项员工按本站授权调查。'}</p>
       {first?<><Status c={first}/> <button className="primary" onClick={()=>select(first.id)}>打开调查现场 <ArrowUpRight/></button></>:manage?setup:<small>当前没有你可查看的工单。</small>}</section>
       <section className="panel"><div className="panel-heading"><h2>事件队列</h2><button className="quiet" onClick={()=>navigate('tasks')}>全部任务 ↗</button></div>{rows(sorted.slice(0,4))}{!sorted.length&&<p className="muted">尚未收到告警或人工委托。</p>}</section>
-      <TeamPreview team={team} manage={manage} go={()=>navigate('team')}/>{domains.length>0&&<section className="panel"><h2>全厂业务域</h2>{domains.map(d=>d.local?<button key={d.name} className="domain" onClick={()=>navigate('tasks')}><Workflow/>{d.name}</button>:<a key={d.name} className="domain" href={d.url} target="_blank" rel="noreferrer">{d.name} ↗</a>)}</section>}</div>}
+      <WorkspaceInventory api={api} manage={manage} configure={()=>navigate('site')} compact/><TeamPreview team={team} manage={manage} go={()=>navigate('team')}/>{domains.length>0&&<section className="panel"><h2>全厂业务域</h2>{domains.map(d=>d.local?<button key={d.name} className="domain" onClick={()=>navigate('tasks')}><Workflow/>{d.name}</button>:<a key={d.name} className="domain" href={d.url} target="_blank" rel="noreferrer">{d.name} ↗</a>)}</section>}</div>}
     {tasks&&<section className="panel"><div className="case-filters">{['全部','我负责','待人工处理','未结案','已结案'].map(f=><button key={f} aria-pressed={filter===f} onClick={()=>setFilter(f)}>{f}</button>)}</div>
       <input type="search" aria-label="查找工单" placeholder="搜索案号、现象、对象或负责人" value={search} onChange={e=>setSearch(e.target.value)}/>{rows(visible)}{!visible.length&&<p className="muted">没有匹配的工单。</p>}</section>}
     <output>{error}</output></article>;

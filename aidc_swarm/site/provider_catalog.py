@@ -143,3 +143,40 @@ def publish_pack(path, tenant, name, actor, config, pack, assignments):
                    "(tenant,name,version,revision,active,actor,assignments) VALUES(?,?,?,?,?,?,?)", published)
         db.execute("INSERT INTO provider_history "
                    "(tenant,name,version,revision,active,actor,assignments) VALUES(?,?,?,?,?,?,?)", published)
+
+
+def station_connection(path, tenant, name, actor, config, assignments):
+    """Only update rows owned by the station template, preserving other provider publications."""
+    if config is not None and (name in deployed_catalog(tenant) or name in _deployed_names(tenant)):
+        raise ValueError("该名称已被部署连接器使用，请填写独立的连接名称")
+    with closing(sqlite3.connect(path, timeout=10)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        prior = db.execute("SELECT c.pack,p.version,p.revision,p.active,p.assignments FROM pack_connections c "
+                           "LEFT JOIN provider_publications p USING(tenant,name) WHERE c.tenant=? AND c.name=?",
+                           (tenant, name)).fetchone()
+        if prior and prior[0] != "station-template":
+            if config is None:
+                return
+            raise ValueError("该名称由其他入口管理")
+        if config is None:
+            if not prior or not prior[3]:
+                return
+            version, assigned, active = prior[1], prior[4], 0
+        else:
+            version, assigned, active = digest(config), json.dumps(assignments, sort_keys=True), 1
+            if prior and (prior[1], prior[4], prior[3]) == (version, assigned, active):
+                return
+            db.execute("INSERT INTO pack_connections VALUES(?,?,?,?) "
+                       "ON CONFLICT(tenant,name) DO UPDATE SET config=excluded.config",
+                       (tenant, name, "station-template", json.dumps(config, ensure_ascii=False)))
+        update = (tenant, name, version, (prior[2] if prior and prior[2] else 0) + 1, active, actor, assigned)
+        db.execute("INSERT OR REPLACE INTO provider_publications "
+                   "(tenant,name,version,revision,active,actor,assignments) VALUES(?,?,?,?,?,?,?)", update)
+        db.execute("INSERT INTO provider_history "
+                   "(tenant,name,version,revision,active,actor,assignments) VALUES(?,?,?,?,?,?,?)", update)
+
+
+def _deployed_names(tenant):
+    from aidc_swarm.site.binding_rules import deployment
+
+    return deployment(tenant)

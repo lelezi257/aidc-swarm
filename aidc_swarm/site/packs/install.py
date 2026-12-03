@@ -2,18 +2,17 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from filelock import FileLock
 
 from aidc_swarm.agents.identity import CHIEF, PERSONA
 from aidc_swarm.host.models import ColleagueSettings
 from aidc_swarm.site import binding_rules, provider_catalog
+from aidc_swarm.site.connectors import approved_http_endpoint
 
 PACK_ROOT = Path(__file__).parent
 KUBERNETES = "kubernetes-inference"
@@ -28,23 +27,6 @@ def manifest():
         item["body"] = (root / item["file"]).read_text()
     value["digest"] = provider_catalog.digest(value)
     return value
-
-
-def endpoint(url: str, token: str = "") -> dict:
-    target = urlsplit(url)
-    if (target.scheme not in {"https", "http"} or not target.hostname or target.username or target.password
-            or target.query or target.fragment or not target.path or target.netloc != target.netloc.lower()):
-        raise ValueError("请填写站点许可的 MCP 服务地址")
-    origin = f"{target.scheme}://{target.netloc}"
-    allowed = {part.strip().rstrip("/") for part in os.getenv("AIDC_PACK_MCP_ORIGINS", "").split(",")}
-    if origin not in allowed or (target.scheme == "http" and target.hostname not in {"127.0.0.1", "localhost", "::1"}):
-        raise ValueError("MCP 主机未获站点许可，非本机地址须使用 HTTPS")
-    connection = {"transport": "streamable-http", "url": url}
-    if token:
-        if not re.fullmatch(r"AIDC_PACK_TOKEN_[A-Z0-9_]{1,48}", token) or not os.getenv(token):
-            raise ValueError("请选择已配置的连接凭据引用")
-        connection["header_env"] = {"Authorization": token}
-    return connection
 
 
 def draft(tenant, pack, *, name, candidate, url, token, namespace, service, alert_source, alert_name, enable_actions):
@@ -85,7 +67,7 @@ def draft(tenant, pack, *, name, candidate, url, token, namespace, service, aler
     else:
         if not SAFE_NAME.fullmatch(namespace) or not SAFE_NAME.fullmatch(service):
             raise ValueError("填写 Kubernetes 命名空间和服务名")
-        config = endpoint(url, token)
+        config = approved_http_endpoint(url, token)
         scope = f"{namespace}/{service}"
         alert = {"source": alert_source, "labels": {"namespace": namespace, "service": service, "alertname": alert_name}}
         config["reads"] = [

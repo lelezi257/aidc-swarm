@@ -8,7 +8,7 @@ export type CaseSummary = {id:string; goal:string; opened:string; unstaffed?:boo
   scope:string[]; evidence_count:number; active:number; handoff:boolean; unsettled:number; closed:boolean;
   has_execution:boolean; mine:boolean; owner:string|null};
 export type Entry = {seq:number;delivery:string;kind:string;at:string;payload:string};
-export type Page = 'home'|'tasks'|'scene'|'new'|'team'|'models'|'library'|'site'|'channels';
+export type Page = 'home'|'tasks'|'scene'|'new'|'team'|'models'|'library'|'site'|'channels'|'initialization';
 
 const groups = [
   {label:'中控', items:[{page:'home',label:'全厂总览',icon:LayoutDashboard}]},
@@ -20,12 +20,12 @@ export function readRoute(){
   const hash=location.hash.slice(1);
   if(/^case\/OPS-[a-f0-9]{32}$/.test(hash)) return {page:'scene' as Page,id:hash.slice(5)};
   const pages=groups.flatMap(g=>g.items.map(i=>String(i.page)));
-  return {page:(hash==='new'||hash==='channels'||pages.includes(hash)?hash:'home') as Page,id:''};
+  return {page:(hash==='new'||hash==='channels'||hash==='initialization'||pages.includes(hash)?hash:'home') as Page,id:''};
 }
 export function Brand(){return <span className="brand"><span className="brand-mark" aria-hidden="true">∧</span>AIDC Swarm</span>}
 export function Topbar({user,tenant,role,page,ask,takeover,toggle}:{user:string;tenant:string;role:string;page:Page;
   ask:()=>void;takeover?:()=>void;toggle:()=>void}){
-  const label=groups.flatMap(g=>g.items.map(i=>({page:i.page,label:i.label}))).find(i=>i.page===page)?.label || '发起任务';
+  const label=groups.flatMap(g=>g.items.map(i=>({page:i.page,label:i.label}))).find(i=>i.page===page)?.label || (page==='initialization'?'站点初始化':'发起任务');
   return <header className="topbar"><button data-testid="aidc-menu" className="mobile-menu" onClick={toggle} aria-label="导航"><Menu size={18}/></button>
     <Brand/><span className="tenant"><i/>{tenant}</span><span className="crumb">{label}</span>
     <div className="top-actions">{takeover&&<button onClick={takeover} data-testid="aidc-top-duty"><Shield/>人工接管</button>}
@@ -36,7 +36,7 @@ export function Navigation({page,go,open}:{page:Page;go:(p:Page)=>void;open:bool
   const items=groups.flatMap(group=>group.items.filter(item=>item.page!=='site').map(item=>({
     key:item.page, label:item.page==='models'?'设置':item.label, icon:<item.icon size={18} aria-hidden/>
   })));
-  return <SessionSidebar activeNav={page==='new'?'tasks':page==='site'||page==='channels'?'models':page}
+  return <SessionSidebar activeNav={page==='new'?'tasks':page==='site'||page==='channels'||page==='initialization'?'models':page}
     onNavigate={key=>go(key as Page)} onNewSession={()=>go('new')} open={open} applicationPlugins={items}
     logo={<span className="brand-mark">∧</span>} footer={<button className="icon-rail-nav-item"
     onClick={()=>location.reload()} data-testid="aidc-sign-out"><LogOut size={17}/>退出</button>}/>;

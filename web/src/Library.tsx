@@ -2,6 +2,7 @@ import React,{useEffect,useState} from 'react';
 type Api=(path:string,body?:unknown)=>Promise<any>;
 type Doc={ref:string;kind:string;name:string;summary:string;source:string};
 const t=(zh:string,en:string)=>document.documentElement.lang==='en'?en:zh;
+type Starter={id:string;kind:string;title:string;summary:string;body:string;source:string};
 type Selection={version:string;revision:number;refs:string[];unpublished:boolean};
 function Original({doc,older,api}:{doc:Doc;older:Doc[];api:Api}){
   const [show,setShow]=useState(false),[previous,pick]=useState('');
@@ -19,6 +20,8 @@ function Original({doc,older,api}:{doc:Doc;older:Doc[];api:Api}){
     {error?<output>{error}</output>:<pre>{content}</pre>}</details>;
 }
 export function Library({api,token,manage}:{api:Api;token:string;manage:boolean}){
+  const [starter,setStarter]=useState<Starter[]>([]);
+  useEffect(()=>{let live=true;api('site/starter-assets').then(v=>live&&setStarter(v)).catch(e=>live&&setError(String(e)));return()=>{live=false;};},[]);
   const [docs,setDocs]=useState<Doc[]>([]),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   const [agents,setAgents]=useState<{id:string;name:string}[]>([]),[agent,setAgent]=useState(''),[selected,setSelected]=useState<string[]>([]);
   const [binding,setBinding]=useState<Selection>(),[refresh,setRefresh]=useState(0);
@@ -31,7 +34,10 @@ export function Library({api,token,manage}:{api:Api;token:string;manage:boolean}
   },[agent,refresh]);
   useEffect(()=>{let live=true;api('team').then(v=>{if(live)setAgents(v);}).catch(e=>live&&setError(String(e)));return()=>{live=false;};},[]);
   useEffect(()=>{let live=true;api('library').then(v=>live&&setDocs(v)).catch(e=>live&&setError(String(e)));return()=>{live=false;};},[]);
-  return <article><h1>Skill 与知识</h1>{docs.map((d,i)=><section key={d.ref}><b>{d.name}</b><small>{d.kind} · {d.ref}</small><p>{d.summary}</p><small>来源 · {d.source}</small>{manage&&<Original doc={d} older={docs.slice(i+1).filter(v=>v.kind===d.kind&&v.name===d.name)} api={api}/>}</section>)}
+  return <article><h1>Skill 与知识</h1>{starter.length>0&&<section><h2>内置资产</h2>
+    {starter.map(d=><details key={d.id}><summary>{d.title} · {d.kind==='skill'?'Skill':'知识'}</summary>
+      <p>{d.summary}</p><pre>{d.body}</pre><small>{d.source}</small></details>)}</section>}
+    <h2>本站已发布</h2>{docs.map((d,i)=><section key={d.ref}><b>{d.name}</b><small>{d.kind} · {d.ref}</small><p>{d.summary}</p><small>来源 · {d.source}</small>{manage&&<Original doc={d} older={docs.slice(i+1).filter(v=>v.kind===d.kind&&v.name===d.name)} api={api}/>}</section>)}
     {manage&&<><h2>发布员工的经验选择</h2><label>员工<select value={agent} disabled={busy} onChange={e=>{setBinding(undefined);setError('');setAgent(e.target.value);setSelected([]);}}><option value="">选择员工</option>{agents.map(a=><option value={a.id} key={a.id}>{a.name}</option>)}</select></label>
     {binding&&<p>{t('已发布员工版本','Published employee version')} · {binding.version}
       {binding.unpublished&&<> · {t('存在未发布的配置','Unpublished settings exist')}</>}</p>}

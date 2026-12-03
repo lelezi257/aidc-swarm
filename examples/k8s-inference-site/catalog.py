@@ -10,13 +10,14 @@ parser.add_argument("--alert-source", default="alert")
 parser.add_argument("--namespace", default="aidc-inference")
 parser.add_argument("--service", default="inference")
 parser.add_argument("--connector", default="customer-inference")
+parser.add_argument("--station", action="store_true", help="Use the generic station roles and live projections")
 args = parser.parse_args()
 
 server = args.connector
 namespace = args.namespace
 scope = f"{namespace}/{args.service}"
-investigator = "现场调查和处置提案"
-verifier = "独立业务复验"
+investigator = "investigator" if args.station else "现场调查和处置提案"
+verifier = "verifier" if args.station else "独立业务复验"
 selector = {"source": args.alert_source,
             "labels": {"alertname": "InferenceRequestFailed", "namespace": namespace, "service": args.service}}
 value_path = ["content", 0, "text", "$json"]
@@ -56,4 +57,20 @@ config = {
                                     {"path": value_path + ["status"], "equals": 200}]},
     }],
 }
+if args.station:
+    config["reads"][0]["workspace"] = {
+        "kind": "resource", "title": "工作负载",
+        "fields": {"命名空间": value_path + ["namespace"], "名称": value_path + ["workload"],
+                   "期望副本": value_path + ["desired_replicas"], "就绪副本": value_path + ["ready_replicas"]},
+    }
+    config["reads"][1]["workspace"] = {
+        "kind": "observation", "title": "推理请求探测",
+        "fields": {"请求可用": value_path + ["series", 0, "value", 1]},
+    }
+    config["reads"].append(read("manual-completion", "verify_completion", verifier,
+        manual_checks=[{"path": value_path + ["success"], "equals": True},
+                       {"path": value_path + ["status"], "equals": 200}]))
+    config["actions"][0]["automatic_guard"] = {
+        "read_binding": "workload", "checks": [{"path": value_path + ["desired_replicas"], "equals": 0}],
+    }
 print(json.dumps({args.tenant: {server: config}}, ensure_ascii=False, indent=2))

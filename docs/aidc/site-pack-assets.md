@@ -10,3 +10,9 @@
 | Grafana MCP · Apache-2.0 | [只读开关和凭据参数](https://github.com/grafana/mcp-grafana/blob/db0a1f773d3bf9ca99f41be4e1ced9d917f5905f/README.md) · [许可](https://github.com/grafana/mcp-grafana/blob/db0a1f773d3bf9ca99f41be4e1ced9d917f5905f/LICENSE) | 通过 MCP 直接使用官方实现。实测运行固定镜像版本 `2.4.0`。预设采用 `query_prometheus`、`query_loki_logs`，每次取证只调用站点发布的固定查询，先用只读服务账号和工具发现核对实际权限。 |
 
 能力包中采用自主编写的中文排查和复验资产。文档正文遵循 AIDC 的工具语义，内容不会把第三方产品的写权限随包带给客户。遇到客户自己的监控查询、数据源和敏感字段限制，由站点管理员核对授权范围后发布。
+
+## 通用站点模板的复用
+
+- 通用多源取证和恢复 Skill 采用上表 NVIDIA Observability 的组织思路，以工具取证、证据缺口和现场复验作为编写结构。正文由 AIDC 编写。
+- 通用经验把 Skill 的步骤和知识的判断口径分别发布。参考上表 AWS 的版本与来源组织。AIDC 的运行侧使用自己的原生经验读取与轨迹。
+- 连接器的范围和读写发布采用上表 Google GKE MCP 的身份与目标分离思路。Prometheus 和 Loki 可按上一节接入官方 Grafana MCP。Kubernetes 示例和 ADX 则使用仓库内相应的受限适配器。

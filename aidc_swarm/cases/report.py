@@ -37,6 +37,10 @@ def render_report(case: str, events: list[dict], executions: list[dict]) -> str:
         elif kind == "case.closed":
             if payload.get("mode") == "diagnosis":
                 closure = f"值班人 {payload['accepted_by']} 确认结案 · 无现场动作。\n\n{payload['reason']}"
+            elif payload.get("mode") == "manual":
+                closure = (f"值班人 {payload['accepted_by']} 依据[记录 {payload['receipt_seq']}]"
+                           f"(#event-{payload['receipt_seq']})确认业务恢复，现场人工处置见"
+                           f"[记录 {payload['manual_record']}](#event-{payload['manual_record']})。")
             else:
                 closure = f"值班人 {payload['accepted_by']} 依据[记录 {payload['receipt_seq']}](#event-{payload['receipt_seq']})确认复验通过。"
         timeline.extend([f"### <a id=\"event-{seq}\"></a>{seq} · {kind} · {event['at']} UTC",

@@ -7,6 +7,9 @@ export function SceneActions({id,token,proposals,rights,decision}:Props){
   const [commands,setCommands]=useState<Record<string,string>>({});
   const [expected,setExpected]=useState<Record<string,string>>({});
   const [diagnosis,setDiagnosis]=useState('');
+  const [manualOptions, setManualOptions] = useState<{server:string;binding:string;scope:string;signature:string}[]>([]);
+  const [manualBinding, setManualBinding] = useState('');
+  const [manualReason, setManualReason] = useState('');
   const [reasons,setReasons]=useState<Record<string,string>>({});
   const [session] = useState(() => crypto.randomUUID());
   const [options,setOptions]=useState<Option[]>([]),[note,setNote]=useState(''),[busy,setBusy]=useState(false);
@@ -16,6 +19,13 @@ export function SceneActions({id,token,proposals,rights,decision}:Props){
   }
   useEffect(()=>{let live=true;setNote('');setOptions([]);setCommands({});request('actions','GET').then(rows=>{if(live)setOptions(rows);})
     .catch(e=>live&&setNote(String(e)));return()=>{live=false;};},[id]);
+  useEffect(()=>{
+    setManualOptions([]);setManualBinding('');setManualReason('');
+    if(!rights?.edit)return;
+    let live=true;
+    request('manual-recovery','GET').then(rows=>{if(live){setManualOptions(rows);if(rows.length===1)setManualBinding(rows[0].signature);}}).catch(()=>{});
+    return()=>{live=false;};
+  },[id,rights?.edit]);
   async function act(path:string,method:string,body?:unknown){
     setBusy(true);try{const result=await request(path,method,body);
       setNote(stateLabels[result.state] || result.state || (result.edit===true?'现场 Edit 已启用':result.edit===false?'现场已切回 View':'提案已登记'));}
@@ -25,7 +35,7 @@ export function SceneActions({id,token,proposals,rights,decision}:Props){
   const reconcileLabel = english ? 'Check external receipt' : '按原动作编号核查现场';
   const stateLabels:Record<string,string> = english
     ? {expired:'Proposal expired.',rejected:'Returned for investigation.',unknown:'Result unknown. Check the original command.', failed:'Command ended unsuccessfully. Check the exit result.', executed:'Execution confirmed. Verify the service next.', denied:'Blocked before dispatch.', closed:'Verification passed.'}
-    : {expired:'提案已过期，请重新核实现场。',rejected:'已退回总控补查。',unknown:'现场结果未知，请核查原动作。', failed:'命令已结束，执行失败。请核对回执后重新提案。', executed:'动作已有执行回执，接下来请复验业务。', denied:'指令在下发前已被拦截。', closed:'独立复验通过。'};
+    : {expired:'提案已过期，请重新核实现场。',rejected:'已退回总控补查。',unknown:'现场结果未知，请核查原动作。', failed:'命令已结束，执行失败。请核对回执后重新提案。', executed:'动作已有执行回执，接下来请复验业务。', denied:'指令在下发前已被拦截。', closed:'独立复验通过。', manual_recorded:'已记录人工处置，等待 HyperAgent 派独立复验。'};
   function needsCheck(id:string) {
     const changes=proposals.filter(e=>['action.unknown','action.executed','action.failed','action.denied'].includes(e.kind) && JSON.parse(e.payload).id===id);
     return changes.at(-1)?.kind==='action.unknown';
@@ -69,7 +79,17 @@ export function SceneActions({id,token,proposals,rights,decision}:Props){
       <label>复查时间<input type="datetime-local" value={when} onChange={e=>setWhen(e.target.value)}/></label>
       <button disabled={busy||!condition.trim()||!when} onClick={()=>perform(async()=>{await request('observe','POST',{condition,deadline:Math.floor(new Date(when).getTime()/1000)});return '已登记观察期限';})}>安排复查</button></details>}
     {rights?.approve&&<button disabled={busy} onClick={()=>act('scene?enabled=false','PUT')}>切回现场 View</button>}
-    {proposals.some(e=>e.kind==='action.executed')?
+    {rights?.edit&&manualOptions.length>0&&!proposals.some(e=>e.kind==='action.executed')&&
+      <details><summary>现场人工处置后交回复验</summary>
+        <label>本案独立复验范围<select value={manualBinding} onChange={e=>setManualBinding(e.target.value)}>
+          <option value="">选择复验范围</option>{manualOptions.map(row=><option key={row.signature} value={row.signature}>
+            {row.scope} · {row.server}/{row.binding}</option>)}</select></label>
+        <label>人工处置记录<textarea maxLength={2000} value={manualReason}
+          onChange={e=>setManualReason(e.target.value)}/></label>
+        <button disabled={busy||!manualBinding||!manualReason.trim()}
+          onClick={()=>act('manual-recovery','POST',{key:manualBinding,text:manualReason})}>记录并请总控安排复验</button>
+      </details>}
+    {proposals.some(e=>e.kind==='action.executed'||e.kind==='case.manual_recovery_recorded')?
       <button disabled={busy||!rights?.edit} onClick={()=>act('verify','POST')}>核对独立复验并结案</button>:
       rights?.edit&&<details><summary>按无现场动作结案</summary><label>诊断结论与依据<textarea maxLength={2000} value={diagnosis}
         onChange={e=>setDiagnosis(e.target.value)}/></label>

@@ -2,11 +2,30 @@ from __future__ import annotations
 import secrets
 from fastapi import Depends, FastAPI, HTTPException, Request
 from aidc_swarm.cases import decisions
+from aidc_swarm.actions import manual_recovery
 from aidc_swarm.actions.verification import close_diagnosis, verify
 from aidc_swarm.api.schemas import DecisionReason, ProposalReview, Input, Observation
 
 
 def register(app, *, actions, case_access, executions, ledger, principal, reviewers):
+    @app.get("/api/cases/{case_id}/manual-recovery")
+    def manual_options(case_id: str, person=Depends(principal)):
+        tenant = case_access(person, case_id, edit=True)
+        return [{k: row[k] for k in ("server", "binding", "scope", "signature")}
+                for row in manual_recovery.verification_options(ledger, tenant, case_id)]
+
+    @app.post("/api/cases/{case_id}/manual-recovery")
+    def record_manual_recovery(case_id: str, body: Input, person=Depends(principal)):
+        tenant = case_access(person, case_id, edit=True)
+        try:
+            return manual_recovery.record(ledger, tenant, case_id, person["id"], body.text.strip(), body.key)
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except KeyError as exc:
+            raise HTTPException(404) from exc
+
     @app.post("/api/cases/{case_id}/verify")
     def verify_case(case_id: str,person=Depends(principal)):
         t=case_access(person,case_id,edit=True)

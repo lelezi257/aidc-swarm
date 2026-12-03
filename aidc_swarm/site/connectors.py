@@ -8,6 +8,7 @@ import os
 import re
 import time
 from contextlib import AsyncExitStack, asynccontextmanager
+from urllib.parse import urlsplit
 
 from aidc_swarm.site.artifacts import evidence_policy, shared_receipt
 from aidc_swarm.site.binding_rules import effective as configured
@@ -18,6 +19,23 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.sse import sse_client
 from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamablehttp_client
+
+
+def approved_http_endpoint(url: str, token: str = "") -> dict:
+    target = urlsplit(url)
+    if (target.scheme not in {"https", "http"} or not target.hostname or target.username or target.password
+            or target.query or target.fragment or not target.path or target.netloc != target.netloc.lower()):
+        raise ValueError("请填写站点许可的 MCP 服务地址")
+    origin = f"{target.scheme}://{target.netloc}"
+    allowed = {part.strip().rstrip("/") for part in os.getenv("AIDC_MCP_ORIGINS", os.getenv("AIDC_PACK_MCP_ORIGINS", "")).split(",")}
+    if origin not in allowed or (target.scheme == "http" and target.hostname not in {"127.0.0.1", "localhost", "::1"}):
+        raise ValueError("MCP 主机未获站点许可，非本机地址须使用 HTTPS")
+    connection = {"transport": "streamable-http", "url": url}
+    if token:
+        if not re.fullmatch(r"AIDC_PACK_TOKEN_[A-Z0-9_]{1,48}", token) or not os.getenv(token):
+            raise ValueError("请选择已配置的连接凭据引用")
+        connection["header_env"] = {"Authorization": token}
+    return connection
 
 
 @asynccontextmanager
@@ -125,7 +143,8 @@ async def collect(ledger, execution, server, binding, *, expected_signature=None
         if len(encoded)>512000:
             raise ValueError("Evidence exceeds the configured record limit")
         receipt={"server":server,"method":item["method"],"binding":binding,"scope":item.get("scope"),
-                 "read_started_after_seq": starting_seq, "arguments":args,"sha256":hashlib.sha256(encoded).hexdigest(),"result":body}
+                 "read_started_after_seq": starting_seq, "binding_signature": signature(server,config,"reads",item),
+             "arguments":args,"sha256":hashlib.sha256(encoded).hexdigest(),"result":body}
         shared, original = shared_receipt(body, encoded, policy)
         if original:
             receipt.pop("arguments")

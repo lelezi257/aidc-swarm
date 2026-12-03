@@ -44,7 +44,15 @@ def command_status(environment_id: str, command_id: str) -> dict:
         return report(target.id, command_id, target.commands.get(command_id).wait(timeout=2))
 
 
-@server.tool()
+@server.tool(annotations=ToolAnnotations(readOnlyHint=True))
+def sandbox_info(environment_id: str) -> dict:
+    """Read the assigned sandbox identity, state and resource limits."""
+    with sandbox(environment_id) as target:
+        info = target.get_info()
+        return {"environment_id": info.id, "state": info.state, "cpu": info.cpu, "memory": info.memory}
+
+
+@server.tool(annotations=ToolAnnotations(readOnlyHint=True))
 def read_sandbox_text(environment_id: str, path: str) -> dict:
     """Read a text artifact through the ADX file API."""
     with sandbox(environment_id) as target:

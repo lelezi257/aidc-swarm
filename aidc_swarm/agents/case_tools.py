@@ -73,7 +73,10 @@ def site_action_options(actions, tenant, case, employee):
                 and entry.get("agent_proposable") is True
                 and employee in entry.get("employees", []) and entry.get("acknowledgement")
                 and entry.get("verification", {}).get("checks")):
-            offered.setdefault(server, {})[binding] = (digest, entry["description"])
+            policy = entry.get("decision", {})
+            description = {k: v for k, v in {"description": entry["description"], "scope": entry["scope"],
+                "basis": policy.get("basis"), "prerequisite": policy.get("prerequisite")}.items() if v}
+            offered.setdefault(server, {})[binding] = (digest, description)
     return offered
 
 
@@ -95,8 +98,10 @@ def site_action(params, context):
     descriptions = {server: {key: desc for key, (_, desc) in entries.items()}
                     for server, entries in offered.items()}
     return DeliveryTool("request_site_action",
-                        "Propose an approved site procedure based on current evidence. The operator "
-                        "must approve execution. Available procedures: " + str(descriptions),
+                        "Propose a published site procedure based on current evidence. The operator approves "
+                        "or a matching site policy authorizes execution separately. Call this tool only when "
+                        "your current evidence meets the published prerequisites. A textual recommendation "
+                        "does not submit an approval request. Available procedures: " + str(descriptions),
                         {"server": {"type": "string", "enum": sorted(offered)},
                          "binding": {"type": "string", "enum": sorted({key for entries in offered.values() for key in entries})},
                          "evidence": {"type": "string", "maxLength": 2000}}, propose)

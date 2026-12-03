@@ -7,6 +7,8 @@ from pathlib import Path
 from aidc_swarm.actions.verification import matches
 from aidc_swarm.config import deployment_path
 from aidc_swarm.site.site_scope import signature
+from aidc_swarm.site import initialization
+from aidc_swarm.site.connectors import configured
 
 
 def rules():
@@ -26,10 +28,27 @@ class AutomaticActions:
                 WHERE s.state='proposed' AND s.sandbox_command IS NULL ORDER BY s.rowid
             """)]
 
+    def policy(self, tenant, server, binding):
+        template = initialization.policy(tenant)
+        if template and template["recovery"] != "preauthorized":
+            return {}
+        rule = rules().get(tenant, {}).get(server, {}).get(binding)
+        if rule:
+            return rule
+        if not template:
+            return {}
+        config = configured(tenant).get(server, {})
+        action = next((e for e in config.get("actions", []) if e["id"] == binding), {})
+        guard = action.get("automatic_guard")
+        if not guard or not guard.get("checks") or not guard.get("read_binding"):
+            return {}
+        return {**guard, "scope": action["scope"], "method": action["method"],
+                "published_signature": signature(server, config, "actions", action)}
+
     def authorize(self, db, tenant, case, ident, config, entry):
         row = db.execute("SELECT server,binding,requester,sandbox_command FROM site_actions WHERE id=? AND case_id=?",
                          (ident, case)).fetchone()
-        rule = rules().get(tenant, {}).get(row["server"], {}).get(row["binding"], {})
+        rule = self.policy(tenant, row["server"], row["binding"])
         if (not rule or row["sandbox_command"] is not None or entry.get("command_mode") == "proposed"
                 or entry.get("method") != rule.get("method") or entry.get("scope") != rule.get("scope")
                 or entry.get("method") == "command_run" or not entry.get("verification", {}).get("checks")
@@ -60,12 +79,9 @@ class AutomaticActions:
         raise PermissionError("缺少本次提案的合格现场证据")
 
     async def flush(self):
-        current = rules()
-        if not current:
-            return
         for row in self.candidates():
             tenant, case, ident = row["tenant"], row["case_id"], row["id"]
-            if not current.get(tenant, {}).get(row["server"], {}).get(row["binding"]):
+            if not self.policy(tenant, row["server"], row["binding"]):
                 continue
             try:
                 await self.actions.execute(tenant, case, "site-policy", ident, lambda: None,

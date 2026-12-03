@@ -1,7 +1,6 @@
 import {ChannelSetup} from './ChannelSetup';
 import {Providers,Trial} from './Providers';
-import {SitePacks} from './SitePacks';
-import {ConnectionPresets} from './ConnectionPresets';
+import {StationInitialization} from './StationInitialization';
 import { OnCall } from "./OnCall";
 import { Dispatch } from "./Dispatch";
 
@@ -38,7 +37,7 @@ export function Site({api,token,select,channelOnly=false}:Props){
     }catch(e){setMessage(String(e));}finally{setBusy(false);}
   }
   function reloadConnectors(){api('connectors').then(rows=>{setServices(rows);setConnectorRevision(value=>value+1);}).catch(e=>setMessage(String(e)));}
-  return <article>{!channelOnly&&<>{isAdmin&&<><SitePacks api={api} select={select} onInstalled={reloadConnectors}/><ConnectionPresets refresh={connectorRevision} api={api} onInstalled={reloadConnectors}/></>}<details><summary>仅试派员工</summary>{isAdmin&&<Trial api={api} select={select}/>}</details><section><h2>MCP 服务</h2>
+  return <article>{!channelOnly&&<>{isAdmin&&<><StationInitialization api={api} manage={isAdmin} single onSaved={reloadConnectors}/></>}<details><summary>仅试派员工</summary>{isAdmin&&<Trial api={api} select={select}/>}</details><section><h2>MCP 服务</h2>
     {services.length===0&&<p>尚未接入现场服务。展开下面的候选连接，选择获准调查和复验的员工，然后发布。</p>}
     {services.map(s=><section key={s.name}><b>{s.name}</b><small>{s.transport} · 工具发现 {probes[s.name]?(Date.now()/1000-probes[s.name].at>180?'采样过期':probes[s.name].state==='reachable'?'最近握手成功':'最近握手失败'):'等待采样'} · 已发布操作 {s.reads.join('、')||'无'}</small>
       {isAdmin&&<button onClick={async()=>{try{const v=await api('connectors/'+encodeURIComponent(s.name)+'/discover',{});

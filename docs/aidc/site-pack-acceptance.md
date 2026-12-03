@@ -1,5 +1,7 @@
 # Kubernetes 推理运维能力包验收
 
+本文保留早期接入流程。当前产品入口与复演步骤请见[网页一键初始化指南](station-onboarding.md)。
+
 ## 使用步骤
 
 在空白 AIDC Swarm 用管理员凭据登录。打开「设置 → 模型与凭据」，连接已有模型并通过工具调用测试，设为默认。进入「站点接入 → 接入我的环境」，选团队预登记的现场连接，填一个接入名。可选填写受信任的 MCP 地址、凭据引用、命名空间、服务名和告警来源。首次发布可以只读。要演练固定恢复时，选已经过现场审核的候选，勾选发布需人工批准的恢复动作。
@@ -25,4 +27,4 @@
 
 真实运行使用 K3s、CPU 推理、Prometheus、Alertmanager、可调工具的真实模型、浏览器、ADX 和 Gitea。四张故障回归使用真实浏览器和 ADX，并用受控模型构造边界。开箱接入实测的是可信候选与空白工作台的结合。客户需要在自己的环境准备对应身份、进出站连接和业务验证范围。站点规则和票据网关均由部署方启用，安装能力包时默认只读。
 
-候选连接的配置生成命令在 [Kubernetes 现场示例](../../examples/k8s-inference-site/README.md)。浏览器接入回归入口是 `tests/integration/check_site_pack_web.cjs`；工单介入和报告下载入口是 `tests/integration/check_site_pack_case.cjs`；失败链路入口是 `tests/integration/check_pilot_acceptance.py`。三项运行所用站点、沙箱和模型凭据由操作者提供。先创建独立环境，再按本页步骤复核；演示故障只能在专用命名空间制造。
+候选连接的配置生成命令在 [Kubernetes 现场示例](../../examples/k8s-inference-site/README.md)。早期浏览器接入回归保留在 `a4a3452` 提交。当前版用 `tests/integration/check_station_web.cjs` 验收网页模板；工单介入和报告下载入口是 `tests/integration/check_site_pack_case.cjs`；失败链路入口是 `tests/integration/check_pilot_acceptance.py`。三项运行所用站点、沙箱和模型凭据由操作者提供。先创建独立环境，再按本页步骤复核；演示故障只能在专用命名空间制造。

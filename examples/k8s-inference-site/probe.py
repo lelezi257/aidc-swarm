@@ -11,16 +11,17 @@ healthy = 0
 
 
 def completion():
+    route = os.environ["INFERENCE_URL"]
     try:
-        request = Request(os.environ["INFERENCE_URL"], headers={"Content-Type": "application/json"},
+        request = Request(route, headers={"Content-Type": "application/json"},
                           data=b'{"model":"smollm2","prompt":"The sky is","max_tokens":5,"temperature":0}')
         with urlopen(request, timeout=4) as response:
             body = json.load(response)
             text = body["choices"][0]["text"]
             return {"status": response.status, "completion_id": body.get("id"), "success": bool(text.strip()),
-                    "text": text, "sampled_at": time.time()}
+                    "text": text, "sampled_at": time.time(), "target": route}
     except (OSError, ValueError, KeyError, IndexError) as exc:
-        return {"success": False, "detail": str(exc), "sampled_at": time.time()}
+        return {"success": False, "detail": str(exc), "sampled_at": time.time(), "target": route}
 
 
 def sample():

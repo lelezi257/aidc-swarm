@@ -7,3 +7,4 @@ groups:
         labels: {severity: P2, namespace: aidc-inference, service: inference}
         annotations:
           summary: A completion request to the customer inference service failed repeatedly.
+          runbook_context: This isolated exercise expects one serving replica. A fresh desired replica count of zero meets the exercise recovery condition. Formal restore proposals and execution use the registered site policy.

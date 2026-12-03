@@ -24,6 +24,7 @@ include = ["aidc_swarm*"]
 [tool.setuptools.package-data]
 "aidc_swarm.api" = ["index.html", "assets/*"]
 "aidc_swarm.host" = ["UPSTREAM.md"]
+"aidc_swarm.site" = ["starter/*.md"]
 "aidc_swarm.site.packs" = ["*/*.json", "*/*.md"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

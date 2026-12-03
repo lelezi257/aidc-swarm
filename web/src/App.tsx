@@ -61,6 +61,14 @@ function App() {
   const [input, setInput] = useState('');
   const [sent, setSent] = useState('');
   const [report, setReport] = useState('');
+  const reportPanel = React.useRef<HTMLElement>(null);
+  useEffect(() => {
+    const panel = reportPanel.current;
+    if (report && panel) {
+      panel.scrollIntoView({block: 'start'});
+      panel.focus({preventScroll: true});
+    }
+  }, [report]);
   const activeCase = React.useRef(id);
   const chatInput = React.useRef<HTMLTextAreaElement>(null);
   const [name, setName] = useState('');
@@ -150,7 +158,7 @@ function App() {
     setTab('交班与报告');
     requestAnimationFrame(()=>{
       const record=document.getElementById('event-'+seq) as HTMLDetailsElement|null;
-      if(record){record.open=true;record.scrollIntoView({block:'center'});record.focus();}
+      if(record){record.open=true;record.scrollIntoView({block:'center'});record.focus({preventScroll:true});}
     });
   }
   function openReport(){setTab('交班与报告');void showReport();}
@@ -174,7 +182,7 @@ function App() {
     {!entered ? <section className="login"><h1>进入值班工作台</h1><label>站点访问凭据<input type="password" autoComplete="off" value={key} onChange={e => setKey(e.target.value)}/></label>
       <button disabled={pending} onClick={() => act(async () => { const me=await api('me');await api('cases');setIdentity(me);setSiteRole(me.role);setEntered(true); })}>进入</button></section> :
     <main className="app-shell"><Navigation open={menu} page={page==='scene'&&id?'tasks':page} go={go}/><div className="workspace" key={page==='scene'?'scene':page}>
-    {['site','models','channels'].includes(page) ? <ProductSettings key={page} initial={page} api={api} token={key} select={select} manage={siteRole==='admin'}/> : (page==='scene'&&!id)?<ResourceIndex cases={list} select={select}/>:(page==='home'||page==='tasks') ? <Overview member={identity.member} api={api} select={select} tasks={page!=='home'} manage={siteRole==='admin'} navigate={go} team={team} cases={list} inbox={inbox} canEdit={siteRole!=='view'}/> : page === 'library' ? <Library api={api} token={key} manage={siteRole==='admin'}/> : page === 'team' ? <article><h1>Agent 团队</h1>{siteRole==='admin'&&<button disabled={pending} onClick={() => act(async () => { await api('team/chief', {}); })}>启用 HyperAgent</button>}
+    {['site','models','channels','initialization'].includes(page) ? <ProductSettings key={page} initial={page} api={api} token={key} select={select} manage={siteRole==='admin'}/> : (page==='scene'&&!id)?<ResourceIndex api={api} manage={siteRole==='admin'} configure={()=>go('site')} cases={list} select={select}/>:(page==='home'||page==='tasks') ? <Overview member={identity.member} api={api} select={select} tasks={page!=='home'} manage={siteRole==='admin'} navigate={go} team={team} cases={list} inbox={inbox} canEdit={siteRole!=='view'}/> : page === 'library' ? <Library api={api} token={key} manage={siteRole==='admin'}/> : page === 'team' ? <article><h1>Agent 团队</h1>{siteRole==='admin'&&<button disabled={pending} onClick={() => act(async () => { await api('team/chief', {}); })}>启用 HyperAgent</button>}
       {team.map(w => <WorkerRole key={w.id} worker={w} manage={siteRole==='admin'} save={async(path,body)=>{
         const result=await api(path,body);setRevision(v=>v+1);return result;}}/>)}
       {siteRole==='admin'&&<><h2>新增专项员工</h2><label>姓名<input value={name} onChange={e=>setName(e.target.value)}/></label>
@@ -197,7 +205,7 @@ function App() {
       </>}{tab==='交班与报告'&&<><CaseDuty rights={rights} key={id+'-duty'} id={id} token={key} alert={task?.origin==='alert'} entries={entries}/>
       <Related key={id+'-related'} id={id} token={key} edit={Boolean(rights?.edit)} select={select}/>
       <button onClick={showReport}>查看工单报告</button>
-      {report&&<section><h2>工单报告</h2><button onClick={()=>setReport('')}>收起报告</button><CaseReport body={report} eventIds={new Set(entries.map(entry=>entry.seq))}/><ReportFiles id={id} token={key} files={entries.filter(e=>e.kind==="report.attached")}/></section>}
+      {report&&<section className="case-report" ref={reportPanel} tabIndex={-1} aria-labelledby="report-heading"><h2 id="report-heading">工单报告</h2><button onClick={()=>setReport('')}>收起报告</button><CaseReport body={report} eventIds={new Set(entries.map(entry=>entry.seq))}/><ReportFiles id={id} token={key} files={entries.filter(e=>e.kind==="report.attached")}/></section>}
       <button onClick={()=>act(async()=>{const r=await fetch('/api/cases/'+id+'/report',{headers:{Authorization:'Bearer '+key}});if(!r.ok) throw Error('报告无权读取');const url=URL.createObjectURL(await r.blob());const a=document.createElement('a');a.href=url;a.download=id+'.md';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);})}>下载工单报告</button><>{task?.closed&&<CaseReplay key={id+'-replay'} api={api} id={id} edit={Boolean(rights?.edit)} admin={siteRole==='admin'}/>}</><ReportLessons key={id} id={id} entries={entries} edit={Boolean(rights?.edit)} admin={siteRole==='admin'} api={api}/><h2>执行时间线</h2>
       {entries.map(e=><details key={e.seq} id={'event-'+e.seq} tabIndex={-1}><summary>{labels[e.kind] || e.kind} <small>{e.at} UTC</small></summary>
         <pre>{JSON.stringify(JSON.parse(e.payload),null,2)}</pre></details>)}</>}</> :

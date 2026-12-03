@@ -1,14 +1,16 @@
 import React,{useState} from 'react';
 import type {CaseSummary,Entry} from './Workspace';
+import {WorkspaceInventory} from './WorkspaceInventory';
 import {caseTitle} from './Workspace';
 
-export function ResourceIndex({cases,select}:{cases:CaseSummary[],select:(id:string)=>void}){
+export function ResourceIndex({cases,select,api,manage,configure}:{cases:CaseSummary[],select:(id:string)=>void;
+  api:(path:string,body?:unknown)=>Promise<any>;manage:boolean;configure:()=>void}){
   const [query,setQuery]=useState('');
   const scopes=[...new Set(cases.flatMap(c=>c.scope))].sort();
-  return <article><h1>现场资源</h1><label>按观测范围查找关联工单<input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label>
+  return <article><h1>现场资源</h1><WorkspaceInventory api={api} manage={manage} configure={configure}/>{scopes.length>0&&<><h2>关联工单</h2><label>按观测范围查找关联工单<input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label></>}
     {scopes.filter(s=>s.toLowerCase().includes(query.toLowerCase())).map(s=><section className="panel" key={s}><h2>{s}</h2>
       {cases.filter(c=>c.scope.includes(s)).map(c=><button className="case-row" key={c.id} onClick={()=>select(c.id)}><code>{c.id.slice(0,12)}</code>{caseTitle(c.goal)}</button>)}</section>)}
-    {!scopes.length&&<p>可见工单尚未取得标明对象范围的现场回执。</p>}</article>;
+    </article>;
 }
 
 export function Observations({entries,ask}:{entries:Entry[],ask:(s:string)=>void}){
