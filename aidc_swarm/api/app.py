@@ -56,7 +56,7 @@ def create_app() -> FastAPI:
     binding_rules.initialize(root)
     ledger = CaseLedger(root / "aidc.sqlite3")
     control = DispatchControl(ledger)
-    actions = Actions(ledger)
+    actions = Actions(ledger, reviewers=lambda tenant, case: reviewers(tenant, case))
     duty = Duty(ledger)
     connector_health=ConnectorHealth(root)
 
@@ -111,7 +111,10 @@ def create_app() -> FastAPI:
         return CapabilitySelection(model=chosen)
 
     db = root / "agents.sqlite3"
-    employees = PersistentAgentRepository(db)
+    employees = PersistentAgentRepository(
+        db, snapshot_cipher=profiles.cipher,
+        legacy_profile=lambda tenant, spec, selected: profiles.legacy_profile(tenant, spec, initial_models, selected),
+    )
     service = PersistentAgentService(employees, TemplateStore(root / "templates"),
                                      models=provider, resources=library.catalog, windows=WindowBackendStore(db))
     if settings.max_chief < 1:
@@ -124,7 +127,8 @@ def create_app() -> FastAPI:
     manager = AgentManager.create_default(
         service, root, employee_limit=employee_limit,
         limits=SchedulerLimits(max_running=settings.max_running, max_running_per_agent=settings.max_per_employee),
-        prepare_spec=partial(prepare_case_tools, ledger=ledger, library=library, service=service, actions=actions),
+        prepare_spec=partial(prepare_case_tools, ledger=ledger, library=library, service=service, actions=actions,
+                             model_key=lambda tenant, ident: profiles.active_key(tenant, ident, initial_models)),
     )
 
     async def dispatch():

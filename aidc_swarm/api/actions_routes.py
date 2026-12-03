@@ -2,7 +2,7 @@ from __future__ import annotations
 import secrets
 from fastapi import Depends, FastAPI, HTTPException, Request
 from aidc_swarm.cases import decisions
-from aidc_swarm.actions.verification import verify
+from aidc_swarm.actions.verification import close_diagnosis, verify
 from aidc_swarm.api.schemas import DecisionReason, ProposalReview, Input, Observation
 
 
@@ -16,6 +16,17 @@ def register(app, *, actions, case_access, executions, ledger, principal, review
             raise HTTPException(404) from exc
         except ValueError as exc:
             raise HTTPException(409,str(exc)) from exc
+
+    @app.post("/api/cases/{case_id}/close-diagnosis")
+    def close_without_action(case_id: str, body: DecisionReason, person=Depends(principal)):
+        tenant = case_access(person, case_id, edit=True)
+        try:
+            return close_diagnosis(ledger, tenant, case_id, person["id"], body.reason.strip(),
+                                   host_reads=executions(case_id, person))
+        except KeyError as exc:
+            raise HTTPException(404) from exc
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
 
     @app.get("/api/cases/{case_id}/decision")
     def decision_state(case_id:str,person=Depends(principal)):
@@ -65,7 +76,7 @@ def register(app, *, actions, case_access, executions, ledger, principal, review
         t=case_access(person,case_id,edit=True)
         try:
             return {"id":actions.propose(t,case_id,person["id"],server,binding,body.reason.strip() if body else "",
-                                         command=body.command if body else None)}
+                                         command=body.command if body else None, expected=body.expected if body else None)}
         except PermissionError as exc:
             raise HTTPException(403,str(exc)) from exc
 

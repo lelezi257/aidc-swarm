@@ -2,8 +2,7 @@
 
 Everything lives under the JiuwenMate data directory. Personal-edition agents,
 expert packages and the expert marketplace are never read or written here.
-Published snapshots may contain model credentials, so the database is private
-to the current user.
+AIDC encrypts the immutable employee spec before persisting it.
 """
 
 from __future__ import annotations
@@ -13,6 +12,7 @@ import re
 import shutil
 import sqlite3
 import uuid
+from dataclasses import replace
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
@@ -93,7 +93,8 @@ class PersistentAgentRepository(SQLiteStore):
 
     _schema = _SCHEMA
 
-    def __init__(self, db_path: Path) -> None:
+    def __init__(self, db_path: Path, *, snapshot_cipher=None, legacy_profile=None) -> None:
+        self._snapshot_cipher = snapshot_cipher
         super().__init__(db_path)
         with closing(self._connect()) as conn:
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(colleagues)")}
@@ -103,6 +104,56 @@ class PersistentAgentRepository(SQLiteStore):
                 conn.execute("ALTER TABLE colleagues ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0")
             if "published_settings_json" not in columns:
                 conn.execute("ALTER TABLE colleagues ADD COLUMN published_settings_json TEXT")
+
+        if snapshot_cipher is not None:
+            self._protect_snapshots(legacy_profile)
+
+    def _encode_snapshot(self, snapshot: ConfigSnapshot) -> str:
+        value = snapshot.to_dict()
+        if self._snapshot_cipher is not None:
+            value["spec_ciphertext"] = self._snapshot_cipher.encrypt(value.pop("spec_json").encode()).decode()
+        return json.dumps(value, ensure_ascii=False)
+
+    def _protect_snapshots(self, legacy_profile) -> None:
+        migrated = False
+        with closing(self._connect()) as conn:
+            conn.execute("PRAGMA secure_delete=ON")
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                rows = conn.execute("""
+                    SELECT v.rowid, v.namespace_id, v.snapshot_json,
+                           CASE WHEN c.current_version=v.config_version THEN c.published_settings_json END AS settings
+                    FROM config_versions v LEFT JOIN colleagues c
+                    ON c.namespace_id=v.namespace_id AND c.agent_id=v.agent_id
+                    WHERE json_type(v.snapshot_json,'$.spec_json')='text'
+                """).fetchall()
+                for row in rows:
+                    snapshot = ConfigSnapshot.from_dict(json.loads(row["snapshot_json"]))
+                    if legacy_profile is not None and snapshot.model_profile is None:
+                        settings = ColleagueSettings.from_dict(json.loads(row["settings"])) if row["settings"] else None
+                        selected = settings.capabilities.model if settings else None
+                        snapshot = replace(snapshot, model_profile=legacy_profile(
+                            row["namespace_id"], json.loads(snapshot.spec_json), selected))
+                    conn.execute("UPDATE config_versions SET snapshot_json=? WHERE rowid=?",
+                                 (self._encode_snapshot(snapshot), row["rowid"]))
+                migrated = bool(rows)
+                conn.execute("COMMIT")
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+            if migrated:
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                conn.execute("VACUUM")
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+    def _decode_snapshot(self, text: str) -> ConfigSnapshot:
+        value = json.loads(text)
+        ciphertext = value.pop("spec_ciphertext", None)
+        if ciphertext is not None:
+            if self._snapshot_cipher is None:
+                raise RuntimeError("The employee snapshot requires the site encryption key")
+            value["spec_json"] = self._snapshot_cipher.decrypt(ciphertext.encode()).decode()
+        return ConfigSnapshot.from_dict(value)
 
     @staticmethod
     def _definition(row: sqlite3.Row) -> ColleagueDefinition:
@@ -153,9 +204,8 @@ class PersistentAgentRepository(SQLiteStore):
             ),
         )
 
-    @staticmethod
     def _insert_version(
-        conn: sqlite3.Connection, namespace_id: str, snapshot: ConfigSnapshot, published_at: datetime,
+        self, conn: sqlite3.Connection, namespace_id: str, snapshot: ConfigSnapshot, published_at: datetime,
     ) -> None:
         conn.execute(
             "INSERT INTO config_versions (namespace_id, agent_id, config_version, snapshot_json, published_at)"
@@ -164,7 +214,7 @@ class PersistentAgentRepository(SQLiteStore):
                 namespace_id,
                 snapshot.agent_id,
                 snapshot.config_version,
-                json.dumps(snapshot.to_dict(), ensure_ascii=False),
+                self._encode_snapshot(snapshot),
                 published_at.isoformat(),
             ),
         )
@@ -364,7 +414,7 @@ class PersistentAgentRepository(SQLiteStore):
                 "INSERT INTO config_versions (namespace_id, agent_id, config_version, snapshot_json, published_at)"
                 " VALUES (?, ?, ?, ?, ?)",
                 (namespace_id, snapshot.agent_id, snapshot.config_version,
-                 json.dumps(snapshot.to_dict(), ensure_ascii=False), published_at.isoformat()),
+                 self._encode_snapshot(snapshot), published_at.isoformat()),
             )
 
     def publish_configuration(
@@ -487,7 +537,7 @@ class PersistentAgentRepository(SQLiteStore):
             ).fetchone()
         if row is None:
             return None
-        return ConfigSnapshot.from_dict(json.loads(row["snapshot_json"])), datetime.fromisoformat(row["published_at"])
+        return self._decode_snapshot(row["snapshot_json"]), datetime.fromisoformat(row["published_at"])
 
     def delete(self, namespace_id: str, agent_id: str, *, record_removal: bool = False) -> bool:
         """Remove the colleague and all its versions; the namespace default claim stays.

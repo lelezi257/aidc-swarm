@@ -13,7 +13,9 @@
 
 ### 一条命令如何执行
 
-站点管理员在 ADX 连接器配置中声明 `provider_kind: adx`，将操作的 `scope` 与 `arguments.environment_id` 固定为同一沙箱，声明员工和案件范围，`action_id_argument` 设为 `command_id`。固定命令填入 `arguments.command`，允许员工拟写命令时使用 `command_mode: proposed`。二者的审批都绑定实际内容。执行器把获准命令交给站点 MCP，后者通过 ADX SDK 在指定环境内执行并返回命令编号和退出码。结果不确定时按原动作对账。
+站点管理员在 ADX 连接器配置中声明 `provider_kind: adx`，将操作的 `scope` 与 `arguments.environment_id` 固定为同一沙箱，声明员工和案件范围，`action_id_argument` 设为 `command_id`。固定命令填入 `arguments.command`，允许员工拟写命令时使用 `command_mode: proposed`。二者的审批都绑定实际内容。自拟命令同时提交 `expected`，站点通过 `verification.expected_path` 指定独立回执中要逐字比较的字段。自拟命令须由另一名有审批权的值班人批准。
+
+执行器把获准命令交给站点 MCP，后者通过 ADX SDK 在指定环境内执行并返回命令编号、状态和退出码。已知失败会留下结果并通知提案员工。结果不确定时，用同一沙箱及原命令编号调用 `command_status` 只读对账。已下发的命令不会因对账重新运行。
 
 站点 MCP 参考实现是 `deploy/aidc/adx_commands_mcp.py`，在能访问 ADX 的独立进程中运行，需要安装与现场版本匹配的 `adx_environment` SDK 和 MCP。其环境变量为 `AIDC_ADX_ADDRESS`、`AIDC_ADX_ENVIRONMENT` 和 `AIDC_ADX_TOKEN_FILE`。站点私有 CA 通过 `SSL_CERT_FILE` 指定。客户端开启 TLS 验证。凭据由连接器读取。
 
@@ -30,3 +32,5 @@
 
 3. 检查输出中两位旧员工的版本指纹、每一阶段模型实际收到的工具名、两份经验引用、真实退出码、复验人、附件哈希和浏览器下载结果。模型决策在这个回归中由可控端点提供，以便精确复测权限。商业模型的独立对照记录在同目录的验收 JSON。
 4. 重启恢复测试使用 `tests/integration/check_site_recovery.py`。测试需传入本次和上次的容器镜像，在隔离 Docker 环境中验证重复投递、进程强制终止、冷备份和回滚。
+
+[试点阻塞修复与四案实测](pilot-acceptance.md)

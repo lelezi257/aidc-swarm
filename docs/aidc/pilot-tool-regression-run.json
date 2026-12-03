@@ -1,0 +1,131 @@
+{
+  "case": "OPS-9780ee4f32284cf39612a80810e744cf",
+  "tools_on_model_requests": {
+    "baseline/chief": [
+      [
+        "bash",
+        "delegate_task",
+        "edit_file",
+        "fetch_webpage",
+        "list_files",
+        "read_execution_record",
+        "read_file",
+        "search_group_messages",
+        "search_session_history",
+        "share_file",
+        "write_file"
+      ]
+    ],
+    "baseline/baseline-worker": [
+      [
+        "bash",
+        "edit_file",
+        "fetch_webpage",
+        "list_files",
+        "read_case_input",
+        "read_execution_record",
+        "read_file",
+        "search_group_messages",
+        "search_session_history",
+        "share_file",
+        "skill_tool",
+        "write_file"
+      ]
+    ],
+    "operate/chief": [
+      [
+        "delegate_task"
+      ]
+    ],
+    "operate/operate-worker": [
+      [
+        "deliver_case_attachment",
+        "read_case_experience",
+        "read_case_input",
+        "request_sandbox_command"
+      ]
+    ],
+    "verify/chief": [
+      [
+        "delegate_task"
+      ]
+    ],
+    "verify/verify-worker": [
+      [
+        "deliver_case_attachment",
+        "read_case_input",
+        "read_site_evidence"
+      ]
+    ],
+    "archive/chief": [
+      [
+        "read_case_input"
+      ]
+    ],
+    "archive-restart/chief": [
+      [
+        "read_case_input"
+      ]
+    ],
+    "unbound/chief": [
+      [
+        "delegate_task"
+      ]
+    ],
+    "unbound/unbound-worker": [
+      [
+        "deliver_case_attachment",
+        "read_case_experience",
+        "read_case_input"
+      ]
+    ]
+  },
+  "legacy_fingerprints_unchanged": 2,
+  "experience_reads": [
+    "skill-check-c874bc29e99f2e67-56787f61fe206f74",
+    "memory-check-c874bc29e99f2e67-f7769f579cef7e30.md"
+  ],
+  "environment": "default-pilot-181804f359",
+  "marker": "ADX-0227b12136a985f1",
+  "verification_receipt": 36,
+  "action": "8455d0c5fb643285529f191dff03e59daf7f8ac05eb65fa89e7bb72af571d076",
+  "execution_receipt": {
+    "id": "8455d0c5fb643285529f191dff03e59daf7f8ac05eb65fa89e7bb72af571d076",
+    "receipt": {
+      "content": [
+        {
+          "type": "text",
+          "text": "{\n  \"environment_id\": \"default-pilot-181804f359\",\n  \"command_id\": \"8455d0c5fb643285529f191dff03e59daf7f8ac05eb65fa89e7bb72af571d076\",\n  \"exit_code\": 0,\n  \"stdout\": \"\",\n  \"stderr\": \"\",\n  \"status\": \"SUCCEEDED\",\n  \"stdout_truncated\": false,\n  \"stderr_truncated\": false\n}"
+        }
+      ],
+      "isError": false
+    },
+    "command_result": {
+      "exit_code": 0,
+      "status": "SUCCEEDED",
+      "stdout": "",
+      "stderr": ""
+    }
+  },
+  "verified_as": "mate_9529513afab14d53ad91820aaccccfee",
+  "submitted_by": "mate_912580afd5ff45c89b79e7bf946bfab6",
+  "binary_attachment": {
+    "by": "mate_9529513afab14d53ad91820aaccccfee",
+    "name": "sample.bin",
+    "sha256": "2f87beacb6a71f75e3243ce005faf5d99405e02b5e729c7c9c216ef2e2a0544a",
+    "bytes": 4
+  },
+  "markdown": "# Independent verification\n\nObserved marker: ADX-0227b12136a985f1\n",
+  "attachment": {
+    "by": "mate_9529513afab14d53ad91820aaccccfee",
+    "name": "verification.md",
+    "sha256": "a387a619c0f2ed6036f7efa91ed0554c585ec956a572735796d5c85dddf2ea01",
+    "bytes": 66
+  },
+  "application_pids": [
+    98880,
+    98919
+  ],
+  "archive_reads": 2,
+  "browser_download_checked": true
+}

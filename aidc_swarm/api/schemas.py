@@ -11,6 +11,7 @@ class Publication(BaseModel):
 
 class ProposalReview(BaseModel):
     command: str | None = Field(default=None, max_length=8192)
+    expected: str | None = Field(default=None, max_length=500)
     reason: str = Field(default="", max_length=2000)
 
 
@@ -46,6 +47,10 @@ class ScanCode(BaseModel):
 class LoginProgress(BaseModel):
     phase: str = Field(max_length=40)
     qr: ScanCode | None = None
+
+class ModelCredential(BaseModel):
+    api_key: SecretStr
+
 
 class ModelInput(BaseModel):
     label: str = Field(min_length=1,max_length=100)

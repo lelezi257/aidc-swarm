@@ -82,13 +82,14 @@ async def test_case_cannot_grant_host_shell_approval(tmp_path):
     assert decision.kwargs["decision"] == "reject"
     assert decision.kwargs["target_id"] == row["conversation"]
     assert [e["kind"] for e in ledger.history("west", case)].count("host.denied") == 1
-    manager.request_view.return_value.approval["intercepted"] = [{"tool_name": "other"}]
+    manager.request_view.return_value.approval = {"approval_id": "denied-tool", "intercepted": [{"tool_name": "other"}]}
     await pump_once(ledger, manager, control)
-    assert manager.decide_permission_approval.await_count == 1
-    assert ledger.history("west", case)[-1]["kind"] == "host.paused"
+    assert manager.decide_permission_approval.await_count == 2
+    assert [e["kind"] for e in ledger.history("west", case)].count("host.denied") == 2
+    assert ledger.history("west", case)[-1]["kind"] == "host.denied"
     manager.request_view.return_value.approval.update(status="expired", intercepted=[{"tool_name": "bash"}])
     await pump_once(ledger, manager, control)
-    assert manager.decide_permission_approval.await_count == 1
+    assert manager.decide_permission_approval.await_count == 2
 
 
 def test_case_keeps_original_chief_and_worker_versions_on_later_dispatch(tmp_path):

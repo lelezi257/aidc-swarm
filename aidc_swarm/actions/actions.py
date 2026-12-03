@@ -3,16 +3,19 @@ import asyncio
 import hashlib
 import json
 import time
+import unicodedata
 
 from aidc_swarm.site.artifacts import evidence_policy, shared_receipt
 from aidc_swarm.site.site_scope import case_entries
 from aidc_swarm.actions.verification import matches
+from aidc_swarm.actions.receipts import command_action, command_result, summarize_command
 from aidc_swarm.site.connectors import configured, connected
 
 
 class Actions:
-    def __init__(self, ledger):
+    def __init__(self, ledger, reviewers=None):
         self.ledger = ledger
+        self.reviewers = reviewers
         with ledger.transaction() as db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS site_actions (
@@ -28,6 +31,8 @@ class Actions:
             columns = {column[1] for column in db.execute("PRAGMA table_info(site_actions)")}
             if "sandbox_command" not in columns:
                 db.execute("ALTER TABLE site_actions ADD COLUMN sandbox_command TEXT")
+            if "expected" not in columns:
+                db.execute("ALTER TABLE site_actions ADD COLUMN expected TEXT")
             if "plan_digest" not in columns:
                 db.execute("ALTER TABLE site_actions ADD COLUMN plan_digest TEXT")
 
@@ -139,7 +144,7 @@ class Actions:
         if not active:
             raise PermissionError("请在当前任务窗口启用现场 Edit，有效期为 15 分钟")
 
-    def command_plan(self, config, entry, digest, command):
+    def command_plan(self, config, entry, digest, command, expected=None, *, legacy=False):
         if command is None:
             if entry.get("command_mode") == "proposed":
                 raise ValueError("该沙箱操作需要提交具体命令供审批")
@@ -149,18 +154,29 @@ class Actions:
                 or entry["method"] != "command_run" or entry.get("action_id_argument") != "command_id"
                 or not args.get("environment_id") or args["environment_id"] != entry["scope"] or "command" in args):
             raise PermissionError("此绑定不接受自拟命令")
-        if not isinstance(command, str) or not command.strip() or len(command.encode()) > 8192 or "\x00" in command:
-            raise ValueError("命令为空或超过大小限制")
-        return config, {**entry, "arguments": {**args, "command": command}}, self.ledger.key(digest, command)
+        if (not isinstance(command, str) or not command.strip() or len(command.encode()) > 8192
+                or any(unicodedata.category(char) in {"Cc", "Cf", "Zl", "Zp"} for char in command)):
+            raise ValueError("命令须为单行可审阅文本，禁止控制符和隐藏字符")
+        verification = entry.get("verification", {})
+        expected_path = verification.get("expected_path")
+        if expected is None and legacy:
+            return config, {**entry, "arguments": {**args, "command": command}}, self.ledger.key(digest, command)
+        if not isinstance(expected, str) or not expected.strip() or len(expected) > 500 or not expected_path:
+            raise ValueError("自拟命令须填写预期结果，站点须配置对应的独立验证字段")
+        checks = [*verification.get("checks", []), {"path": expected_path, "equals": expected}]
+        return config, {**entry, "arguments": {**args, "command": command},
+                        "verification": {**verification, "checks": checks}}, self.ledger.key(digest, command, expected)
 
     def saved_plan(self, tenant, case, row):
-        return self.command_plan(*self.binding(tenant, case, row["server"], row["binding"]), row["sandbox_command"])
+        return self.command_plan(*self.binding(tenant, case, row["server"], row["binding"]),
+                                 row["sandbox_command"], row["expected"], legacy=row["state"] != "proposed")
 
-    def propose(self,t,case,actor,server,binding,reassessment="", *, expected_digest=None, command=None):
+    def propose(self,t,case,actor,server,binding,reassessment="", *, expected_digest=None, command=None, expected=None):
         config,entry,digest=self.binding(t,case,server,binding)
         if expected_digest is not None and digest != expected_digest:
             raise PermissionError("Sandbox authorization changed")
-        _, entry, digest = self.command_plan(config, entry, digest, command)
+        _, entry, digest = self.command_plan(config, entry, digest, command, expected)
+        reviewer = next((person for person in self.reviewers(t, case) if person != actor), None) if command and self.reviewers else None
         with self.ledger.transaction() as db:
             self.ledger.require_open(db, case)
             previous = db.execute(
@@ -170,7 +186,7 @@ class Actions:
             if previous:
                 proof = json.loads(previous["receipt"] or "{}")
                 expired = self._expire(db, previous)
-                if expired or previous["state"] in ("expired", "rejected"):
+                if expired or previous["state"] in ("expired", "rejected", "failed"):
                     if not reassessment.strip():
                         raise ValueError("重新提案前请填写刚核实的现场情况")
                 elif previous["state"] != "denied" or proof.get("never_dispatched") is not True:
@@ -178,18 +194,27 @@ class Actions:
                 attempt = self.ledger.key(digest, previous["id"])
             else:
                 attempt = digest
+            if command is not None and db.execute(
+                "SELECT 1 FROM site_actions WHERE case_id=? AND server=? AND binding=? "
+                "AND requester=? AND state IN ('proposed','sending','unknown')",
+                (case, server, binding, actor),
+            ).fetchone():
+                raise ValueError("此人员在该绑定已有未处理的命令，请先审阅或核查")
             ident = self.ledger.key(case,server,binding,attempt)
             deadline = time.time() + 900
             db.execute(
-                "INSERT INTO site_actions(id,case_id,server,binding,digest,state,requester,plan_digest,valid_until,sandbox_command) "
-                "VALUES(?,?,?,?,?,'proposed',?,?,?,?)", (ident,case,server,binding,attempt,actor,digest,deadline,command)
+                "INSERT INTO site_actions(id,case_id,server,binding,digest,state,requester,plan_digest,valid_until,sandbox_command,expected) "
+                "VALUES(?,?,?,?,?,'proposed',?,?,?,?,?)", (ident,case,server,binding,attempt,actor,digest,deadline,command,expected)
             )
             self.ledger.event(db,case,self.ledger.key(case,"intake"),"action.proposed",
                               {"id":ident,"by":actor,"valid_until":deadline,"reassessment":reassessment,"scope":entry["scope"],"description":entry["description"],
                                **({"command": entry["arguments"]["command"], "command_required": command is not None} if config.get("provider_kind") == "adx" and entry["method"] == "command_run" else {}),
                                "supersedes":previous["id"] if previous else None,
-                               "decision":entry.get("decision",{}),"server":server,"binding":binding,
+                               "decision":entry.get("decision",{}),"server":server,"binding":binding,"expected":expected,
                                "verification":entry.get("verification",{})})
+            if reviewer:
+                self.ledger.event(db, case, self.ledger.key(case, "intake"), "approval.requested",
+                                  {"id": ident, "reviewer": reviewer, "requester": actor})
         return ident
 
     async def execute(self,t,case,actor,ident,recheck,session="internal"):
@@ -199,6 +224,8 @@ class Actions:
                 raise KeyError("Unknown action")
             if self._expire(db, row) or row["state"] == "expired":
                 return {"state": "expired", "id": ident}
+            if row["sandbox_command"] is not None and row["requester"] == actor:
+                raise PermissionError("自拟命令须由另一名有审批权的值班人批准")
             config,a,digest=self.saved_plan(t,case,row)
             if digest!=(row["plan_digest"] or row["digest"]):
                 raise PermissionError("动作配置已变化，请重新生成提案")
@@ -215,6 +242,7 @@ class Actions:
             db.execute("UPDATE site_actions SET state='sending',approver=? WHERE id=?", (actor,ident))
             self.ledger.event(db,case,self.ledger.key(case,"intake"),"action.approved",{"id":ident,"by":actor})
         original = None
+        summary = None
         dispatched = False
         try:
             async with asyncio.timeout(60), connected(config) as client:
@@ -237,6 +265,13 @@ class Actions:
                 receipt=result.model_dump(mode="json",by_alias=True,exclude_none=True)
                 acknowledged = not result.isError and matches(receipt, a.get("acknowledgement", []))
                 state = "executed" if acknowledged else "unknown"
+                if command_action(config, a):
+                    result = command_result(receipt, ident, a["scope"])
+                    if result is None:
+                        state = "unknown"
+                    else:
+                        state = "executed" if result.get("exit_code") == 0 else "failed"
+                        summary = summarize_command(result, policy is None)
                 if policy is not None:
                     encoded = json.dumps(receipt, ensure_ascii=False).encode()
                     if len(encoded) > 512000:
@@ -249,24 +284,40 @@ class Actions:
             receipt = {"never_dispatched": not dispatched,
                        "reason": "permission error after dispatch" if dispatched else "authorization changed before dispatch"}
         except Exception as exc:
-            state,receipt="unknown",{"reason":type(exc).__name__}
+            state = "unknown" if dispatched else "denied"
+            receipt = {"reason": type(exc).__name__, "never_dispatched": not dispatched}
         with self.ledger.transaction() as db:
             db.execute("UPDATE site_actions SET state=?,receipt=? WHERE id=?", (state,json.dumps(receipt),ident))
-            self.ledger.event(db,case,self.ledger.key(case,"intake"),"action."+state,{"id":ident,"receipt":receipt},original=original)
-            verification = a.get("verification", {})
-            if state == "executed" and verification.get("request_after_execution"):
-                chief, roster = db.execute("SELECT chief,roster FROM cases WHERE id=?", (case,)).fetchone()
-                eligible = sorted((set(verification.get("employees", [])) & set(json.loads(roster))) - {row["requester"]})
-                if eligible:
-                    message = (
-                        f"现场动作 {a['description']} 已收到执行回执（{ident}）。"
-                        "请委派下面列出的独立复验员工读取新的现场证据，并提交验证报告。"
-                        f"员工 ID：{', '.join(eligible)}。"
-                        f"复验绑定：{verification['server']}/{verification['binding']}。"
-                    )
-                    self.ledger.enqueue(db, case, self.ledger.key(ident, "verify"), chief, case,
-                                        message, None, "followup", "现场执行回执")
+            self.record_outcome(db, case, row, a, state, receipt, summary, original)
         return {"state":state,"id":ident}
+
+    def record_outcome(self, db, case, row, action, state, receipt, summary=None, original=None):
+        ident = row["id"]
+        self.ledger.event(db, case, self.ledger.key(case, "intake"), "action." + state,
+                          {"id": ident, "receipt": receipt, "command_result": summary}, original=original)
+        if summary is not None:
+            chief, roster = db.execute("SELECT chief,roster FROM cases WHERE id=?", (case,)).fetchone()
+            requester = row["requester"]
+            worker = requester if requester in json.loads(roster) else chief
+            message = (f"ADX 动作 {ident} 已结束（退出码 {summary['exit_code']}）。"
+                       "把以下受限回执作为现场证据，按需调用 read_case_input 核对本案执行记录。\n"
+                       + json.dumps(summary, ensure_ascii=False))
+            self.ledger.enqueue(db, case, self.ledger.key(ident, "result"), worker,
+                                case if worker == chief else self.ledger.key(case, worker, "command-results"),
+                                message, None, "command_result", "ADX 执行回执")
+        verification = action.get("verification", {})
+        if state == "executed" and (row["expected"] is not None or verification.get("request_after_execution")):
+            chief, roster = db.execute("SELECT chief,roster FROM cases WHERE id=?", (case,)).fetchone()
+            eligible = sorted((set(verification.get("employees", [])) & set(json.loads(roster))) - {row["requester"]})
+            if eligible:
+                message = (
+                    f"现场动作 {action['description']} 已收到执行回执（{ident}）。"
+                    "请委派下面列出的独立复验员工读取新的现场证据，并提交验证报告。"
+                    f"员工 ID：{', '.join(eligible)}。"
+                    f"复验绑定：{verification['server']}/{verification['binding']}。"
+                )
+                self.ledger.enqueue(db, case, self.ledger.key(ident, "verify"), chief, case,
+                                    message, None, "followup", "现场执行回执")
 
     async def reconcile(self, tenant, case, actor, ident, recheck):
         """Query the registered read-only operation journal for one exact command."""
@@ -283,21 +334,29 @@ class Actions:
         eligible = case_entries(row["server"], config, "reads", case, self.ledger.site_signatures(tenant,case))
         reads = [r for r in eligible.values() if r["id"] == contract.get("read_binding")
                  and r.get("scope") == action["scope"]]
-        if (len(reads) != 1 or not action.get("action_id_argument") or not contract.get("id_argument")
-                or not contract.get("id_path") or not contract.get("scope_path") or not contract.get("checks")):
-            raise ValueError("站点尚未为此提案配置按动作编号和对象查询的只读回执")
-        query = reads[0]
-        policy = evidence_policy(query)
+        is_adx = command_action(config, action)
+        if is_adx:
+            query = {"id": "command-status", "method": "command_status",
+                     "arguments": {"environment_id": action["scope"]}}
+            contract = {"id_argument": "command_id"}
+        else:
+            if (len(reads) != 1 or not action.get("action_id_argument") or not contract.get("id_argument")
+                    or not contract.get("id_path") or not contract.get("scope_path") or not contract.get("checks")):
+                raise ValueError("站点尚未为此提案配置按动作编号和对象查询的只读回执")
+            query = reads[0]
+        policy = evidence_policy(action) if is_adx else evidence_policy(query)
         original = None
         if any(binding.get("method") == query["method"] for binding in config.get("actions", [])):
             raise ValueError("对账须使用独立的只读查询方法")
         arguments = {**query.get("arguments", {}), contract["id_argument"]: ident}
-        checks = [*contract["checks"], {"path": contract["id_path"], "equals": ident},
-                  {"path": contract["scope_path"], "equals": action["scope"]}]
+        checks = [] if is_adx else [*contract["checks"], {"path": contract["id_path"], "equals": ident},
+                                    {"path": contract["scope_path"], "equals": action["scope"]}]
+        state_after = None
+        summary = None
         def check_access():
             recheck()
             current, _, current_digest = self.saved_plan(tenant, case, row)
-            if current_digest != digest or query not in current.get("reads", []):
+            if current_digest != digest or (not is_adx and query not in current.get("reads", [])):
                 raise PermissionError("现场查询授权已变更")
         proof = {"id": ident, "actor": actor, "server": row["server"], "scope": action["scope"],
                  "binding": query["id"], "method": query["method"]}
@@ -314,22 +373,28 @@ class Actions:
                 proof.update(receipt=shared, sha256=hashlib.sha256(encoded).hexdigest())
                 if original:
                     proof["restricted_original"] = True
-                confirmed = not result.isError and matches(receipt, checks)
+                if is_adx:
+                    terminal = command_result(receipt, ident, action["scope"])
+                    if terminal is not None:
+                        state_after = "executed" if terminal.get("exit_code") == 0 else "failed"
+                        summary = summarize_command(terminal, policy is None)
+                elif not result.isError and matches(receipt, checks):
+                    state_after = "executed"
         except PermissionError:
             raise
         except Exception as exc:
-            confirmed = False
+            state_after = None
             proof["query_error"] = type(exc).__name__
         check_access()
         with self.ledger.transaction() as db:
             state = db.execute("SELECT state FROM site_actions WHERE id=?", (ident,)).fetchone()[0]
             if state == "unknown":
                 self.ledger.event(db, case, self.ledger.key(case, "intake"), "action.checked", proof, original=original)
-                if confirmed:
-                    state = "executed"
+                if state_after:
+                    state = state_after
                     db.execute("UPDATE site_actions SET state=?, receipt=? WHERE id=?", (state, json.dumps(proof), ident))
-                    self.ledger.event(db, case, self.ledger.key(case, "intake"), "action.executed",
-                                      {"id": ident, "confirmed_by": actor, "query_sha256": proof["sha256"]})
+                    self.record_outcome(db, case, row, action, state,
+                                        {"confirmed_by": actor, "query_sha256": proof["sha256"]}, summary)
         return {"id": ident, "state": state}
 
     def recover(self):

@@ -5,7 +5,7 @@ from dataclasses import replace
 from fastapi import Depends, FastAPI, HTTPException, Request
 from aidc_swarm.host.models import ColleagueSettings, CapabilitySelection, PersistentAgentError
 from aidc_swarm.agents.identity import CHIEF, PERSONA
-from aidc_swarm.api.schemas import Employee, ModelInput, WorkerRole
+from aidc_swarm.api.schemas import Employee, ModelCredential, ModelInput, WorkerRole
 
 
 def register(app, *, library, profiles, published_team, roles, selection, service, specialist, worker_persona):
@@ -28,6 +28,15 @@ def register(app, *, library, profiles, published_team, roles, selection, servic
             raise HTTPException(404) from exc
         except ValueError as exc:
             raise HTTPException(422,str(exc)) from exc
+
+    @app.post("/api/models/{ident}/credential")
+    async def rotate_credential(ident: int, body: ModelCredential, t=Depends(roles("admin"))):
+        try:
+            return await profiles.rotate(t, ident, body.api_key.get_secret_value())
+        except KeyError as exc:
+            raise HTTPException(404) from exc
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
 
     @app.post("/api/models/{ident}/discard")
     def discard_model(ident: int, t=Depends(roles("admin"))):

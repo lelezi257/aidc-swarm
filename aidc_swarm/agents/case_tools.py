@@ -112,7 +112,8 @@ def sandbox_options(actions, tenant, case, employee):
         args = entry.get("arguments", {})
         if (config.get("provider_kind") == "adx" and entry["method"] == "command_run" and employee in entry.get("employees", [])
                 and args.get("environment_id") and args["environment_id"] == entry["scope"]
-                and (args.get("command") or entry.get("command_mode") == "proposed")
+                and (args.get("command") or (entry.get("command_mode") == "proposed"
+                                             and entry.get("verification", {}).get("expected_path")))
                 and entry.get("action_id_argument") == "command_id"):
             options.setdefault(server, {})[binding] = (digest, entry.get("command_mode") == "proposed")
     return options
@@ -122,13 +123,13 @@ def sandbox(params, context):
     ledger, actions, offered = context.extras["aidc.sandbox"]
     execution = context.execution
 
-    def propose(server, binding, command=None, reassessment=""):
+    def propose(server, binding, command=None, expected=None, reassessment=""):
         tenant = execution.namespace_id
         intake = ledger.read_intake(tenant, execution.request_id, execution.agent_id)
         if "archive" in intake or binding not in offered.get(server, {}):
             raise PermissionError("Sandbox operation outside this delivery")
         return {"proposal": actions.propose(tenant, intake["case"], execution.agent_id, server, binding, reassessment,
-                                            expected_digest=offered[server][binding][0], command=command), "approval_required": True}
+                                            expected_digest=offered[server][binding][0], command=command, expected=expected), "approval_required": True}
 
     choices = {s: {b: ("supply command" if mode else "fixed command") for b, (_, mode) in v.items()}
                for s, v in offered.items()}
@@ -136,7 +137,9 @@ def sandbox(params, context):
                   "binding": {"type": "string", "enum": sorted({b for v in offered.values() for b in v})}}
     properties["reassessment"] = {"type": "string", "description": "Fresh evidence when a prior proposal was rejected or expired."}
     if any(mode for v in offered.values() for _, mode in v.values()):
-        properties["command"] = {"type": "string", "description": "Exact sandbox command for operator review."}
+        properties["command"] = {"type": "string", "description": "Exact one-line sandbox command for operator review."}
+        properties["expected"] = {"type": "string", "maxLength": 500,
+                                  "description": "Expected value at the approved independent verification binding."}
     return DeliveryTool("request_sandbox_command", "Request an ADX command inside the assigned "
                         "sandbox. A site approver must authorize execution. Choices: "
                         + str(choices), properties, propose, required=["server", "binding"])

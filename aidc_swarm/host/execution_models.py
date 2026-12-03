@@ -230,7 +230,7 @@ _REQUEST_KINDS: dict[str, frozenset[str]] = {
     "group": frozenset({"group_message", "scheduled"}),
 }
 RequestStatus = Literal["queued", "dispatched", "ended"]
-ENDED_OUTCOMES = frozenset({"completed", "ignored", "paused", "failed", "cancelled", "stopped"})
+ENDED_OUTCOMES = frozenset({"completed", "ignored", "paused", "failed", "cancelled", "stopped", "scope_changed"})
 
 
 @dataclass(frozen=True, kw_only=True)

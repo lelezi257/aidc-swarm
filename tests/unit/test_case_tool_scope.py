@@ -15,7 +15,8 @@ def test_sandbox_command_scope_and_approval_identity(tmp_path, monkeypatch):
     actions = Actions(ledger)
     entry = {"id": "probe", "method": "command_run", "cases": [case], "scope": "sandbox-one",
              "description": "Scoped probe", "command_mode": "proposed", "employees": ["investigator"],
-             "action_id_argument": "command_id", "arguments": {"environment_id": "sandbox-one"}}
+             "action_id_argument": "command_id", "arguments": {"environment_id": "sandbox-one"},
+             "verification": {"expected_path": ["text"]}}
     cfg = {"provider_kind": "adx", "actions": [entry], "reads": [entry]}
     monkeypatch.setattr("aidc_swarm.actions.actions.configured", lambda tenant: {"site": cfg})
     assert not allowed("site", cfg, "investigator", case, set())
@@ -23,9 +24,11 @@ def test_sandbox_command_scope_and_approval_identity(tmp_path, monkeypatch):
     assert not sandbox_options(actions, "west", "other-case", "investigator")
     grant = sandbox_options(actions, "west", case, "investigator")["site"]["probe"][0]
     def propose(text):
-        return actions.propose("west", case, "investigator", "site", "probe", expected_digest=grant, command=text)
+        return actions.propose("west", case, "investigator", "site", "probe", expected_digest=grant, command=text, expected="test")
     first = propose("printf one")
-    assert propose("printf one") == first and propose("printf two") != first
+    assert propose("printf one") == first
+    with pytest.raises(ValueError, match="已有未处理"):
+        propose("printf two")
     entry["employees"] = []
     with pytest.raises(PermissionError):
         propose("printf one")

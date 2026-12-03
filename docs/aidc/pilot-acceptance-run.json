@@ -1,0 +1,48 @@
+{
+  "credential_migration": {
+    "legacy_snapshot_migrated": true,
+    "rotated_same_profile": true,
+    "new_key_observed_in_model_requests": true,
+    "runtime_requests_with_new_key": 44,
+    "case_opened_before_migration": "OPS-4124d4a05b434caf8d68144f4bfc1352"
+  },
+  "command_failure": {
+    "case": "cases/OPS-4124d4a05b434caf8d68144f4bfc1352",
+    "id": "16097f3614a858812ee2a1743af76f48eb814954e49ac73e7138c4f4d59a9a46",
+    "exit_code": 3,
+    "worker_received_output": true,
+    "browser_to_terminal_seconds": 2.94,
+    "self_approval_http": 403,
+    "wrong_verification_http": 409,
+    "invalid_commands_rejected": 3,
+    "extra_pending_proposal_rejected": true,
+    "verified_action": "e53e9d0c7c5baa13916517dad2c965493d319928d0d6a7b67852fb973db44252",
+    "verifier": "mate_7ce08462e3d1455ca7df41f6d04c03ec"
+  },
+  "restart_reconciliation": {
+    "case": "cases/OPS-40dabb9658e04b4c903cc41a0e2b0d18",
+    "id": "a7f6e31330b0a444178c44d01796cace4bc5e264842cf3fe74603913e32f6845",
+    "dispatches": 1,
+    "unknown_reconciled": true
+  },
+  "diagnosis": {
+    "case": "cases/OPS-e15b2706758e4ed794beb8f6697e2d5a",
+    "archive_http": 200,
+    "dispatched_actions": 0
+  },
+  "authorization": {
+    "case": "cases/OPS-47aa992a51ff41739884d653ded2d37a",
+    "paused_request": "req_e1dc67a05a374d9493589e1c1645cb97",
+    "grant_revoked": true,
+    "continued": true,
+    "unavailable_tool_executed": false,
+    "retry_delivery": "5695ed85b182733366554ec9cce038bb4d29d3f979d8d154fab8864ab1b95d5e",
+    "unavailable_tool_reply": "[PERMISSION_DENIED] Denied by rule: tiered_policy:defaults.*",
+    "denial_seconds": 0.01,
+    "case_drained_seconds": 3.12,
+    "completed_tools": [
+      "delegate_task",
+      "read_case_input"
+    ]
+  }
+}

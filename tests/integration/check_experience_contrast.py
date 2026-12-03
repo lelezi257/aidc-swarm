@@ -117,7 +117,7 @@ class TestSite:
 
 
 @contextmanager
-def local_site(model: str, endpoint: str, *, api_key: str = "loopback-only", checkout=None):
+def local_site(model: str, endpoint: str, *, api_key: str = "loopback-only", checkout=None, environment=None):
     with tempfile.TemporaryDirectory(prefix="aidc-g4-site-") as path:
         root = Path(path)
         token = secrets.token_urlsafe(32)
@@ -133,6 +133,7 @@ def local_site(model: str, endpoint: str, *, api_key: str = "loopback-only", che
         env.update(HOME=path, JIUWENSWARM_DATA_DIR=path, AIDC_IDENTITIES_FILE=str(identities),
                    AIDC_CONNECTORS_FILE=str(manifest), AIDC_MODEL=model, AIDC_MODEL_URL=endpoint,
                    AIDC_MODEL_KEY=api_key, AIDC_MODEL_HOSTS=urlparse(endpoint).hostname, NO_PROXY="127.0.0.1,localhost")
+        env.update(environment or {})
         site = TestSite(f"http://127.0.0.1:{port}/api/", token, manifest)
         with (root / "site.log").open("wb") as log:
             proc = None
@@ -146,9 +147,13 @@ def local_site(model: str, endpoint: str, *, api_key: str = "loopback-only", che
                         proc.kill()
                         proc.wait()
 
-            def restart(source=None):
+            def restart(source=None, *, crash=False):
                 nonlocal proc
-                stop()
+                if crash and proc is not None:
+                    proc.kill()
+                    proc.wait(timeout=10)
+                else:
+                    stop()
                 proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "aidc_swarm.api.app:create_app",
                                          "--factory", "--host", "127.0.0.1", "--port", str(port), "--no-access-log"],
                                         cwd=source, env=env, stdout=log, stderr=log)
