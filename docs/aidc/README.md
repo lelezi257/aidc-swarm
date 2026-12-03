@@ -23,11 +23,15 @@ uv run aidc-swarm serve --port 18853
 
 告警入口为 POST /api/alerts，使用 alert 身份的 Bearer token，请求体包含稳定的来源消息 key 和 text。重复消息复用原工单。使用同一 API 前缀的 /cases、/cases/{id}/messages、/cases/{id}/executions、/cases/{id}/report 分别用于提交、追问、查看原生事件和下载。页面请求按站点和案件权限检查。新站点身份文件可热更新。模型与员工的修改均需要管理员身份。
 
+## 员工宿主与派工
+
+[工单派工决策](dispatch-architecture.md)说明产品队列与 WorkSwarm 员工宿主的职责。[宿主回归验收](host-regression.md)列出测试覆盖、升级实测和复演入口。
+
 ## 已验证的第一条运行链
 
 版本记录和去除凭据的运行标识在 g0-run.json。输入是一份合成的存储慢读工单。两个员工分别读取了同一份工单的原始材料，证据来源是人工输入。此记录用于验证真实模型决策、宿主派工、两个独立执行和回投总控。外部监控取证、生产动作、故障恢复、微信真机及试点放行各自需要独立验收。
 
-在独立验收站点设置 AIDC_E2E_URL 与 AIDC_E2E_ADMIN_TOKEN 后，运行 `uv run pytest tests/integration/test_live_dispatch.py`。它会创建真实员工和真实案件，并对照两份原生工具执行记录及总控的后续轮次。日常回归运行 `uv run pytest --asyncio-mode=auto tests/unit_tests/server/aidc tests/integration_tests/jiuwenmate/test_web_real_core.py`。
+在独立验收站点设置 AIDC_E2E_URL 与 AIDC_E2E_ADMIN_TOKEN 后，运行 `uv run pytest tests/integration/test_live_dispatch.py`。它会创建真实员工和真实案件，并对照两份原生工具执行记录及总控的后续轮次。日常回归先构建 Web，再运行 `uv run --extra test pytest`，其中包含[迁入的上游员工宿主回归](host-upstream-tests.md)。
 
 ## 现场连接与处置
 
@@ -241,3 +245,5 @@ The local comparison uses fresh conversations and published employee versions. I
 计划升级前，管理员在派工设置暂停接收新任务进入执行，待在途数量归零后再换镜像，启动后恢复原派工策略。期间收到的告警和员工回报保存在队列。进程收到 SIGTERM 后会继续等待已经开始执行的员工，默认等待 60 秒，可用 AIDC_DRAIN_SECONDS 调整。Compose 留出 90 秒停机时间，调整等待时应同步调整容器期限。超过期限或遭到强杀时，值班人应核对工单里的员工终态及外部动作回执，再继续调查。回执未知的写操作应按原编号核查。
 
 [从空白站点接入 Kubernetes 实验现场](customer-site.md)记录首次接入、告警触发、授权动作和独立推理复验的操作路径。
+
+[工单派工架构决定](dispatch-architecture.md)记录 AIDC 工单队列和 WorkSwarm 员工宿主的职责。

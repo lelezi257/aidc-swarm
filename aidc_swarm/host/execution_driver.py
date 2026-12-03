@@ -15,57 +15,29 @@ from dataclasses import replace
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import aclosing
 from datetime import datetime, timezone
-from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Literal
+from typing import Literal
 
 from openjiuwen.harness import persistent_agent as core
 
 from aidc_swarm.host.budget_repository import BudgetRepository
-from aidc_swarm.host.conversation_archive import ConversationArchive
-from aidc_swarm.host.conversation_search import ConversationSearch
-from aidc_swarm.host.group_chat_repository import GroupChatRepository
-from aidc_swarm.host.group_collaboration import build_group_execution_guidance
-from aidc_swarm.host.group_directory import prepare_group_directory_invocation
-from aidc_swarm.host.group_search_cursor_repository import GroupSearchCursorRepository
 from aidc_swarm.host.execution_models import ExecutionRecord, RequestRecord, RequestState, build_execution_context
 from aidc_swarm.host.execution_repository import ExecutionRepository
 from aidc_swarm.host.ports.budget import HostBudgetPort
 from aidc_swarm.host.ports.commit import CommitQueue, HostCommitPort
 from aidc_swarm.host.ports.window_backend import WindowBackendStore
 from aidc_swarm.host.ports.workspace_access import HostWorkspaceAccess, WorkspaceStore
-from aidc_swarm.host.ports.group_chat import (
-    GroupAuthorizationError, HostGroupChatPort, MembershipVerifier, unavailable_membership,
-)
 from aidc_swarm.host.spec_provider import ConfigSnapshot, CONTINUATION_CHAIN_LIMIT, build_invocation
 from aidc_swarm.host.permission_cleanup import discard_permission_confirmation
 from aidc_swarm.host.models import PersistentAgentError
-from aidc_swarm.host.bash_runtime import (
-    bind_bash_runtime, close_bash_runtime, shell_environment_guidance,
-)
 from aidc_swarm.host.dropped_stream_retry import install_dropped_stream_retry
-from aidc_swarm.host.vision_runtime import vision_guidance
-from aidc_swarm.host.lark_cli_runtime import FeishuCliRuntime
-from aidc_swarm.host.agent_mail_runtime import AgentMailRuntimeService
-from aidc_swarm.host.agent_mail_tool import prepare_agent_mail_invocation
-from aidc_swarm.host.welink_office_tool import prepare_welink_office_invocation, welink_execution_guidance
-from aidc_swarm.host.dingtalk_cli_tool import (
-    DingTalkCliCommitGuard,
-    dingtalk_execution_guidance,
-    prepare_dingtalk_cli_invocation,
-)
-from aidc_swarm.host.dingtalk_cli_runtime import DingTalkCliRuntimeService
 from aidc_swarm.host.permission_runtime import EMPLOYEE_PERMISSION_RAIL_FACTORY
 from aidc_swarm.host.permission_approval_repository import PermissionApprovalRepository
-from aidc_swarm.host.presentation_package import install_presentation_handoff
-from aidc_swarm.host.workspace_relative_tools import install_office_relative_write_tools
 
 install_dropped_stream_retry()
-install_office_relative_write_tools()
-install_presentation_handoff()
 
 logger = logging.getLogger(__name__)
 
@@ -73,8 +45,6 @@ AbortReason = Literal["cancel", "stop"]
 ExecuteEntry = Callable[..., AsyncIterator[core.AgentEvent]]
 AbortEntry = Callable[..., Awaitable[None]]
 SnapshotSource = Callable[[str, str, str], ConfigSnapshot]
-GroupRosterSource = Callable[[str, str, str], Sequence[Mapping[str, Any]]]
-
 _TERMINAL = frozenset({core.EventType.EXECUTION_FINAL, core.EventType.EXECUTION_PAUSED})
 
 
@@ -97,20 +67,6 @@ def outcome_of(terminal: core.AgentEvent | None) -> str:
     if terminal.event_type == core.EventType.EXECUTION_FINAL:
         return terminal.payload.status
     return "stopped" if terminal.payload.reason == "stopped" else "paused"
-
-
-def _session_workspace_guidance(session_id: str, session_workspace: Path, output_dir: Path) -> str:
-    """Describe this Session's draft and final-output directories to the Invocation."""
-    return (
-        "# 本次执行的文件目录\n\n"
-        f"本次 Session 的中间产物目录是 `{session_workspace}`（工作空间相对路径 `sessions/{session_id}/`）。"
-        "普通中间文件直接放在该目录根下；仅 Lark Slides 专用的计划、截图等放在该目录的 `.lark-slides/`。"
-        "不要读取或修改其他 Session 的草稿。\n"
-        f"需要交付给用户的最终文件放入本 Session 的输出目录 `{output_dir}` "
-        f"（工作空间相对路径 `sessions/{session_id}/output/`）。"
-        f"最终文件从中间目录复制或移动到 `sessions/{session_id}/output/` 后，再用 `share_file` 登记该相对路径下的文件。"
-        "不要读取其他 Session 的输出文件；跨群消息搜索不会授权读取其他 Session 的文件。"
-    )
 
 
 class ExecutionHandle:
@@ -145,18 +101,10 @@ class ExecutionDriver:
         budgets: BudgetRepository,
         windows: WindowBackendStore,
         workspaces: WorkspaceStore,
-        groups: GroupChatRepository | None = None,
-        group_archive: ConversationArchive | None = None,
         sessions: ExecutionRepository | None = None,
-        verify_group_membership: MembershipVerifier = unavailable_membership,
-        refresh_group_messages=None,
-        group_roster: GroupRosterSource | None = None,
         execute: ExecuteEntry = _default_execute,
         abort: AbortEntry = _default_abort,
         clock: Callable[[], datetime] = _utc_now,
-        cli: FeishuCliRuntime | None = None,
-        agent_mail_runtime: AgentMailRuntimeService | None = None,
-        dingtalk_cli_runtime: DingTalkCliRuntimeService | None = None,
         permission_approvals: PermissionApprovalRepository | None = None,
         group_sharing=None,
     ) -> None:
@@ -167,23 +115,11 @@ class ExecutionDriver:
         self._budgets = budgets
         self._windows = windows
         self._workspaces = workspaces
-        self._groups = groups
-        self._group_archive = group_archive
-        self._group_search = ConversationSearch(group_archive) if group_archive is not None else None
-        self._group_search_cursors = (
-            GroupSearchCursorRepository(groups.db_path) if groups is not None else None
-        )
         self._sessions = sessions
-        self._verify_group_membership = verify_group_membership
-        self._refresh_group_messages = refresh_group_messages
-        self._group_roster = group_roster
         self._execute = execute
         self._abort = abort
         self._clock = clock
         self._prepare_spec = prepare_spec
-        self._cli = cli or FeishuCliRuntime(windows.db_path.parent)
-        self._agent_mail_runtime = agent_mail_runtime
-        self._dingtalk_cli_runtime = dingtalk_cli_runtime
         self._permission_approvals = permission_approvals
         self._group_sharing = group_sharing
 
@@ -193,16 +129,7 @@ class ExecutionDriver:
     async def _prepare_runtime_spec(self, spec, context, record):
         if self._prepare_spec is not None:
             return await self._prepare_spec(spec, context, record)
-        spec = prepare_group_directory_invocation(spec, context, self._groups)
-        spec = await prepare_agent_mail_invocation(spec, context, self._agent_mail_runtime)
-        spec = await prepare_dingtalk_cli_invocation(
-            spec, context, self._dingtalk_cli_runtime,
-            request_input=record.request_input, route_snapshot=record.route_snapshot,
-        )
-        return prepare_welink_office_invocation(
-            spec, context, request_input=record.request_input, route_snapshot=record.route_snapshot,
-            settings_path=self._windows.db_path,
-        )
+        return spec.model_copy(update={"enable_sys_operation": False}) if spec.enable_sys_operation else spec
 
     async def permission_cleanup_fingerprint(self, record, approval) -> str:
         """Read durable identity; reconstruct legacy records through the same trusted preparation path."""
@@ -240,11 +167,7 @@ class ExecutionDriver:
                     self._group_sharing.repository.bind_request_window,
                     record.namespace_id, record.agent_id, record.session_id, record.request_id,
                 )
-            session_workspace = self._workspaces.ensure_session(
-                record.namespace_id, record.agent_id, record.session_id
-            )
-            office = self._workspaces.path(record.namespace_id, record.agent_id)
-            output_dir = session_workspace / "output"
+            self._workspaces.ensure_session(record.namespace_id, record.agent_id, record.session_id)
             snapshot = await asyncio.to_thread(
                 self._snapshots, record.namespace_id, record.agent_id, record.config_version
             )
@@ -258,110 +181,25 @@ class ExecutionDriver:
                 permission_profile=permission_profile,
                 enforce_session_boundary=record.request_input.kind == "group_message",
             )
-            group_chat_port = None
-            can_read_groups = (
-                record.request_input.kind in ("direct_message", "group_message")
-                and self._groups is not None
-                and (self._group_archive is not None)
-            )
-            if can_read_groups and (
-                self._group_search is not None
-                and self._group_search_cursors is not None
-                and (self._sessions is not None)
-            ):
-                group_chat_port = HostGroupChatPort(
-                    self._groups, self._group_archive, self._sessions,
-                    namespace_id=record.namespace_id, agent_id=record.agent_id,
-                    verify_membership=self._verify_group_membership,
-                    refresh_messages=self._refresh_group_messages,
-                    search=self._group_search,
-                    cursors=self._group_search_cursors,
-                    clock=self._clock,
-                )
-                if self._group_sharing is not None:
-                    from aidc_swarm.host.group_sharing_service import GuardedGroupChatPort
-
-                    group_chat_port = GuardedGroupChatPort(group_chat_port, self._group_sharing)
-            dingtalk_commit_guard = DingTalkCliCommitGuard(self._commit_port)
             ports = core.PersistentPorts(
-                commit=dingtalk_commit_guard,
+                commit=self._commit_port,
                 budget=self._budget_port,
                 window_backend=self._windows.bind(
                     record.namespace_id, record.agent_id, record.session_id, generation=window_generation,
                 ),
                 workspace_access=workspace,
                 workspace_write_access=workspace,
-                group_chat=group_chat_port,
                 permission_rail_factory=EMPLOYEE_PERMISSION_RAIL_FACTORY,
             )
-            guidance = None
-            if (
-                record.request_input.kind == "group_message"
-                and self._group_roster is not None
-                and self._sessions is not None
-            ):
-                session = await asyncio.to_thread(self._sessions.get_session, record.namespace_id, record.session_id)
-                if session.conversation.kind == "group":
-                    try:
-                        roster = await asyncio.to_thread(
-                            self._group_roster,
-                            record.namespace_id,
-                            session.conversation.key,
-                            record.agent_id,
-                        )
-                    except Exception as exc:
-                        logger.warning(
-                            "[JiuwenMate] group collaboration roster unavailable: request=%s error_type=%s",
-                            record.request_id,
-                            type(exc).__name__,
-                        )
-                        roster = []
-                    guidance = build_group_execution_guidance(roster)
-            guidance_items = (
-                await shell_environment_guidance(getattr(published_spec, "language", None) or "cn"),
-                guidance,
-                dingtalk_execution_guidance(record.route_snapshot, card=published_spec.card),
-                welink_execution_guidance(record.route_snapshot),
-                _session_workspace_guidance(record.session_id, session_workspace, output_dir),
-                vision_guidance(),
-            )
-            addenda = [item for item in guidance_items if item]
             spec, context = build_invocation(
                 snapshot,
                 record,
                 execution,
                 ports=ports,
-                system_prompt_addendum="\n\n".join(addenda),
             )
             spec = await self._prepare_runtime_spec(spec, context, record)
-            dingtalk_commit_guard.bind_context(context)
-            group_cli = None
-            if group_chat_port is not None and self._group_sharing is not None:
-                from aidc_swarm.host.cli_group_sharing import CliGroupSharing
-
-                group_cli = CliGroupSharing(sharing=self._group_sharing, group_port=group_chat_port,
-                                            cli=self._cli, session_workspace=session_workspace)
-            if spec.enable_sys_operation:
-                bind_bash_runtime(
-                    context,
-                    office=office,
-                    cli=self._cli,
-                    permission_profile=getattr(spec, "permission_profile", permission_profile),
-                    group_cli=group_cli,
-                )
             await handle.attach(context)
             inputs = record.request_input
-            if record.request_input.kind == "group_message" and ports.group_chat is not None:
-                trigger = await ports.group_chat.current_trigger(context.execution, inputs.trigger_message_id)
-                if trigger.status in {"recalled", "unavailable"}:
-                    raise PersistentAgentError("group trigger is no longer readable", code="TRIGGER_UNAVAILABLE")
-                source = trigger
-                if inputs.source is not None:
-                    # Refresh content, not the audience already verified by JM-08.
-                    source = trigger.model_copy(update={"mention_ids": inputs.source.mention_ids})
-                inputs = inputs.model_copy(update={"source": source,
-                    "text": trigger.text or ("[附件消息]" if trigger.attachment_refs else "[群消息正文为空]"),
-                    "attachment_refs": trigger.attachment_refs})
             terminal = None
             approval = (
                 await asyncio.to_thread(
@@ -425,26 +263,23 @@ class ExecutionDriver:
                 exc,
             )
             await self._record_failure(
-                record, execution, reason=exc.reason if isinstance(exc, GroupAuthorizationError) else "error",
+                record, execution, reason="error",
                 detail=f"{type(exc).__name__}: {exc}",
                 runtime_fingerprint=context.execution.config_fingerprint if context is not None else None,
             )
             return "failed"
         finally:
+            self._queue.forget(record.namespace_id, execution.execution_id)
             try:
-                await close_bash_runtime(context)
-            finally:
-                self._queue.forget(record.namespace_id, execution.execution_id)
-                try:
-                    await asyncio.to_thread(
-                        self._budgets.settle_unreported, record.namespace_id, execution.execution_id, now=self._clock()
-                    )
-                except Exception as exc:
-                    logger.warning(
-                        "[JiuwenMate] unreported model calls not settled: execution=%s error=%s",
-                        execution.execution_id,
-                        exc,
-                    )
+                await asyncio.to_thread(
+                    self._budgets.settle_unreported, record.namespace_id, execution.execution_id, now=self._clock()
+                )
+            except Exception as exc:
+                logger.warning(
+                    "[JiuwenMate] unreported model calls not settled: execution=%s error_type=%s",
+                    execution.execution_id,
+                    type(exc).__name__,
+                )
 
     async def _record_failure(
         self, record: RequestRecord, execution: ExecutionRecord, *, reason: str, detail: str | None,

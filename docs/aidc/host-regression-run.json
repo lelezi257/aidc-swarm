@@ -1,0 +1,150 @@
+{
+  "baseline": "1fe6f11",
+  "default_pytest": {
+    "before_trim": {
+      "passed": 498,
+      "skipped": 1
+    },
+    "after_trim": {
+      "passed": 498,
+      "skipped": 1
+    },
+    "migrated_collected": 439
+  },
+  "live_dispatch": {
+    "passed": 1,
+    "wall_seconds": 78.42,
+    "isolated_site": true
+  },
+  "upgrade": {
+    "case": "OPS-f7e7f668e61a4bc390e9dbf02dd8a9f2",
+    "tools_on_model_requests": {
+      "baseline/chief": [
+        [
+          "delegate_task"
+        ]
+      ],
+      "baseline/baseline-worker": [
+        [
+          "deliver_case_attachment",
+          "read_case_experience",
+          "read_case_input"
+        ]
+      ],
+      "operate/chief": [
+        [
+          "delegate_task"
+        ]
+      ],
+      "operate/operate-worker": [
+        [
+          "deliver_case_attachment",
+          "read_case_experience",
+          "read_case_input",
+          "request_sandbox_command"
+        ]
+      ],
+      "verify/chief": [
+        [
+          "delegate_task"
+        ]
+      ],
+      "verify/verify-worker": [
+        [
+          "deliver_case_attachment",
+          "read_case_input",
+          "read_site_evidence"
+        ]
+      ],
+      "archive/chief": [
+        [
+          "read_case_input"
+        ]
+      ],
+      "archive-restart/chief": [
+        [
+          "read_case_input"
+        ]
+      ],
+      "unbound/chief": [
+        [
+          "delegate_task"
+        ]
+      ],
+      "unbound/unbound-worker": [
+        [
+          "deliver_case_attachment",
+          "read_case_experience",
+          "read_case_input"
+        ]
+      ]
+    },
+    "legacy_fingerprints_unchanged": 2,
+    "experience_reads": [
+      "skill-check-c874bc29e99f2e67-56787f61fe206f74",
+      "memory-check-c874bc29e99f2e67-f7769f579cef7e30.md"
+    ],
+    "verification_receipt": 36,
+    "submitted_by": "mate_b15745cbd6d3461189bdabddd08455a1",
+    "verified_as": "mate_f43b5aa3ec4b42bb9245a56d7dfa338c",
+    "binary_attachment": {
+      "by": "mate_f43b5aa3ec4b42bb9245a56d7dfa338c",
+      "name": "sample.bin",
+      "sha256": "2f87beacb6a71f75e3243ce005faf5d99405e02b5e729c7c9c216ef2e2a0544a",
+      "bytes": 4
+    },
+    "attachment": {
+      "by": "mate_f43b5aa3ec4b42bb9245a56d7dfa338c",
+      "name": "verification.md",
+      "sha256": "5437fae387b0d0334398292cc016c2eba6eb41c8fb29e8c6efdd16b07e72d6e5",
+      "bytes": 66
+    },
+    "archive_reads": 2,
+    "browser_download_checked": true,
+    "action_dispatches": 1
+  },
+  "scope_upgrade": {
+    "baseline": "b700ee1",
+    "credential_migration": {
+      "legacy_snapshot_migrated": true,
+      "rotated_same_profile": true,
+      "new_key_observed_in_model_requests": true,
+      "runtime_requests_with_new_key": 7,
+      "case_opened_before_migration": null
+    },
+    "authorization": {
+      "case": "cases/OPS-acb6acd14d96457397fe04e00502f4fb",
+      "paused_request": "req_a490581e929e42e4a13840f2b8c06f0a",
+      "grant_revoked": true,
+      "continued": true,
+      "unavailable_tool_executed": false,
+      "retry_delivery": "8c5c9a2f9642fa06c8a56079f980981efb65a50084b6629c1b3803487493fb67",
+      "unavailable_tool_reply": "[PERMISSION_DENIED] Denied by rule: tiered_policy:defaults.*",
+      "denial_seconds": 0.01,
+      "case_drained_seconds": 3.15,
+      "completed_tools": [
+        "delegate_task",
+        "read_case_input"
+      ]
+    }
+  },
+  "duty_restart": {
+    "timeout_seconds": 60,
+    "delivered_phases": [
+      "paged",
+      "paged",
+      "escalated"
+    ],
+    "backup_claimed": true
+  },
+  "wheel": {
+    "host_python_files": 134,
+    "removed_host_python_files": 34,
+    "web_assets": true
+  },
+  "environments": {
+    "live_dispatch": "real external model, isolated local AIDC site",
+    "upgrade": "deterministic model fixture, real MCP transport and browser, local marker endpoint",
+    "duty_restart": "loopback webhook and real clock"
+  }
+}

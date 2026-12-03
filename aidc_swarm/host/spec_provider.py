@@ -52,6 +52,7 @@ _FIXED_FIELDS: dict[str, Any] = {
 }
 _UNOPENED_FLAGS = ("enable_async_subagent", "enable_subagent_runtime", "add_general_purpose_agent")
 _DEFAULT_FEATURES = frozenset({"construction"})
+HOST_PROMPT_MARKER = "\n\n<!-- jiuwenmate-host-guidance -->"
 _MODEL_IDENTITY_MARKER = "<!-- jiuwenmate-model-identity -->"
 
 
@@ -222,13 +223,7 @@ def build_invocation(
     spec = snapshot.load_spec()
     backend = ports.window_backend
     if ports.group_chat is not None:
-        from aidc_swarm.host.ports.group_chat import HostGroupChatPort
-
-        from aidc_swarm.host.group_sharing_service import GuardedGroupChatPort
-
-        if not isinstance(ports.group_chat, (HostGroupChatPort, GuardedGroupChatPort)) or ports.group_chat.scope != (
-                request.namespace_id, request.agent_id):
-            raise PersistentContractError("group_chat must be the host port bound to this colleague")
+        raise PersistentContractError("group_chat is not available in the AIDC host")
     if not isinstance(backend, SessionWindowBackend) or backend.scope != (
         request.namespace_id,
         request.agent_id,

@@ -24,21 +24,8 @@ from pydantic import ValidationError
 from openjiuwen.harness import persistent_agent as core
 
 from aidc_swarm.host.budget_repository import BudgetRepository
-from aidc_swarm.host.lark_cli_runtime import FeishuCliRuntime
-from aidc_swarm.host.agent_mail_runtime import (
-    AgentMailRuntimeService,
-    AgentMailRuntimeStore,
-    AgentMailScope,
-    load_agent_mail_runtime_provider,
-)
-from aidc_swarm.host.dingtalk_cli_runtime import (
-    DingTalkCliRuntimeService,
-    DingTalkCliScope,
-    load_dingtalk_cli_runtime_provider,
-)
 from aidc_swarm.host.conversation_archive import ConversationArchive
 from aidc_swarm.host.group_chat_repository import GroupChatRepository
-from aidc_swarm.host.ports.group_chat import unavailable_membership
 from aidc_swarm.host.delivery_service import ResultDeliveryService
 from aidc_swarm.host.execution_control_service import (
     ControlStore,
@@ -80,7 +67,6 @@ from aidc_swarm.host.recovery_service import (
     RequestRecovery,
     unverified_tool_calls,
 )
-from aidc_swarm.host.scheduled_requests import DEFAULT_SCHEDULE_INTERVAL, ScheduleService
 from aidc_swarm.host.service import PersistentAgentService, default_data_dir
 from aidc_swarm.host.session_scheduler import SchedulerLimits, SessionScheduler
 
@@ -207,38 +193,20 @@ class AgentManager:
         delivery_service: ResultDeliveryService | None = None,
         thinking_notice_sender: Callable[[dict[str, object]], Awaitable[None]] | None = None,
         files: WorkspaceOutputFiles | None = None,
-        schedule_interval: timedelta = DEFAULT_SCHEDULE_INTERVAL,
-        schedules_enabled: bool = True,
-        cli: FeishuCliRuntime | None = None,
-        agent_mail_runtime: AgentMailRuntimeService | None = None,
-        dingtalk_cli_runtime: DingTalkCliRuntimeService | None = None,
         permission_approvals: PermissionApprovalRepository | None = None,
         approval_channels: frozenset[str] | None = None,
         prepare_spec=None,
     ) -> None:
-        if purge_interval <= timedelta(0) or schedule_interval <= timedelta(0):
-            raise ValueError("purge_interval and schedule_interval must be positive")
+        if purge_interval <= timedelta(0):
+            raise ValueError("purge_interval must be positive")
         if archive_retention < timedelta(0):
             raise ValueError("archive_retention must not be negative")
         self._service = service
         self._approval_channels = approval_channels
-        self.cli_runtime = cli or getattr(service, "cli_runtime", None) or FeishuCliRuntime(sessions.db_path.parent)
-        self.agent_mail_runtime = agent_mail_runtime or AgentMailRuntimeService(
-            store=AgentMailRuntimeStore(sessions.db_path), runtime=load_agent_mail_runtime_provider()
-        )
-        self.dingtalk_cli_runtime = dingtalk_cli_runtime or DingTalkCliRuntimeService(
-            runtime=load_dingtalk_cli_runtime_provider()
-        )
-        self._cli_tasks: dict[tuple[str, str], asyncio.Task] = {}
-        self._cli_requested: set[tuple[str, str]] = set()
-        self._cli_slots = asyncio.Semaphore(2)
-        self._cli_closing = False
         self._sessions = sessions
         self._windows = windows
         self._archive_retention = archive_retention
         self._purge_interval = purge_interval
-        self._schedule_interval = schedule_interval
-        self._schedules_enabled = schedules_enabled
         self._clock = clock
         self._external_event_observer = on_event
         self._delivery_service = delivery_service
@@ -253,14 +221,10 @@ class AgentManager:
         self.group_sharing = GroupSharingService(
             service=service, sessions=sessions, groups=self.group_chats, archive=self.group_archive,
             repository=self.sharing_repository, files=self._files, clock=clock,
-            verify_membership=self._verify_group_membership,
-            cli=self.cli_runtime,
         )
         if self._delivery_service is not None:
             self._delivery_service.set_mention_roster(self._delivery_mention_roster)
             self._delivery_service.set_sharing_guard(self.group_sharing.can_deliver)
-        self.verify_group_membership = unavailable_membership
-        self.refresh_group_messages = None
         self._queue = CommitQueue(sessions, clock=clock)
         driver = ExecutionDriver(
             prepare_spec=prepare_spec,
@@ -277,18 +241,10 @@ class AgentManager:
             budgets=budgets,
             windows=windows,
             workspaces=service.workspaces,
-            groups=self.group_chats,
-            group_archive=self.group_archive,
             sessions=sessions,
-            verify_group_membership=self._verify_group_membership,
-            refresh_group_messages=self._refresh_group_messages,
-            group_roster=self.group_collaboration_roster,
             execute=execute,
             abort=abort,
             clock=clock,
-            cli=self.cli_runtime,
-            agent_mail_runtime=self.agent_mail_runtime,
-            dingtalk_cli_runtime=self.dingtalk_cli_runtime,
             permission_approvals=self._permission_approvals,
             group_sharing=self.group_sharing,
         )
@@ -306,15 +262,7 @@ class AgentManager:
         self._recovery = RecoveryService(
             sessions, self._scheduler, self._recoveries, control_of=self._control.control_of, clock=clock
         )
-        self._schedules = ScheduleService(
-            sessions,
-            self._scheduler,
-            snapshots=service.current_snapshot,
-            colleagues=service.get_colleague,
-            clock=clock,
-        )
         self._purge_task: asyncio.Task[None] | None = None
-        self._schedule_task: asyncio.Task[None] | None = None
         self._permission_task: asyncio.Task[None] | None = None
 
     def group_participant_roster(self, namespace_id: str, group_id: str) -> list[dict[str, Any]]:
@@ -365,14 +313,6 @@ class AgentManager:
             return []
         return self.group_collaboration_roster(namespace_id, session.conversation.key, sender_agent_id)
 
-    async def _verify_group_membership(self, access, group):
-        return await self.verify_group_membership(access, group)
-
-    async def _refresh_group_messages(self, access, group, messages):
-        if self.refresh_group_messages is None:
-            return messages
-        return await self.refresh_group_messages(access, group, messages)
-
     @classmethod
     def create_default(
         cls,
@@ -410,66 +350,13 @@ class AgentManager:
             await self._delivery_service.start()
         self._scheduler.start()
         self._purge_task = asyncio.create_task(self._purge_loop(), name="jiuwenmate-window-purge")
-        if self._schedules_enabled:
-            self._schedule_task = asyncio.create_task(self._schedule_loop(), name="jiuwenmate-schedules")
         self._permission_task = asyncio.create_task(
             self._permission_approval_loop(), name="jiuwenmate-permission-approvals"
         )
         await self._recover_permission_approvals()
-        agents = set(self.cli_runtime.bound_agents())
-        list_agents = getattr(self._service, "list_agents", None)
-        if list_agents is not None:
-            # Reconcile removed bindings too, without publishing an owner's pending draft.
-            colleagues = await asyncio.to_thread(list_agents, "local")
-            agents.update(("local", item.agent_id) for item in colleagues if item.current_version is not None)
-        for namespace_id, agent_id in agents:
-            self.schedule_feishu_cli(namespace_id, agent_id)
-
-    def schedule_feishu_cli(self, namespace_id: str, agent_id: str) -> dict[str, object]:
-        """Enqueue optional setup; never hold an IM/Web request open during npm installation."""
-        key = namespace_id, agent_id
-        if self._cli_closing:
-            return {"status": "pending"}
-        if key in self._cli_tasks:
-            self._cli_requested.add(key)
-        elif len(self._cli_tasks) < 64:
-            self._cli_tasks[key] = asyncio.create_task(self._prepare_cli_loop(key), name="jiuwenmate-feishu-cli")
-        return {"status": "pending"}
-
-    async def _prepare_cli_loop(self, key: tuple[str, str]) -> None:
-        try:
-            while not self._cli_closing:
-                self._cli_requested.discard(key)
-                await self.prepare_feishu_cli(*key)
-                if key not in self._cli_requested:
-                    break
-        finally:
-            # No callback gap: a new notification after this point creates a new worker.
-            self._cli_tasks.pop(key, None)
-            self._cli_requested.discard(key)
-
-    async def prepare_feishu_cli(self, namespace_id: str, agent_id: str) -> dict[str, object]:
-        async with self._cli_slots:
-            try:
-                await asyncio.to_thread(self._service.get_colleague, namespace_id, agent_id)
-                result = await self.cli_runtime.prepare(namespace_id, agent_id)
-                directories = self.cli_runtime.skill_directories(namespace_id, agent_id)
-                # Even unbinding/failure removes stale identity claims for new Requests.
-                published = await asyncio.to_thread(self._service.refresh_feishu_capability, namespace_id,
-                                                     agent_id, skill_directories=directories)
-                return {"status": result.get("status"), "publication": "ready" if published else "not_published"}
-            except Exception:
-                return {"status": "unavailable", "publication": "pending"}
 
     async def aclose(self) -> None:
         """Stop every Execution, wait for their streams to end, then stop cleanup and the commit queue."""
-        self._cli_closing = True
-        tasks = tuple(self._cli_tasks.values())
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
-        self._cli_tasks.clear()
-        self._cli_requested.clear()
         if self._permission_task is not None:
             self._permission_task.cancel()
             with suppress(asyncio.CancelledError):
@@ -488,11 +375,6 @@ class AgentManager:
             with suppress(asyncio.CancelledError):
                 await self._purge_task
             self._purge_task = None
-        if self._schedule_task is not None:
-            self._schedule_task.cancel()
-            with suppress(asyncio.CancelledError):
-                await self._schedule_task
-            self._schedule_task = None
         await self._queue.aclose()
 
     async def delete_colleague(self, namespace_id: str, agent_id: str, *, record_removal: bool = False) -> None:
@@ -501,17 +383,7 @@ class AgentManager:
         The colleague's rows go last, so after any failure it is still found and deleted again.
         """
         await self._scheduler.end_agent(namespace_id, agent_id)
-        preparing = self._cli_tasks.get((namespace_id, agent_id))
-        if preparing is not None:
-            preparing.cancel()
-            await asyncio.gather(preparing, return_exceptions=True)
-        self._cli_tasks.pop((namespace_id, agent_id), None)
-        self._cli_requested.discard((namespace_id, agent_id))
-        await asyncio.to_thread(self._schedules.delete_agent, namespace_id, agent_id)
         try:
-            await self.cli_runtime.remove_agent(namespace_id, agent_id)
-            await self.agent_mail_runtime.remove(AgentMailScope(namespace_id, agent_id))
-            await self.dingtalk_cli_runtime.remove(DingTalkCliScope(namespace_id, agent_id))
             await asyncio.to_thread(
                 self._service.delete_colleague, namespace_id, agent_id, record_removal=record_removal,
             )
@@ -1128,19 +1000,6 @@ class AgentManager:
             "share_mode": output.share_mode,
             "download_url": download_url,
         }
-
-    @property
-    def schedules(self) -> ScheduleService:
-        """Plans for this runtime. Due ones are accepted on start and on each interval."""
-        return self._schedules
-
-    async def _schedule_loop(self) -> None:
-        while True:
-            try:
-                await self._schedules.sweep()
-            except Exception as exc:
-                logger.warning("[JiuwenMate] schedule sweep failed: %s", exc)
-            await asyncio.sleep(self._schedule_interval.total_seconds())
 
     async def _purge_loop(self) -> None:
         while True:

@@ -52,13 +52,12 @@ from aidc_swarm.host.support.common.model_config_validation import (
     model_client_config_view,
 )
 from aidc_swarm.host.spec_provider import (
+    HOST_PROMPT_MARKER,
     ConfigSnapshot,
     model_identity,
     model_identity_prompt,
     publish_spec,
 )
-from aidc_swarm.host.bash_runtime import HOST_PROMPT_MARKER
-from aidc_swarm.host.lark_cli_runtime import FeishuCliRuntime
 
 logger = logging.getLogger(__name__)
 
@@ -297,7 +296,6 @@ class PersistentAgentService:
         self._template_source = template_source
         self._clock = clock
         self._id_factory = id_factory
-        self.cli_runtime = FeishuCliRuntime(repository.db_path.parent)
 
     @classmethod
     def create_default(cls, data_dir: Path | None = None) -> PersistentAgentService:
@@ -784,13 +782,6 @@ class PersistentAgentService:
         except PersistentContractError as exc:
             raise PersistentAgentError(f"configuration cannot be published: {exc}", code="INVALID_CONFIG") from exc
 
-    def refresh_feishu_capability(
-        self, namespace_id: str, agent_id: str, *, skill_directories: tuple[Path, ...],
-    ) -> ConfigVersionView | None:
-        """Channel refreshes cannot grant tools to a published case employee."""
-        version = self._require(namespace_id, agent_id).current_version
-        return self._version_view(namespace_id, agent_id, version) if version else None
-
     def _version_view(self, namespace_id: str, agent_id: str, config_version: str) -> ConfigVersionView:
         stored = self._repository.get_version(namespace_id, agent_id, config_version)
         if stored is None:
@@ -847,13 +838,14 @@ class PersistentAgentService:
         connection = self._repository.connection_of(namespace_id, agent_id)
         if connection is not None and connection.channel == "welink":
             import shutil
-            from aidc_swarm.host.welink_inbound import credential_dir_for
+            import re
 
             from agent_gateway.channel_manager.im_platforms.welink.welink_binding import (
                 load_welink_section, normalize_welink_section,
             )
 
-            credentials = credential_dir_for(agent_id)
+            safe = re.sub(r"[^A-Za-z0-9._-]", "_", agent_id)[:80] or "account"
+            credentials = Path.home() / ".jiuwenswarm" / "welink" / safe
             section = normalize_welink_section(load_welink_section())
             reader_dir = str(section.get("reader_credential_dir") or "").strip()
             # Legacy installs share this directory with the reader. Removing the
