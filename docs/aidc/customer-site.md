@@ -1,6 +1,6 @@
 # 从空白工作台接入客户现场
 
-评审用空白站点使用独立数据目录和身份。第一次登录只看到设置入口，工单、员工、模型、知识和已发布的连接均为空。候选连接由现场运维人员预登记，只有管理员选好员工、检查 MCP 工具并发布后，才成为可用能力。客户示例部署和故障开关放在 `tests/customer_site`。
+评审用空白站点使用独立数据目录和身份。第一次登录只看到设置入口，工单、员工、模型、知识和已发布的连接均为空。候选连接由现场运维人员预登记，只有管理员选好员工、检查 MCP 工具并发布后，才成为可用能力。客户现场放在[示例目录](../../examples/k8s-inference-site/README.md)。浏览器接入和故障闭环由 `tests/integration/check_customer_site_web.cjs` 和 `tests/integration/check_customer_site.py` 验收。
 
 ## 为什么原演示无法用来验收首次接入
 
@@ -22,8 +22,8 @@
 4. 确认推理成功，再从仓库根目录运行下面两条。第二条只操作本机专用 Kubernetes 命名空间，将实验推理 Deployment 调到零副本。
 
    ```sh
-   sh tests/customer_site/lab.sh status
-   sh tests/customer_site/lab.sh fault
+   sh examples/k8s-inference-site/lab.sh status
+   sh examples/k8s-inference-site/lab.sh fault
    ```
 
 5. 探测服务会持续发真实生成请求。连续失败达到告警阈值后，Prometheus 通知 Alertmanager，Alertmanager 把事件送到 AIDC Swarm。打开首页的告警工单，在「任务与派工」核对谁被委派，在「本案现场」看 Kubernetes、指标和探测日志的回执。

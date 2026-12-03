@@ -1,11 +1,14 @@
 """Acceptance for the isolated lab. Requires a configured disposable 18861 site."""
 from pathlib import Path
+
 import json
 import os
 import argparse
 import subprocess
 import time
 import httpx
+
+CUSTOMER_SITE = Path(__file__).resolve().parents[2] / "examples" / "k8s-inference-site"
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--lab-directory", type=Path, default=Path.home() / ".local/share/aidc-swarm-customer-lab")
@@ -56,7 +59,7 @@ site = web('GET','site/readiness')
 assert site['model']=='tested' and site['chief'] and site['workers']==2 and site['connectors']==1
 baseline=wait('Real generation before failure',healthy)
 prior={case['id'] for case in web('GET','cases')}
-subprocess.run(["sh", str(Path(__file__).with_name("lab.sh")), "fault"],
+subprocess.run(["sh", str(CUSTOMER_SITE / "lab.sh"), "fault"],
                env={**os.environ, "AIDC_CUSTOMER_LAB_DIR": str(root)}, check=True)
 case=wait('Prometheus -> Alertmanager -> AIDC case',lambda:next((c for c in web('GET','cases')
                     if c['id'] not in prior and 'InferenceRequestFailed' in c['goal']),None))
@@ -82,7 +85,7 @@ assert proposal['binding']=='restore' and proposal['scope']=='aidc-inference/inf
 assert not events('action.dispatching')
 assert {json.loads(e['payload'])['binding'] for e in events('evidence.collected')} >= {'workload','probe-logs','request-metrics'}
 def browser(**options):
-    script = Path(__file__).parents[1] / "integration/check_case_attachment.cjs"
+    script = Path(__file__).with_name("check_case_attachment.cjs")
     subprocess.run(["node", str(script)], check=True, text=True,
                    input=json.dumps({"url": "http://127.0.0.1:18861/", "token": token, "case": case["id"],
                                      **options}))
