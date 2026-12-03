@@ -1,0 +1,207 @@
+{
+  "baseline": {
+    "status": 200,
+    "completion_id": "chatcmpl-4RLel2bNEJd74ZKpAoc5FnAWIqzkESIa",
+    "success": true,
+    "text": " a canvas of colors,",
+    "sampled_at": 1796284611.8633735
+  },
+  "failure": {
+    "success": false,
+    "detail": "<urlopen error [Errno 111] Connection refused>",
+    "sampled_at": 1796284644.1602042
+  },
+  "verified": {
+    "status": 200,
+    "completion_id": "chatcmpl-WyPWQKeBMySPUYkTfEWnB81IkScly6IX",
+    "success": true,
+    "text": " a canvas of colors,",
+    "sampled_at": 1796284719.0073104
+  },
+  "case": "OPS-cac29f1dffe04775b2cbe9f28b2c02f5",
+  "archive": {
+    "action": "e57963bc6f717c030976c51355855f6b68fd8d13a63064d2983a38cfa87d9f1e",
+    "receipt_seq": 143,
+    "employee": "mate_14a9b15b29cf41f1a016ae7626d46383",
+    "scope": "aidc-inference/inference",
+    "digest": "e7c1a8680d5e5cf5e864bdb19471e6606654bee0ac7027d2fece84ab927ebed4",
+    "accepted_by": "admin"
+  },
+  "attachment": {
+    "by": "mate_14a9b15b29cf41f1a016ae7626d46383",
+    "name": "verification.md",
+    "sha256": "19284d6a844569fc15e0a9a215b5f545f9f24482c5ef72ed458e88c2466daa08",
+    "bytes": 2851
+  },
+  "trace": [
+    {
+      "agent": "mate_3563c3ba0fb447c192193f73700265be",
+      "tool": "delegate_task",
+      "status": "succeeded"
+    },
+    {
+      "agent": "mate_3563c3ba0fb447c192193f73700265be",
+      "tool": "delegate_task",
+      "status": "succeeded"
+    },
+    {
+      "agent": "mate_3563c3ba0fb447c192193f73700265be",
+      "tool": "delegate_task",
+      "status": "succeeded"
+    },
+    {
+      "agent": "mate_edade89aec02470282290d44efec883c",
+      "tool": "read_case_input",
+      "status": "succeeded"
+    },
+    {
+      "agent": "mate_edade89aec02470282290d44efec883c",
+      "tool": "read_site_evidence",
+      "status": "succeeded"
+    },
+    {
+      "agent": "mate_edade89aec02470282290d44efec883c",
+      "tool": "read_case_input",
+      "status": "succeeded"
+    },
+    {
+      "agent": "mate_edade89aec02470282290d44efec883c",
+      "tool": "read_site_evidence",
+      "status": "succeeded"
+    },
+    {
+      "agent": "mate_edade89aec02470282290d44efec883c",
+      "tool": "read_site_evidence",
+      "status": "succeeded"
+    },
+    {
+      "agent": "mate_edade89aec02470282290d44efec883c",
+      "tool": "read_site_evidence",
+      "status": "succeeded"
+    },
+    {
+      "agent": "mate_edade89aec02470282290d44efec883c",
+      "tool": "read_site_evidence",
+      "status": "succeeded"
+    },
+    {
+      "agent": "mate_edade89aec02470282290d44efec883c",
+      "tool": "read_site_evidence",
+      "status": "succeeded"
+    },
+    {
+      "agent": "mate_edade89aec02470282290d44efec883c",
+      "tool": "request_site_action",
+      "status": "succeeded"
+    },
+    {
+      "agent": "mate_edade89aec02470282290d44efec883c",
+      "tool": "request_site_action",
+      "status": "succeeded"
+    },
+    {
+      "agent": "mate_edade89aec02470282290d44efec883c",
+      "tool": "deliver_case_attachment",
+      "status": "succeeded"
+    },
+    {
+      "agent": "mate_3563c3ba0fb447c192193f73700265be",
+      "tool": "delegate_task",
+      "status": "succeeded"
+    },
+    {
+      "agent": "mate_edade89aec02470282290d44efec883c",
+      "tool": "deliver_case_attachment",
+      "status": "succeeded"
+    },
+    {
+      "agent": "mate_14a9b15b29cf41f1a016ae7626d46383",
+      "tool": "read_case_input",
+      "status": "succeeded"
+    },
+    {
+      "agent": "mate_edade89aec02470282290d44efec883c",
+      "tool": "read_case_input",
+      "status": "succeeded"
+    },
+    {
+      "agent": "mate_edade89aec02470282290d44efec883c",
+      "tool": "read_site_evidence",
+      "status": "succeeded"
+    },
+    {
+      "agent": "mate_14a9b15b29cf41f1a016ae7626d46383",
+      "tool": "read_site_evidence",
+      "status": "succeeded"
+    },
+    {
+      "agent": "mate_edade89aec02470282290d44efec883c",
+      "tool": "deliver_case_attachment",
+      "status": "succeeded"
+    },
+    {
+      "agent": "mate_14a9b15b29cf41f1a016ae7626d46383",
+      "tool": "deliver_case_attachment",
+      "status": "succeeded"
+    }
+  ],
+  "authenticated_alert": {
+    "source": "alert",
+    "labels": {
+      "alertname": "InferenceRequestFailed",
+      "instance": "inference-probe:8080",
+      "job": "customer-inference",
+      "namespace": "aidc-inference",
+      "service": "inference",
+      "severity": "P2"
+    }
+  },
+  "first_intake_count": 1,
+  "initial_alarm_extra_deliveries": 0,
+  "execution_receipt": {
+    "action_id": "e57963bc6f717c030976c51355855f6b68fd8d13a63064d2983a38cfa87d9f1e",
+    "workload": "inference",
+    "desired_replicas": 1,
+    "changed": true
+  },
+  "browser": {
+    "new_site_empty": true,
+    "configure_model_team_and_mcp": true,
+    "require_distinct_employees": true,
+    "approved_operation": true,
+    "closed_after_independent_evidence": true,
+    "verified_attachment_hash": true
+  },
+  "investigation_bindings": [
+    "workload",
+    "request-metrics",
+    "request-metrics",
+    "probe-logs",
+    "workload",
+    "probe-logs",
+    "probe-logs",
+    "live-completion"
+  ],
+  "kubernetes": "v1.32.4+k3s1",
+  "workload_images": {
+    "alertmanager": "quay.io/prometheus/alertmanager@sha256:27c475db5fb156cab31d5c18a4251ac7ed567746a2483ff264516437a39b15ba",
+    "inference": "ghcr.io/ggml-org/llama.cpp@sha256:7749304db2a3d77d469eaebd7c7d094a54e132ad3e060955531bca4cdcba0373",
+    "inference-probe": "docker.io/library/python@sha256:7fbad8e4652eae0186429a6f26cf5b23e27e8c6fd7ac4d0cfd7a6988cdeea1e1",
+    "prometheus": "sha256:806f8279bfcca30d3e8818838a36b6ca30fde9688a8b98fe1761e3fa6aaf3572"
+  },
+  "inference_model": "SmolLM2-135M-Instruct Q4_K_M",
+  "inference_model_sha256": "2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d",
+  "agent_model": "DeepSeek-V4.1-Flash-1017",
+  "handoff": {
+    "entry": "http://127.0.0.1:18860/",
+    "alertmanager_receiver": "clean",
+    "customer_inference_healthy": true,
+    "empty_state_verified_after_switch": true,
+    "original_site_port": 18858
+  },
+  "regression": {
+    "default_suite_passed": 59,
+    "optional_live_suite_skipped": 1,
+    "customer_flow_checked_separately": true
+  }
+}

@@ -28,9 +28,9 @@ def register(app, *, case_access, intake, ledger, principal, roles):
 
     @app.post("/api/alerts/alertmanager")
     def alertmanager(body: Notification, person=Depends(principal), t=Depends(roles("alert"))):
-        def create(key, text, labels):
+        def create(key, text, labels, material):
             matches = match_alert(configured(t), person["id"], labels)
-            return intake(t, "alert", Input(key=key, text=text), None, severity=labels.get("severity","unspecified"), alert_snapshot={"source": person["id"], "bindings": matches})["id"]
+            return intake(t, "alert", Input(key=key, text=text), None, severity=labels.get("severity","unspecified"), alert_snapshot={"source": person["id"], "bindings": matches, "alert": material})["id"]
         try:
             return {"alerts": ingest(body, ledger, t, person["id"], create)}
         except ValueError as exc:

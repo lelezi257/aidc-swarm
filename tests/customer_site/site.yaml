@@ -1,0 +1,130 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: inference}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: inference}}
+  template:
+    metadata: {labels: {app: inference}}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: model
+          image: ghcr.io/ggml-org/llama.cpp@sha256:7749304db2a3d77d469eaebd7c7d094a54e132ad3e060955531bca4cdcba0373
+          args: ["--model", "/models/smollm2.gguf", "--alias", "smollm2", "--host", "0.0.0.0", "--port", "8080", "--ctx-size", "256", "--threads", "2", "--metrics"]
+          ports: [{containerPort: 8080}]
+          resources: {requests: {cpu: 250m, memory: 256Mi}, limits: {memory: 1Gi}}
+          readinessProbe: {httpGet: {path: /health, port: 8080}, periodSeconds: 3}
+          volumeMounts: [{mountPath: /models, name: model, readOnly: true}]
+      volumes: [{name: model, hostPath: {path: /opt/aidc-customer-model, type: Directory}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: inference}
+spec: {selector: {app: inference}, ports: [{port: 8080}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: inference-probe}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: inference-probe}}
+  template:
+    metadata: {labels: {app: inference-probe}}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: probe
+          image: python:3.11-alpine
+          command: ["python", "/app/probe.py"]
+          env: [{name: INFERENCE_URL, value: "http://inference:8080/v1/completions"}]
+          ports: [{containerPort: 8080}]
+          volumeMounts: [{mountPath: /app, name: script, readOnly: true}]
+      volumes: [{name: script, configMap: {name: inference-probe}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: inference-probe}
+spec: {selector: {app: inference-probe}, ports: [{port: 8080}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: prometheus}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: prometheus}}
+  template:
+    metadata: {labels: {app: prometheus}}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: prometheus
+          image: mirror.gcr.io/prom/prometheus:v3.4.1
+          args: ["--config.file=/etc/site/prometheus.yml", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=1d"]
+          ports: [{containerPort: 9090}]
+          volumeMounts: [{name: config, mountPath: /etc/site, readOnly: true}]
+      volumes: [{name: config, configMap: {name: prometheus}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: prometheus}
+spec: {selector: {app: prometheus}, ports: [{port: 9090}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: alertmanager}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: alertmanager}}
+  template:
+    metadata: {labels: {app: alertmanager}}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: alertmanager
+          image: quay.io/prometheus/alertmanager:v0.28.1
+          args: ["--config.file=/etc/site/alertmanager.yml", "--storage.path=/alertmanager", "--cluster.listen-address="]
+          volumeMounts:
+            - {name: config, mountPath: /etc/site, readOnly: true}
+            - {name: webhook, mountPath: /etc/webhook, readOnly: true}
+      volumes:
+        - {name: config, configMap: {name: alertmanager}}
+        - {name: webhook, secret: {secretName: aidc-webhook}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: alertmanager}
+spec: {selector: {app: alertmanager}, ports: [{port: 9093}]}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: aidc-connector}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: aidc-connector}
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["inference", "inference-probe"]
+    verbs: ["get"]
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale"]
+    resourceNames: ["inference"]
+    verbs: ["get", "patch"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["services/proxy"]
+    resourceNames: ["prometheus","inference-probe"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: aidc-connector}
+subjects: [{kind: ServiceAccount, name: aidc-connector}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: aidc-connector}

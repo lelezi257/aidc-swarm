@@ -253,6 +253,19 @@ class Actions:
         with self.ledger.transaction() as db:
             db.execute("UPDATE site_actions SET state=?,receipt=? WHERE id=?", (state,json.dumps(receipt),ident))
             self.ledger.event(db,case,self.ledger.key(case,"intake"),"action."+state,{"id":ident,"receipt":receipt},original=original)
+            verification = a.get("verification", {})
+            if state == "executed" and verification.get("request_after_execution"):
+                chief, roster = db.execute("SELECT chief,roster FROM cases WHERE id=?", (case,)).fetchone()
+                eligible = sorted((set(verification.get("employees", [])) & set(json.loads(roster))) - {row["requester"]})
+                if eligible:
+                    message = (
+                        f"现场动作 {a['description']} 已收到执行回执（{ident}）。"
+                        "请委派下面列出的独立复验员工读取新的现场证据，并提交验证报告。"
+                        f"员工 ID：{', '.join(eligible)}。"
+                        f"复验绑定：{verification['server']}/{verification['binding']}。"
+                    )
+                    self.ledger.enqueue(db, case, self.ledger.key(ident, "verify"), chief, case,
+                                        message, None, "followup", "现场执行回执")
         return {"state":state,"id":ident}
 
     async def reconcile(self, tenant, case, actor, ident, recheck):

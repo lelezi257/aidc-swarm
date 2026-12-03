@@ -73,7 +73,11 @@ def test_same_site_multiple_incidents_never_share_an_unmatched_resource(tmp_path
     assert case==fire("a","A")
     with pytest.raises(PermissionError):
         asyncio.run(collect(ledger,active,"field","journal"))
-    assert len([e for e in api.get("/api/cases/"+case).json() if e["kind"]=="site.matched"])==1
+    history = api.get("/api/cases/" + case).json()
+    assert len([e for e in history if e["kind"] == "site.matched"]) == 1
+    assert not any(e["kind"] == "followup.queued" for e in history)
+    original_task = next(json.loads(e["payload"]) for e in history if e["kind"] == "intake.queued")
+    assert json.loads(original_task["text"])["alert_data"]["labels"]["resource"] == "A"
 
     endpoint="/api/site/alert-rules/field/reads/journal"
     def row(client):

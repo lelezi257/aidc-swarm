@@ -17,7 +17,7 @@ def register(app, *, channels, connector_health, control, members, principal, pr
     def site_domains(t=Depends(roles("admin","edit","view"))):
         path=deployment_path("domains")
         extra=json.loads(Path(path).read_text()).get(t,[]) if path else []
-        return [{"name":"运维自愈","local":True}]+[
+        return [
             {"name":d["name"],"url":d["url"]} for d in extra
             if isinstance(d.get("name"),str) and isinstance(d.get("url"),str) and d["url"].startswith("https://")]
 
@@ -31,6 +31,14 @@ def register(app, *, channels, connector_health, control, members, principal, pr
         if not config:
             raise HTTPException(404)
         if body.active:
+            published = {w.agent_id for w in service.list_colleagues(t)
+                         if w.enabled and w.current_version and w.source_template_id != CHIEF}
+            if set(body.assignments.values()) - published:
+                raise HTTPException(422, "请从本站已发布的专项员工中选择")
+            try:
+                provider_catalog.resolve_assignments(config, body.assignments)
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
             try:
                 actual=await discover_config(config)
             except Exception as exc:
@@ -38,11 +46,12 @@ def register(app, *, channels, connector_health, control, members, principal, pr
             required={e["method"] for kind in ("reads","actions") for e in config.get(kind,[]) if not e.get("unavailable_reason")}
             if required-set(actual):
                 raise HTTPException(409,"工具目录缺少已登记的方法")
-            if any(actual[e["method"]].get("annotations",{}).get("readOnlyHint") is False for e in config.get("reads",[])):
+            if any((actual[e["method"]].get("annotations") or {}).get("readOnlyHint") is False
+                   for e in config.get("reads",[]) if not e.get("unavailable_reason")):
                 raise HTTPException(409,"供应方声明可写的工具不能发布为只读")
         try:
             provider_catalog.publish(binding_rules.database(),t,name,person["id"],body.version,body.revision,
-                                     body.active,binding_rules.deployment(t))
+                                     body.active,binding_rules.deployment(t),body.assignments)
         except ValueError as exc:
             raise HTTPException(409,str(exc)) from exc
         return {"published":body.active}

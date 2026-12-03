@@ -1,14 +1,50 @@
 import React,{useEffect,useState} from 'react';
 type Api=(path:string,body?:unknown)=>Promise<any>;
+import type {Worker} from './WorkerRole';
+
 type Provider={name:string;version:string;revision:number;active:boolean;occupied:boolean;transport:string;
-  operations:{kind:string;id:string;scope:string;method:string;employees:string[]}[]};
+  employee_slots:string[];assignments:Record<string,string>;
+  operations:{kind:string;id:string;scope:string;method:string;employees:string[];employee_slots:string[]}[]};
 export function Providers({api,reload}:{api:Api;reload:()=>void}){
-  const [providers,setProviders]=useState<Provider[]>([]),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
-  useEffect(()=>{let alive=true;api('site/providers').then(x=>alive&&setProviders(x)).catch(e=>alive&&setMessage(String(e)));return()=>{alive=false}},[]);
-  return <section className="panel"><h2>可发布的现场连接</h2>{!providers.length&&<p>当前没有候选连接。站点运维人员可在 AIDC_PROVIDER_CATALOG_FILE 登记 MCP 地址、凭据引用和操作模板。</p>}
-  {providers.map(p=><details key={p.name}><summary>{p.name} · {p.occupied?'同名已占用':p.active?'已发布':'待发布'}</summary>
-    <small>{p.transport} · 配置版本 {p.version.slice(0,12)}</small>{p.operations.map(o=><p key={o.kind+o.id}>{o.kind==='reads'?'只读':'需批准的写操作'} · {o.method} · {o.scope}<small>员工 {o.employees.join('、')||'仅限人工审批路径'}</small></p>)}
-    <button disabled={busy||p.occupied} onClick={async()=>{setBusy(true);try{await api('site/providers/'+encodeURIComponent(p.name),{version:p.version,revision:p.revision,active:!p.active});setProviders(await api('site/providers'));reload();setMessage(p.active?'已停用连接':'工具发现通过，已发布该版本');}catch(e){setMessage(String(e));}finally{setBusy(false)}}}>{p.active?'停用此供应方':'核对现场工具并发布'}</button></details>)}<output>{message}</output></section>;
+  const [providers,setProviders]=useState<Provider[]>([]),[workers,setWorkers]=useState<Worker[]>([]);
+  const [drafts,setDrafts]=useState<Record<string,Record<string,string>>>({});
+  const [busy,setBusy]=useState(false),[message,setMessage]=useState('');
+  useEffect(()=>{
+    let alive=true;
+    Promise.all([api('site/providers'),api('team')]).then(([entries,team])=>{
+      if(alive){setProviders(entries);setWorkers(team.filter((w:Worker)=>!w.chief&&w.enabled&&w.version));}
+    }).catch(e=>alive&&setMessage(String(e)));
+    return()=>{alive=false};
+  },[]);
+  async function publish(p:Provider,active:boolean,assignments:Record<string,string>){
+    setBusy(true);setMessage('');
+    try{
+      await api('site/providers/'+encodeURIComponent(p.name),{version:p.version,revision:p.revision,active,assignments});
+      setProviders(await api('site/providers'));reload();
+      setMessage(active?'工具发现通过，现场连接已发布':'已停用连接');
+    }catch(e){setMessage(String(e));}finally{setBusy(false);}
+  }
+  return <section className="panel"><h2>可发布的现场连接</h2>
+    {!providers.length&&<p>当前没有候选连接。请向站点运维人员获取已登记的 MCP 连接。</p>}
+    {providers.map(p=>{
+      const pick=drafts[p.name]??p.assignments;
+      return <details key={p.name}><summary>{p.name} · {p.occupied?'同名已占用':p.active?'已发布':'待发布'}</summary>
+        <small>{p.transport} · 配置版本 {p.version.slice(0,12)}</small>
+        {p.operations.map(o=><p key={o.kind+o.id}>{o.kind==='reads'?'只读':'需批准的写操作'} · {o.method} · {o.scope}
+          <small>{[...o.employee_slots,...o.employees].join('、')||'由站点授权'}</small></p>)}
+        {p.employee_slots.map(slot=><label key={slot}>{slot}<select aria-label={slot} value={pick[slot]||''}
+          onChange={e=>{const value=e.target.value;setDrafts(d=>({...d,[p.name]:{...pick,[slot]:value}}));}}>
+          <option value="">请选择已发布的员工</option>
+          {workers.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}
+        </select></label>)}
+        {!workers.length&&!!p.employee_slots.length&&<p>请先在「Agent 团队」发布专项员工。</p>}
+        <button disabled={busy||p.occupied||p.employee_slots.some(slot=>!pick[slot])}
+          onClick={()=>publish(p,true,pick)}>{p.active?'重新发布授权':'核对现场工具并发布'}</button>
+        {p.active&&<button disabled={busy} onClick={()=>publish(p,false,p.assignments)}>停用此供应方</button>}
+      </details>;
+    })}
+    <output>{message}</output>
+  </section>;
 }
 
 export function Trial({api,select}:{api:Api;select:(id:string)=>void}){

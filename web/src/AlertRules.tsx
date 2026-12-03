@@ -2,12 +2,12 @@ import React, { useEffect, useState } from 'react';
 
 type Rule = {source:string; labels:Record<string,string>};
 type Binding = {server:string;kind:string;id:string;scope:string;method:string;revision:string;employees:string[];rule?:Rule};
-type Props = {api:(path:string)=>Promise<any>;token:string};
+type Props = {api:(path:string)=>Promise<any>;token:string;connectorRevision?:number};
 const en = document.documentElement.lang === 'en';
 const label = (zh:string,english:string) => en ? english : zh;
 const keyOf = (b:Binding) => JSON.stringify([b.server,b.kind,b.id]);
 
-export function AlertRules({api,token}:Props) {
+export function AlertRules({api,token,connectorRevision}:Props) {
   const [bindings,setBindings]=useState<Binding[]>([]), [sources,setSources]=useState<string[]>([]);
   const [team,setTeam]=useState<Record<string,string>>({});
   const [selected,setSelected]=useState(''), [source,setSource]=useState('');
@@ -19,7 +19,7 @@ export function AlertRules({api,token}:Props) {
     setTeam(Object.fromEntries(people.map((w:{id:string;name:string})=>[w.id,w.name])));
     setBindings(data.bindings);setSources(data.sources);
   }
-  useEffect(()=>{refresh().catch(e=>setNotice(String(e)));},[]);
+  useEffect(()=>{refresh().catch(e=>setNotice(String(e)));},[connectorRevision]);
   useEffect(()=>{
     setSource(current?.rule?.source || '');
     setLabels(current?.rule ? Object.entries(current.rule.labels) : [['','']]);

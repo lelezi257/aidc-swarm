@@ -70,8 +70,9 @@ def allowed(server, config, employee, case, signatures):
                    if item["method"] in {"read_sandbox_text", "sandbox_info", "command_status"}
                    and item.get("arguments", {}).get("environment_id")
                    and item["arguments"]["environment_id"] == item.get("scope")}
+    write_methods = {entry.get("method") for entry in config.get("actions", [])} | {"command_run"}
     return {name: item for name, item in entries.items() if employee in item.get("employees", [])
-            and item.get("method") != "command_run"}
+            and item.get("method") not in write_methods}
 
 
 def available(ledger, server, config, employee, case, signatures):

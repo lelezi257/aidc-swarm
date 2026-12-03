@@ -12,6 +12,7 @@ export function Site({api,token,select,channelOnly=false}:Props){
   const [channels,setChannels]=useState<Channel[]>([]),[services,setServices]=useState<{name:string;transport:string;reads:string[]}[]>([]);
   const [probes,setProbes]=useState<Record<string,{at:number;state:string}>>({});
   const [health,setHealth]=useState<Health[]>([]);
+  const [connectorRevision,setConnectorRevision]=useState(0);
   const [message,setMessage]=useState(''),[tools,setTools]=useState<Record<string,string[]>>({}),[isAdmin,setAdmin]=useState(false),[busy,setBusy]=useState(false);
   useEffect(()=>{let live=true;async function load(){try{
     const [me,rows]=await Promise.all([api('me'),api('connectors')]);if(!live)return;
@@ -35,13 +36,13 @@ export function Site({api,token,select,channelOnly=false}:Props){
     }catch(e){setMessage(String(e));}finally{setBusy(false);}
   }
   return <article>{!channelOnly&&<>{isAdmin&&<Trial api={api} select={select}/>}<section><h2>MCP 服务</h2>
-    {services.length===0&&<p>尚未接入现场服务。管理员可通过部署配置 AIDC_CONNECTORS_FILE 登记服务和获准操作的资源。</p>}
+    {services.length===0&&<p>尚未接入现场服务。展开下面的候选连接，选择获准调查和复验的员工，然后发布。</p>}
     {services.map(s=><section key={s.name}><b>{s.name}</b><small>{s.transport} · 工具发现 {probes[s.name]?(Date.now()/1000-probes[s.name].at>180?'采样过期':probes[s.name].state==='reachable'?'最近握手成功':'最近握手失败'):'等待采样'} · 已发布操作 {s.reads.join('、')||'无'}</small>
       {isAdmin&&<button onClick={async()=>{try{const v=await api('connectors/'+encodeURIComponent(s.name)+'/discover',{});
         setTools(current=>({...current,[s.name]:Object.keys(v)}));}catch(e){setMessage(String(e));}}}>查询当前工具</button>}
       {tools[s.name]?.map(n=><small key={n}>{n}</small>)}</section>)}</section>
-    {isAdmin&&<Providers api={api} reload={()=>api('connectors').then(setServices).catch(e=>setMessage(String(e)))}/>}
-    {isAdmin&&<Dispatch api={api} token={token}/>}{isAdmin&&<AlertRules api={api} token={token}/>}
+    {isAdmin&&<Providers api={api} reload={()=>api('connectors').then(rows=>{setServices(rows);setConnectorRevision(value=>value+1);}).catch(e=>setMessage(String(e)))}/>}
+    {isAdmin&&<Dispatch api={api} token={token}/>}{isAdmin&&<AlertRules api={api} token={token} connectorRevision={connectorRevision}/>}
     {isAdmin&&<OnCall api={api}/>}</>}{channelOnly&&<section>{isAdmin&&<ChannelSetup api={api}/>}<p>网关收取私聊后，按下面的账号映射和案件权限办理。本页显示站点绑定；设备登录和平台送达需分别核实。</p>
     {isAdmin&&<>{['wechat','wecom'].map(kind=>{
       const gateway=health.find(v=>v.channel===kind);

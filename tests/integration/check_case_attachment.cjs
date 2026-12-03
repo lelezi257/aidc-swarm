@@ -16,10 +16,17 @@ const {chromium} = require('playwright');
     await page.getByTestId('aidc-nav-tasks').click();
     await page.getByRole('searchbox').fill(args.case);
     await page.locator('.case-row').click();
-    if (args.command) {
+    if (args.command || args.scope || args.close) {
       const panel = page.locator('.conversation-decision');
       await panel.locator(':scope > summary').click();
-      assert.equal(await panel.getByLabel('待审批的沙箱命令').innerText(), args.command);
+      if (args.close) {
+        const closed = page.waitForResponse(r => r.url().endsWith('/verify') && r.request().method() === 'POST');
+        await panel.getByRole('button', {name: '核对独立复验并结案'}).click();
+        assert.equal((await (await closed).json()).state, 'closed');
+        return;
+      }
+      if (args.command) assert.equal(await panel.getByLabel('待审批的沙箱命令').innerText(), args.command);
+      if (args.scope) await panel.getByText('对象 '+args.scope, {exact:false}).waitFor();
       await panel.getByRole('button', {name: '审阅并批准'}).click();
       const approved = page.waitForResponse(r => r.url().endsWith('/approve') && r.request().method() === 'POST');
       await panel.getByRole('button', {name: '确认批准此动作'}).click();

@@ -7,6 +7,7 @@ class Publication(BaseModel):
     version: str = Field(min_length=64,max_length=64)
     revision: int = Field(ge=0)
     active: bool
+    assignments: dict[str, str] = Field(default_factory=dict, max_length=64)
 
 class ProposalReview(BaseModel):
     command: str | None = Field(default=None, max_length=8192)

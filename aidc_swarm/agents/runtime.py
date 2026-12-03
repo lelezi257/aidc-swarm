@@ -7,7 +7,8 @@ from dataclasses import replace
 from openjiuwen.core.foundation.tool import Tool, ToolCard
 from openjiuwen.harness.schema.deep_agent_spec import BuiltinToolSpec, RailSpec, register_tool_provider
 
-from aidc_swarm.agents.case_tools import sandbox_options
+from aidc_swarm.agents.case_tools import sandbox_options, site_action_options
+from aidc_swarm.host.policy import shipped_rules
 from aidc_swarm.cases.cases import CaseLedger
 from aidc_swarm.host.spec_provider import model_identity_prompt
 from aidc_swarm.site.site_scope import signature
@@ -143,6 +144,10 @@ async def prepare_case_tools(spec, context, record, *, ledger: CaseLedger, libra
         if documents:
             context.extras["aidc.documents"] = (documents, library, ledger)
             issued["aidc.case.experience"] = "read_case_experience"
+        procedures = site_action_options(actions, record.namespace_id, case, record.agent_id)
+        if procedures:
+            context.extras["aidc.site.actions"] = (ledger, actions, procedures)
+            issued["aidc.site.action"] = "request_site_action"
         commands = sandbox_options(actions, record.namespace_id, case, record.agent_id)
         if commands:
             context.extras["aidc.sandbox"] = (ledger, actions, commands)
@@ -156,7 +161,10 @@ async def prepare_case_tools(spec, context, record, *, ledger: CaseLedger, libra
         "delegate_task", "read_case_input", "read_site_evidence", "read_file", "list_skill", "skill_tool", "skill_index"
     ), "allow") and permissions.get("defaults") == {"*": "ask"}:
         permissions = {**permissions, "tools": {**permissions["tools"], **dict.fromkeys((
-            "read_case_experience", "deliver_case_attachment", "request_sandbox_command"), "allow")}}
+            "read_case_experience", "deliver_case_attachment", "request_sandbox_command", "request_site_action"), "allow")}}
+    previous_rules = shipped_rules(include_site_action=False)
+    if permissions == previous_rules:
+        permissions = shipped_rules()
     spec = spec.model_copy(update={
         "permissions": permissions,
         "tools": [BuiltinToolSpec(type=name) for name in issued],

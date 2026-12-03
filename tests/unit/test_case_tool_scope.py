@@ -68,3 +68,38 @@ def test_legacy_office_cannot_expand_published_knowledge(tmp_path):
     assert [page["ref"] for page in original["documents"]] == [selected]
     (published / extra).write_bytes(library.catalog.knowledge(extra).path.read_bytes())
     assert library.candidates("west", snapshot, office) == {"documents": [], "knowledge_copy_available": False}
+
+
+def test_site_actions_only_offer_explicit_grants(tmp_path, monkeypatch):
+    from aidc_swarm.agents.case_tools import site_action_options
+
+    ledger = CaseLedger(tmp_path / "ledger.db")
+    case = ledger.open("west", "web", "test", "sample", "chief", {})
+    entry = {"id": "restore", "method": "restore_workload", "cases": [case], "scope": "workload",
+             "description": "Restore assigned workload", "employees": ["investigator"], "agent_proposable": True,
+             "acknowledgement": [{"path": ["state"], "equals": "accepted"}],
+             "verification": {"checks": [{"path": ["ok"], "equals": True}]}}
+    config = {"actions": [entry], "reads": [entry]}
+    monkeypatch.setattr("aidc_swarm.actions.actions.configured", lambda tenant: {"site": config})
+    actions = Actions(ledger)
+
+    assert "restore" in site_action_options(actions, "west", case, "investigator")["site"]
+    assert not site_action_options(actions, "west", case, "verifier")
+    assert not site_action_options(actions, "west", "other-case", "investigator")
+    assert not allowed("site", config, "investigator", case, set())
+    entry["agent_proposable"] = False
+    assert not site_action_options(actions, "west", case, "investigator")
+
+
+def test_site_roles_are_resolved_without_mutating_catalog():
+    from aidc_swarm.site.provider_catalog import resolve_assignments
+
+    action = {"employee_slots": ["operator"], "verification": {"employee_slots": ["verifier"]}}
+    catalog = {"actions": [action]}
+    with pytest.raises(ValueError):
+        resolve_assignments(catalog, {"operator": "one", "verifier": "one"})
+    with pytest.raises(ValueError):
+        resolve_assignments(catalog, {"operator": "one"})
+    resolved, = resolve_assignments(catalog, {"operator": "one", "verifier": "two"})["actions"]
+    assert resolved == {"employees": ["one"], "verification": {"employees": ["two"]}}
+    assert action["employee_slots"] == ["operator"]

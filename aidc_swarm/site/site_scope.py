@@ -30,7 +30,7 @@ def match_alert(services: dict, source: str, labels: dict[str, str]) -> list[dic
                     continue
                 if all(isinstance(v, str) and v and labels.get(k) == v for k, v in required.items()):
                     matches.append({"server": server, "kind": kind, "binding": entry["id"], "scope": entry["scope"],
-                                    "source": source, "matched_labels": required,
+                                    "source": source, "matched_labels": required, "employees": entry.get("employees", []),
                                     "signature": signature(server, config, kind, entry)})
     return matches
 

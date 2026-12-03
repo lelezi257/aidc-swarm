@@ -41,6 +41,7 @@ export function SceneActions({id,token,proposals,rights,decision}:Props){
       const canRenew=ended&&!proposed.some(other=>other.supersedes===p.id);
       const terminal=proposals.some(e=>['action.approved','action.executed','action.unknown','action.denied','action.failed','action.rejected','action.expired'].includes(e.kind)&&JSON.parse(e.payload).id===p.id);
       return <div className="option" key={p.id} id={'proposal-'+p.id}><b>{p.description}</b>{p.command&&<pre aria-label="待审批的沙箱命令">{p.command}</pre>}<small>对象 {p.scope} · 动作 {p.id.slice(0,12)}</small>
+        {p.reassessment&&<p className="proposal-evidence">申请依据 · {p.reassessment}</p>}
         <p>{p.decision?.benefit} {p.decision?.cost&&" · "+p.decision.cost}</p><details><summary>依据、风险与退路</summary>{["basis","prerequisite","risk","inaction","rollback"].map(k=>p.decision?.[k]&&<p key={k}>{p.decision[k]}</p>)}</details>
         {p.valid_until&&!terminal&&<small>有效至 {new Date(p.valid_until*1000).toLocaleString()}</small>}
         {ended&&<p>{stateLabels[ended.kind.slice(7)]||'已终止'} {JSON.parse(ended.payload).reason}</p>}

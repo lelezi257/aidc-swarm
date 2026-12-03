@@ -138,7 +138,17 @@ class CaseLedger:
                        (case_id, tenant, origin, intake_key, goal, chief, json.dumps(roster, ensure_ascii=False), chief_version))
             if owner:
                 db.execute("INSERT INTO members VALUES(?,?,?)", (case_id, owner, "owner"))
-            text = json.dumps({"goal": goal, "workers": roster}, ensure_ascii=False)
+            task = {"goal": goal, "workers": roster}
+            if alert_snapshot and alert_snapshot.get("alert"):
+                task["alert_data"] = alert_snapshot["alert"]
+            if alert_snapshot and alert_snapshot["bindings"]:
+                task["site_operations"] = [
+                    {"server": binding["server"], "kind": binding["kind"], "operation": binding["binding"],
+                     "scope": binding["scope"], "assigned_workers": [worker for worker in binding.get("employees", [])
+                                                                     if worker in roster]}
+                    for binding in alert_snapshot["bindings"]
+                ]
+            text = json.dumps(task, ensure_ascii=False)
             self.enqueue(db, case_id, self.key(case_id, "intake"), chief, case_id, text, None, "intake")
             if parent:
                 db.execute("INSERT INTO case_links VALUES(?,?)", (parent, case_id))
@@ -316,6 +326,10 @@ class CaseLedger:
             if not row:
                 raise PermissionError("No active employee delivery")
             intake = {"source":"incident intake", "case":row["id"],"origin":row["origin"],"text":row["goal"]}
+            matched = db.execute("SELECT payload FROM events WHERE case_id=? AND kind='site.matched' ORDER BY seq LIMIT 1",
+                                 (row["id"],)).fetchone()
+            if matched and (alert_data := json.loads(matched["payload"]).get("alert")):
+                intake["alert_data"] = alert_data
             seq = self.closure(db, row["id"])
             if seq:
                 closing = db.execute("SELECT payload FROM events WHERE seq=?", (seq,)).fetchone()

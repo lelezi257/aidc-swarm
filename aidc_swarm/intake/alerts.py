@@ -33,8 +33,9 @@ def ingest(notification, ledger, tenant, source, open_case):
                 (tenant, key),
             ).fetchone()
         title = alert.labels.get("alertname", alert.fingerprint)
+        material = {"labels": alert.labels, "annotations": alert.annotations}
         document = json.dumps(
-            {"labels": alert.labels, "annotations": alert.annotations},
+            material,
             ensure_ascii=False,
             sort_keys=True,
         )
@@ -50,12 +51,19 @@ def ingest(notification, ledger, tenant, source, open_case):
             case = open_case(
                 key,
                 f"监控告警 · {title}\n首次触发 {alert.startsAt.isoformat()}\n对象 {json.dumps(alert.labels, ensure_ascii=False, sort_keys=True)}",
-                alert.labels,
+                alert.labels, material,
             )
         if alert.status == "resolved":
             text = f"Alertmanager 已停止报告 {title}。请核对当前业务是否恢复。"
-        else:
-            text = f"Alertmanager 原始告警材料\n{document}"
-        ledger.reply(tenant, case, ledger.key(key, alert.status, text), text)
+            ledger.reply(tenant, case, ledger.key(key, alert.status, text), text)
+        elif previous:
+            # The first material is included in the opening delivery. Subsequent changes still reach the chief.
+            with ledger.transaction() as db:
+                matched = db.execute("SELECT payload FROM events WHERE case_id=? AND kind='site.matched' "
+                                     "ORDER BY seq LIMIT 1", (case,)).fetchone()
+            original = json.loads(matched["payload"]).get("alert") if matched else None
+            if material != original:
+                text = f"Alertmanager 原始告警材料\n{document}"
+                ledger.reply(tenant, case, ledger.key(key, alert.status, text), text)
         result.append({"id": case, "status": alert.status})
     return result

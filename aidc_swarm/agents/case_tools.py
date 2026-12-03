@@ -62,6 +62,46 @@ def attachment(params, context):
                          "content_base64": {"type": "string"}}, deliver, required=["name"])
 
 
+def site_action_options(actions, tenant, case, employee):
+    offered = {}
+    for option in actions.options(tenant, case):
+        if not option["executable"]:
+            continue
+        server, binding = option["server"], option["binding"]
+        config, entry, digest = actions.binding(tenant, case, server, binding)
+        if (config.get("provider_kind") != "adx" and entry.get("method") != "command_run"
+                and entry.get("agent_proposable") is True
+                and employee in entry.get("employees", []) and entry.get("acknowledgement")
+                and entry.get("verification", {}).get("checks")):
+            offered.setdefault(server, {})[binding] = (digest, entry["description"])
+    return offered
+
+
+def site_action(params, context):
+    ledger, actions, offered = context.extras["aidc.site.actions"]
+    execution = context.execution
+
+    def propose(server, binding, evidence):
+        tenant = execution.namespace_id
+        intake = ledger.read_intake(tenant, execution.request_id, execution.agent_id)
+        if "archive" in intake or binding not in offered.get(server, {}):
+            raise PermissionError("Site action is outside this delivery")
+        if not isinstance(evidence, str) or not evidence.strip() or len(evidence) > 2000:
+            raise ValueError("Summarize the current evidence supporting this proposal")
+        return {"proposal": actions.propose(tenant, intake["case"], execution.agent_id, server, binding,
+                                            evidence, expected_digest=offered[server][binding][0]),
+                "approval_required": True}
+
+    descriptions = {server: {key: desc for key, (_, desc) in entries.items()}
+                    for server, entries in offered.items()}
+    return DeliveryTool("request_site_action",
+                        "Propose an approved site procedure based on current evidence. The operator "
+                        "must approve execution. Available procedures: " + str(descriptions),
+                        {"server": {"type": "string", "enum": sorted(offered)},
+                         "binding": {"type": "string", "enum": sorted({key for entries in offered.values() for key in entries})},
+                         "evidence": {"type": "string", "maxLength": 2000}}, propose)
+
+
 def sandbox_options(actions, tenant, case, employee):
     options = {}
     for option in actions.options(tenant, case):
@@ -105,3 +145,5 @@ def sandbox(params, context):
 register_tool_provider("aidc.case.experience", experience)
 register_tool_provider("aidc.case.attachment", attachment)
 register_tool_provider("aidc.case.sandbox", sandbox)
+
+register_tool_provider("aidc.site.action", site_action)
