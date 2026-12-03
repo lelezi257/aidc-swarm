@@ -155,7 +155,15 @@ class StationInitialization:
         self.health = health
 
     def read(self, tenant):
-        data = saved(self.path, tenant) or {"template": template_dict(defaults()), "results": {}}
+        data = saved(self.path, tenant)
+        if data is None:
+            template = defaults()
+            results = {}
+            active = next((p for p in self.profiles.list(tenant) if p["is_default"] and p["probe"] == "tool_call_ok"), None)
+            if active:
+                template.model = ModelConfig(label=active["label"], model=active["model"], endpoint=active["endpoint"])
+                results["model"] = result("enabled", "沿用已测试的站点凭据")
+            data = {"template": template_dict(template), "results": results}
         deployed = provider_catalog.deployed_catalog(tenant)
         return {
             **data,

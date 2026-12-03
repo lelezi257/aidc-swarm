@@ -57,3 +57,7 @@ uv run aidc-swarm serve --host 0.0.0.0 --port 18872
 开箱可查看 5 个通用 Skill、4 份知识和 4 种 MCP 预设。Skill 采用本产品的原生 Markdown 发布方式，知识可按版本查看，并由员工按本案候选信息选读。内置经验在通用资产目录。竞品资产来源和采用说明见[来源清单](site-pack-assets.md)。新现场的数据、工单和已发布客户知识由该站接入后产生。
 
 [逐项实测证据与工单定位](station-onboarding-acceptance.md)。
+
+## 本机演示站保留模型配置
+
+本机 `review` 演示站通过 `scripts/serve-review-demo.sh --host 0.0.0.0 --port 18872` 启动。项目内的 `.local/review-models.enc` 保存加密后的两条模型配置和默认选择，钥匙保存在用户的本地数据目录。已有站点模型保持当前配置，新的空站在启动前自动恢复备份。
