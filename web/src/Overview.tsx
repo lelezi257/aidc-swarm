@@ -7,10 +7,11 @@ type Notice={id:string;case_id:string;phase:string;state:string;deadline:number}
 const deliveryState:Record<string,string>={queued:'等待投递',inbox_only:'已入站内收件箱',awaiting_wecom:'等待企业微信网关',sending:'正在投递',submitted:'接收端已受理',failed:'投递失败',unknown:'投递结果待核查',cancelled:'外发已取消'};
 type Props={api:(path:string)=>Promise<any>;select:(id:string)=>void;manage:boolean;navigate:(page:Page)=>void;
   cases:CaseSummary[];team:Worker[];tasks:boolean;inbox:Notice[];canEdit:boolean;member:string};
-const attention=(c:CaseSummary)=>!c.closed&&Boolean(c.unsettled||c.pending||c.handoff||c.waiting||c.review_due);
+const attention=(c:CaseSummary)=>!c.closed&&Boolean((c.unstaffed&&!c.owner)||c.unsettled||c.pending||c.handoff||c.waiting||c.review_due);
 export function nextAction(c:CaseSummary){
   if(c.closed)return '查看归档与独立复验';
   if(c.unsettled)return '核对原动作回执，禁止重发';
+  if(c.unstaffed&&!c.owner)return c.duty_recipient?'无匹配班次，待兜底成员认领':'无匹配班次，请安排人员认领';
   if(c.handoff)return '等待接班人确认';
   if(c.review_due)return '观察到期，复查现场';
   if(c.pending)return '请有批准资格的成员审阅方案';
@@ -35,13 +36,13 @@ export function Overview({api,select,manage,navigate,cases,team,tasks,inbox,canE
   function readyCount(){return (readiness?.chief?'总控已启用':'总控待启用')+' · '+(readiness?.workers??0)+' 位专项员工';}
   function rows(items:CaseSummary[]){return items.map(c=><button className="case-row" key={c.id} onClick={()=>select(c.id)} title={c.goal}>
     <span className="case-meta"><code>{c.id.slice(0,12)}</code><Status c={c}/></span><strong>{caseTitle(c.goal)}</strong>
-    <small>影响 · {c.scope.join('、')||'待核实'}　持续 · {Number.isFinite(stamp(c))?stamp(c)+' 分钟':'待核实'}</small>
-    <small>等谁 · {c.handoff_to||c.reviewer||c.owner||'待认领'}　下一步 · {nextAction(c)}</small>{!c.closed&&c.inaction&&<small>继续等待 · {c.inaction}</small>}</button>)}
+    <small>涉及对象 · {c.scope.join('、')||'待核实'}　工单已开 · {Number.isFinite(stamp(c))?stamp(c)+' 分钟':'待核实'}</small>
+    <small>等谁 · {c.handoff_to||c.reviewer||c.owner||c.duty_recipient||'待认领'}　下一步 · {nextAction(c)}</small>{!c.closed&&c.inaction&&<small>继续等待 · {c.inaction}</small>}</button>)}
   return <article className="board"><div className="page-head"><div><h1>{tasks?'运维任务':'全厂运行态势'}</h1><p>{tasks?'按工单追踪调查、处置和交班':'当班任务与待决策事件'}</p></div>
     {canEdit&&<button className="primary" onClick={()=>navigate('new')}><Plus/>发起任务</button>}</div>
     {readiness&&readiness.model==='missing'&&<div className="notice"><Settings2/><b>站点待配置</b> HyperAgent 缺少可用模型。<button className="quiet" onClick={()=>navigate('models')}>查看准备情况 ›</button></div>}
     <Stats values={[[ '待人工处理',cases.filter(attention).length ],['未结案',open.length],['已结案',cases.length-open.length]]}/>
-    {inbox.length>0&&<section className="panel"><h2><Bell/>我的值班通知</h2>{inbox.slice(0,8).map(n=><button key={n.id} onClick={()=>select(n.case_id)}>{n.phase==='escalated'?'超时升级':'主班通知'} · {n.case_id.slice(0,12)}<small>{deliveryState[n.state]||n.state} · 升级期限 {new Date(n.deadline*1000).toLocaleString()}</small></button>)}</section>}
+    {inbox.length>0&&<section className="panel"><h2><Bell/>我的值班通知</h2>{inbox.slice(0,8).map(n=><button key={n.id} onClick={()=>select(n.case_id)}>{n.phase==='escalated'?'超时升级':n.phase==='fallback'?'无人排班 · 兜底通知':'主班通知'} · {n.case_id.slice(0,12)}<small>{deliveryState[n.state]||n.state} · 升级期限 {new Date(n.deadline*1000).toLocaleString()}</small></button>)}</section>}
     {!tasks&&<div className="board-grid"><section className="panel spotlight"><div className="panel-heading"><b>继续跟进</b><code>{first?.id.slice(0,12)}</code></div>
       <h2>{first?nextAction(first):'启用本站的第一项运维任务'}</h2><p>{first?caseTitle(first.goal):'由总控接单，专项员工按本站授权调查。'}</p>
       {first?<><Status c={first}/> <button className="primary" onClick={()=>select(first.id)}>打开调查现场 <ArrowUpRight/></button></>:manage?setup:<small>当前没有你可查看的工单。</small>}</section>

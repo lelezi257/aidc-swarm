@@ -17,7 +17,7 @@ import httpx
 from check_channel_recovery import wait
 
 
-def drill(root, receiver, notices):
+def drill(root, receiver, notices, *, fallback=False):
     users = [(name, role, secrets.token_urlsafe(32)) for name, role in
              (("admin","admin"),("day","edit"),("backup","edit"),("monitor","alert"),("stranger","edit"))]
     (root/"ids").write_text(json.dumps([dict(id=name, role=role, tenant="review", token=token) for name,role,token in users]))
@@ -46,7 +46,13 @@ def drill(root, receiver, notices):
             now=datetime.now(timezone.utc)
             shift={"starts":(now-timedelta(minutes=1)).isoformat(),"ends":(now+timedelta(hours=1)).isoformat(),
                    "primary":"day","backup":"backup","severity":"P1","timeout_minutes":1}
-            api("admin","POST","duty/shifts",shift).raise_for_status()
+            if fallback:
+                policy = {k:shift[k] for k in ("primary","backup","timeout_minutes")}
+                assert api("stranger","POST","duty/fallback",policy).status_code == 403
+                api("admin","POST","duty/fallback",policy).raise_for_status()
+                assert api("admin","GET","duty/shifts").json()["shifts"] == []
+            else:
+                api("admin","POST","duty/shifts",shift).raise_for_status()
             def fire(key):
                 alert={"status":"firing","fingerprint":key,"startsAt":now.isoformat(),"labels":{"severity":"P1","alertname":key}}
                 res=api("monitor","POST","alerts/alertmanager",{"version":"4","alerts":[alert]});res.raise_for_status()
@@ -54,6 +60,10 @@ def drill(root, receiver, notices):
             claimed, unattended=fire("有人认领"),fire("无人认领")
             assert unattended==fire("无人认领")
             wait(lambda:len(notices)==2)
+            assert all(n["phase"]==("fallback" if fallback else "paged") for n in notices)
+            if fallback:
+                item=next(c for c in api("day","GET","overview").json() if c["id"]==claimed)
+                assert item["unstaffed"] and item["duty_recipient"]=="day"
             assert api("stranger","POST",f"cases/{claimed}/claim").status_code in (403,404)
             api("day","POST",f"cases/{claimed}/claim").raise_for_status()
             proc.kill();proc.wait(timeout=10);proc=start();wait(ready)
@@ -80,5 +90,5 @@ if __name__=="__main__":
         def log_message(self,*args): pass
     with tempfile.TemporaryDirectory() as d, ThreadingHTTPServer(("127.0.0.1",0),Receiver) as server:
         threading.Thread(target=server.serve_forever,daemon=True).start()
-        try:print(json.dumps(drill(Path(d),server,notices),ensure_ascii=False,indent=2))
+        try:print(json.dumps(drill(Path(d),server,notices,fallback="--fallback" in sys.argv),ensure_ascii=False,indent=2))
         finally:server.shutdown()

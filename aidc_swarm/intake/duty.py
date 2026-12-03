@@ -12,6 +12,12 @@ import httpx
 from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
 
+class Fallback(BaseModel):
+    primary: str = Field(min_length=1, max_length=150)
+    backup: str = Field(min_length=1, max_length=150)
+    timeout_minutes: int = Field(ge=1, le=1440)
+
+
 class Shift(BaseModel):
     starts: AwareDatetime
     ends: AwareDatetime
@@ -32,6 +38,8 @@ class Duty:
         self.ledger = ledger
         with ledger.transaction() as db:
             db.executescript("""
+                CREATE TABLE IF NOT EXISTS duty_fallbacks(
+                    tenant TEXT PRIMARY KEY, primary_member TEXT NOT NULL, backup TEXT NOT NULL, timeout INTEGER NOT NULL);
                 CREATE TABLE IF NOT EXISTS duty_shifts(
                     id TEXT PRIMARY KEY, tenant TEXT NOT NULL, starts INTEGER NOT NULL,
                     ends INTEGER NOT NULL, primary_member TEXT NOT NULL, backup TEXT NOT NULL,
@@ -49,6 +57,27 @@ class Duty:
                     created INTEGER NOT NULL, UNIQUE(case_id,phase));
                 CREATE INDEX IF NOT EXISTS due_pages ON duty_pages(escalated,deadline);
             """)
+
+            if "fallback_backup" not in {r[1] for r in db.execute("PRAGMA table_info(duty_pages)")}:
+                db.execute("ALTER TABLE duty_pages ADD COLUMN fallback_backup TEXT")
+
+    def set_fallback(self, tenant: str, policy: Fallback, members) -> None:
+        if (policy.primary == policy.backup or
+                not all(self._active(members, tenant, name) for name in (policy.primary, policy.backup))):
+            raise ValueError("请选择本站两位不同的可协作成员")
+        with self.ledger.transaction() as db:
+            db.execute("INSERT INTO duty_fallbacks VALUES(?,?,?,?) ON CONFLICT(tenant) DO UPDATE SET "
+                       "primary_member=excluded.primary_member,backup=excluded.backup,timeout=excluded.timeout",
+                       (tenant, policy.primary, policy.backup, policy.timeout_minutes * 60))
+
+    def fallback(self, db, tenant: str, members) -> dict:
+        policy = db.execute("SELECT * FROM duty_fallbacks WHERE tenant=?", (tenant,)).fetchone()
+        admins = sorted(m["id"] for m in members if m["tenant"] == tenant and m["role"] == "admin")
+        assigned = [name for name in (policy["primary_member"], policy["backup"])
+                    if self._active(members, tenant, name)] if policy else []
+        recipients = list(dict.fromkeys(assigned + admins))
+        return {"primary": next(iter(recipients), None), "backup": next(iter(recipients[1:]), None),
+                "timeout_minutes": policy["timeout"] // 60 if policy else 10, "configured": bool(policy)}
 
     def schedule(self, tenant, shift, members):
         allowed = {m["id"] for m in members if m["tenant"] == tenant and m["role"] in ("admin","edit")}
@@ -96,7 +125,12 @@ class Duty:
                          "AND id NOT IN (SELECT id FROM cancelled_shifts) AND severity IN ('*',?) ORDER BY (severity='*') LIMIT 1",
                          (tenant,now,now,severity.lower())).fetchone()
         if not row:
-            self._event(db,case,"duty.unstaffed",{"severity":severity})
+            policy = self.fallback(db, tenant, members)
+            self._event(db, case, "duty.unstaffed", {"severity": severity, "recipient": policy["primary"]})
+            if policy["primary"]:
+                db.execute("INSERT INTO duty_pages(case_id,shift_id,deadline,fallback_backup) VALUES(?,?,?,?)",
+                           (case, "", now + policy["timeout_minutes"] * 60, policy["backup"]))
+                self._page(db, case, policy["primary"], "fallback", now)
             return
         db.execute("INSERT INTO duty_pages(case_id,shift_id,deadline) VALUES(?,?,?)",(case,row["id"],now+row["timeout"]))
         if self._active(members,tenant,row["primary_member"]):
@@ -117,7 +151,7 @@ class Duty:
                 db.execute("UPDATE duty_observations SET due=1 WHERE case_id=?",(case,))
                 if not self.ledger.closure(db,case):
                     self._event(db,case,"observation.due",{"time":now})
-            rows = db.execute("SELECT p.case_id,s.tenant,s.backup FROM duty_pages p JOIN duty_shifts s "
+            rows = db.execute("SELECT p.case_id,c.tenant,COALESCE(p.fallback_backup,s.backup) AS backup FROM duty_pages p JOIN cases c ON c.id=p.case_id LEFT JOIN duty_shifts s "
                               "ON s.id=p.shift_id WHERE p.escalated=0 AND p.deadline<=? LIMIT 64",(now,)).fetchall()
             for row in rows:
                 case = row["case_id"]

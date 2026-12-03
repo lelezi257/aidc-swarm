@@ -116,7 +116,7 @@ class IncidentRouter:
         if not item.get("submit"):
             return False
         if self.kind=="wecom" and item.get("duty_notice"):
-            label="值班升级" if item["phase"]=="escalated" else "当班告警"
+            label={"escalated":"值班升级","fallback":"无人排班 · 兜底通知"}.get(item["phase"],"当班告警")
             try:
                 await self.adapter._ws_client.send_message(item["account"],{"msgtype":"markdown",
                     "markdown":{"content":label+" · "+item["case"]+"，请在本站工作台核对并认领。"}})

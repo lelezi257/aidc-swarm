@@ -27,9 +27,12 @@ def overview(ledger, tenant, member, admin):
                     SUM(a.state IN ('sending','unknown')) AS unsettled
                 FROM visible v JOIN site_actions a ON a.case_id=v.id GROUP BY a.case_id
             )
-            SELECT (SELECT json_extract(e.payload,'$.decision.inaction') FROM events e WHERE e.case_id=v.id AND e.kind='action.proposed' ORDER BY e.seq DESC LIMIT 1) AS inaction,
+            SELECT EXISTS(SELECT 1 FROM events WHERE case_id=v.id AND kind='duty.unstaffed') AS unstaffed,
+                (SELECT json_extract(payload,'$.recipient') FROM events WHERE case_id=v.id AND
+                 kind IN ('duty.fallback','duty.escalated') ORDER BY seq DESC LIMIT 1) AS duty_recipient,
+                (SELECT json_extract(e.payload,'$.decision.inaction') FROM events e WHERE e.case_id=v.id AND e.kind='action.proposed' ORDER BY e.seq DESC LIMIT 1) AS inaction,
                 (SELECT recipient FROM shift_offers WHERE case_id=v.id) AS handoff_to,
-                (SELECT json_extract(e.payload,'$.reviewer') FROM events e WHERE e.case_id=v.id AND e.kind='approval.requested' ORDER BY e.seq DESC LIMIT 1) AS reviewer,
+                (SELECT json_extract(e.payload,'$.reviewer') FROM events e JOIN site_actions sa ON sa.case_id=v.id AND sa.id=json_extract(e.payload,'$.id') AND sa.state='proposed' WHERE e.case_id=v.id AND e.kind='approval.requested' ORDER BY e.seq DESC LIMIT 1) AS reviewer,
                 COALESCE((SELECT kind='observation.due' FROM events WHERE case_id=v.id
                         AND kind IN ('observation.scheduled','observation.due') ORDER BY seq DESC LIMIT 1),0) AS review_due,
                 v.id,v.goal,v.origin,(SELECT MIN(at) FROM events WHERE case_id=v.id) AS opened,l.kind AS last_event,l.at AS updated,a.evidence_count,

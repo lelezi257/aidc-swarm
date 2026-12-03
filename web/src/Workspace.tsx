@@ -4,7 +4,7 @@ import {Activity, BookOpen, Bot, Cable, CheckCircle2, Cpu, Fingerprint, Inbox, L
   ListChecks, LogOut, Menu, MessageSquare, Network, Plus, Settings, Shield, Workflow} from 'lucide-react';
 import type {Worker} from './WorkerRole';
 
-export type CaseSummary = {id:string; goal:string; opened:string; review_due?:boolean;inaction?:string;reviewer?:string;handoff_to?:string; updated:string; origin:string; pending:number; waiting:boolean;
+export type CaseSummary = {id:string; goal:string; opened:string; unstaffed?:boolean;duty_recipient?:string;review_due?:boolean;inaction?:string;reviewer?:string;handoff_to?:string; updated:string; origin:string; pending:number; waiting:boolean;
   scope:string[]; evidence_count:number; active:number; handoff:boolean; unsettled:number; closed:boolean;
   has_execution:boolean; mine:boolean; owner:string|null};
 export type Entry = {seq:number;delivery:string;kind:string;at:string;payload:string};

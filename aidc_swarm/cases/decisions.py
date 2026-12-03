@@ -15,9 +15,9 @@ def snapshot(db, case):
     for event in rows:
         kind=event["kind"]
         payload=json.loads(event["payload"])
-        if kind in {"action.proposed","action.approved","action.unknown","action.executed","action.denied","action.failed"} and payload.get("id"):
+        if kind in {"action.proposed","action.approved","action.unknown","action.executed","action.denied","action.failed","action.expired","action.rejected"} and payload.get("id"):
             action=actions.setdefault(payload["id"],{"id":payload["id"]})
-            action.update({k:payload[k] for k in ("scope","description","binding","by") if k in payload})
+            action.update({k:payload[k] for k in ("scope","description","binding","by","reason","valid_until") if k in payload})
             action["state"]=kind.split(".",1)[1]
             action["seq"]=event["seq"]
             if kind=="action.executed":

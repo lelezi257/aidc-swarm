@@ -21,8 +21,9 @@ def render_report(case: str, events: list[dict], executions: list[dict]) -> str:
                          f"[记录 {seq}](#event-{seq})")
         elif kind == "action.proposed":
             actions[payload["id"]] = {"description": payload.get("description",payload["id"]), "state": "待审批", "seq": seq}
-        elif kind in {"action.approved","action.dispatching","action.executed","action.unknown","action.failed","action.denied"}:
+        elif kind in {"action.approved","action.dispatching","action.executed","action.unknown","action.failed","action.denied","action.expired","action.rejected"}:
             state = {"action.approved":"已批准","action.dispatching":"开始下发","action.executed":"已取得执行回执",
+                     "action.expired":"已过期","action.rejected":"已退回 · "+payload.get("reason",""),
                      "action.unknown":"结果未知，待核查","action.failed":"工具报错","action.denied":"下发前已拦截"}
             if payload["id"] in actions:
                 actions[payload["id"]].update(state=state[kind],seq=seq)

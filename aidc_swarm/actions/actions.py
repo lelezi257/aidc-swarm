@@ -29,6 +29,50 @@ class Actions:
             if "plan_digest" not in columns:
                 db.execute("ALTER TABLE site_actions ADD COLUMN plan_digest TEXT")
 
+            if "valid_until" not in columns:
+                db.execute("ALTER TABLE site_actions ADD COLUMN valid_until REAL")
+            # Preserve the remaining lifetime of recent proposals, using their original creation time.
+            db.execute("""UPDATE site_actions SET valid_until=COALESCE((
+                SELECT CAST(strftime('%s', e.at) AS INTEGER)+900 FROM events e
+                WHERE e.case_id=site_actions.case_id AND e.kind='action.proposed'
+                AND json_extract(e.payload,'$.id')=site_actions.id ORDER BY seq DESC LIMIT 1),0)
+                WHERE state='proposed' AND valid_until IS NULL""")
+            db.execute("CREATE INDEX IF NOT EXISTS proposal_deadlines ON site_actions(valid_until) WHERE state='proposed'")
+
+    def _expire(self, db, row) -> bool:
+        if row["state"] != "proposed" or row["valid_until"] > time.time():
+            return False
+        db.execute("UPDATE site_actions SET state='expired' WHERE id=?", (row["id"],))
+        case = row["case_id"]
+        self.ledger.event(db, case, self.ledger.key(case, "intake"), "action.expired", {"id": row["id"]})
+        return True
+
+    def expire_pending(self) -> None:
+        with self.ledger.transaction() as db:
+            for row in db.execute("SELECT * FROM site_actions WHERE state='proposed' AND valid_until<=? LIMIT 64",
+                                  (time.time(),)).fetchall():
+                self._expire(db, row)
+
+    def reject(self, case: str, actor: str, ident: str, reason: str) -> dict:
+        with self.ledger.transaction() as db:
+            self.ledger.require_open(db, case)
+            row = db.execute("SELECT * FROM site_actions WHERE id=? AND case_id=?", (ident, case)).fetchone()
+            if not row:
+                raise KeyError("Unknown action")
+            if self._expire(db, row):
+                return {"state": "expired"}
+            if row["state"] == "rejected":
+                return {"state": "rejected"}
+            if row["state"] != "proposed":
+                raise ValueError("该方案已离开待审批状态")
+            db.execute("UPDATE site_actions SET state='rejected' WHERE id=?", (ident,))
+            self.ledger.event(db, case, self.ledger.key(case, "intake"), "action.rejected",
+                              {"id": ident, "by": actor, "reason": reason})
+            chief = db.execute("SELECT chief FROM cases WHERE id=?", (case,)).fetchone()[0]
+            self.ledger.enqueue(db, case, self.ledger.key(ident, "rejected"), chief, case,
+                                f"退回方案 {ident}。请依此补查并重新评估。理由：{reason}", None, "followup", actor)
+            return {"state": "rejected"}
+
     def options(self,t,case):
         signatures = self.ledger.site_signatures(t, case)
         return [{"server":name,"binding":a["id"],"description":a["description"],"scope":a["scope"],
@@ -93,28 +137,33 @@ class Actions:
         if not active:
             raise PermissionError("请在当前任务窗口启用现场 Edit，有效期为 15 分钟")
 
-    def propose(self,t,case,actor,server,binding):
+    def propose(self,t,case,actor,server,binding,reassessment=""):
         _,entry,digest=self.binding(t,case,server,binding)
         with self.ledger.transaction() as db:
             self.ledger.require_open(db, case)
             previous = db.execute(
-                "SELECT id,state,receipt FROM site_actions WHERE case_id=? AND server=? AND binding=? "
+                "SELECT * FROM site_actions WHERE case_id=? AND server=? AND binding=? "
                 "AND COALESCE(plan_digest,digest)=? ORDER BY rowid DESC LIMIT 1", (case,server,binding,digest)
             ).fetchone()
             if previous:
                 proof = json.loads(previous["receipt"] or "{}")
-                if previous["state"] != "denied" or proof.get("never_dispatched") is not True:
+                expired = self._expire(db, previous)
+                if expired or previous["state"] in ("expired", "rejected"):
+                    if not reassessment.strip():
+                        raise ValueError("重新提案前请填写刚核实的现场情况")
+                elif previous["state"] != "denied" or proof.get("never_dispatched") is not True:
                     return previous["id"]
                 attempt = self.ledger.key(digest, previous["id"])
             else:
                 attempt = digest
             ident = self.ledger.key(case,server,binding,attempt)
+            deadline = time.time() + 900
             db.execute(
-                "INSERT INTO site_actions(id,case_id,server,binding,digest,state,requester,plan_digest) "
-                "VALUES(?,?,?,?,?,'proposed',?,?)", (ident,case,server,binding,attempt,actor,digest)
+                "INSERT INTO site_actions(id,case_id,server,binding,digest,state,requester,plan_digest,valid_until) "
+                "VALUES(?,?,?,?,?,'proposed',?,?,?)", (ident,case,server,binding,attempt,actor,digest,deadline)
             )
             self.ledger.event(db,case,self.ledger.key(case,"intake"),"action.proposed",
-                              {"id":ident,"scope":entry["scope"],"description":entry["description"],
+                              {"id":ident,"by":actor,"valid_until":deadline,"reassessment":reassessment,"scope":entry["scope"],"description":entry["description"],
                                "supersedes":previous["id"] if previous else None,
                                "decision":entry.get("decision",{}),"server":server,"binding":binding,
                                "verification":entry.get("verification",{})})
@@ -125,6 +174,8 @@ class Actions:
             row=db.execute("SELECT * FROM site_actions WHERE id=? AND case_id=?", (ident,case)).fetchone()
             if not row:
                 raise KeyError("Unknown action")
+            if self._expire(db, row) or row["state"] == "expired":
+                return {"state": "expired", "id": ident}
             config,a,digest=self.binding(t,case,row["server"],row["binding"])
             if digest!=(row["plan_digest"] or row["digest"]):
                 raise PermissionError("动作配置已变化，请重新生成提案")
@@ -151,6 +202,10 @@ class Actions:
                 if a.get("action_id_argument"):
                     arguments[a["action_id_argument"]] = ident
                 with self.ledger.transaction() as db:
+                    if row["valid_until"] <= time.time():
+                        db.execute("UPDATE site_actions SET state='expired' WHERE id=?", (ident,))
+                        self.ledger.event(db, case, self.ledger.key(case, "intake"), "action.expired", {"id": ident})
+                        return {"state": "expired", "id": ident}
                     self.require_auto(db, case)
                     self.require_edit(db, case, actor, session)
                     self.ledger.event(db,case,self.ledger.key(case,"intake"),"action.dispatching",{"id":ident})

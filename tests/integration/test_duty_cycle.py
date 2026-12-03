@@ -118,3 +118,37 @@ async def test_wecom_gateway_sends_primary_page_to_bound_private_recipient(tmp_p
         assert not await router.drain_one()
     assert len(sent)==1 and sent[0][0]=="account-a" and case in sent[0][1]["markdown"]["content"]
     assert duty.inbox("review","day")[0]["state"]=="submitted"
+
+
+@pytest.mark.parametrize("configured", [False, True])
+async def test_unstaffed_alert_reaches_fallback_and_then_backup(tmp_path, configured):
+    from aidc_swarm.intake.duty import Fallback
+
+    ledger = CaseLedger(tmp_path / "cases.db")
+    duty = Duty(ledger)
+    members = [{"tenant": "lab", "id": who, "role": role}
+               for who, role in [("alice", "admin"), ("bob", "admin"), ("lee", "edit")]]
+    if configured:
+        duty.set_fallback("lab", Fallback(primary="lee", backup="bob", timeout_minutes=1), members)
+    primary = "lee" if configured else "alice"
+    now = 5000
+    case = ledger.open("lab", "alert", "p1", "Cooling alert", "chief", {},
+                       on_open=lambda db, c: duty.opened(db, "lab", c, "P1", members, now))
+    assert [n["phase"] for n in duty.inbox("lab", primary)] == ["fallback"]
+    received = []
+
+    async def receive(request):
+        received.append((await request.json())["case"])
+        return web.Response(status=204)
+
+    app = web.Application()
+    app.router.add_post("/pages", receive)
+    async with _receiver(app) as url:
+        routes = {"lab": {primary: url, "bob": url}}
+        await duty.send_one(members, routes)
+        recovered = Duty(ledger)
+        for _ in range(2):
+            recovered.advance(members, now + 600)
+            await recovered.send_one(members, routes)
+    assert received == [case, case]
+    assert [n["phase"] for n in duty.inbox("lab", "bob")] == ["escalated"]

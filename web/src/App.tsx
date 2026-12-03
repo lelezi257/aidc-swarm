@@ -193,7 +193,12 @@ function App() {
         const n=e.currentTarget;pinLatest.current=n.scrollHeight-n.scrollTop-n.clientHeight<45;
       }}>
         {id?<CaseConversation entries={entries} assignments={assignments} employeeName={employeeName}
-          origin={task?.origin} inspect={inspectAssignment} openReport={()=>{setTab('交班与报告');void showReport();}}/>:
+          origin={task?.origin} inspect={inspectAssignment}
+          openRecord={seq=>{setTab('交班与报告');requestAnimationFrame(()=>{const entry=document.getElementById('event-'+seq) as HTMLDetailsElement|null;
+            if(entry){entry.open=true;entry.scrollIntoView({block:'center'});entry.focus();}});}}
+          review={key=>{const panel=document.querySelector<HTMLDetailsElement>('.conversation-decision');
+            if(panel){panel.open=true;document.getElementById('proposal-'+key)?.scrollIntoView({block:'nearest'});}}}
+          openReport={()=>{setTab('交班与报告');void showReport();}}/>:
           <p className="conversation-empty">把要办的事发给 HyperAgent，派工和回报会出现在这里。</p>}
       </div>
       {id&&!task?.closed&&<details key={id} className="conversation-decision"><summary>

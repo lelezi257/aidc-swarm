@@ -51,7 +51,7 @@ def verify(ledger, tenant, case, actor, *, host_reads=()):
         for row in rows:
             if row["kind"] in {"action.approved", "action.unknown"}:
                 unsettled.add(json.loads(row["payload"])["id"])
-            elif row["kind"] in {"action.executed", "action.denied", "action.failed"}:
+            elif row["kind"] in {"action.executed", "action.denied", "action.failed", "action.expired"}:
                 unsettled.discard(json.loads(row["payload"])["id"])
         if unsettled:
             raise ValueError("仍有现场动作在途或结果未知，须先逐项核查")

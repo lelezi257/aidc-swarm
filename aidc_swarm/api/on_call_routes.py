@@ -1,12 +1,22 @@
 from __future__ import annotations
 from fastapi import Depends, FastAPI, HTTPException, Request
-from aidc_swarm.intake.duty import Duty, Shift, notification_routes
+from aidc_swarm.intake.duty import Duty, Fallback, Shift, notification_routes
 
 
 def register(app, *, duty, members, principal, roles):
     @app.get("/api/duty/shifts")
     def shifts(t=Depends(roles("admin"))):
-        return {"shifts": duty.shifts(t), "members": [m["id"] for m in members() if m["tenant"]==t and m["role"] in ("admin","edit")]}
+        with duty.ledger.transaction() as db:
+            fallback = duty.fallback(db, t, members())
+        return {"fallback": fallback, "shifts": duty.shifts(t), "members": [m["id"] for m in members() if m["tenant"]==t and m["role"] in ("admin","edit")]}
+
+    @app.post("/api/duty/fallback")
+    def set_fallback(body: Fallback, t=Depends(roles("admin"))):
+        try:
+            duty.set_fallback(t, body, members())
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return {"saved": True}
 
     @app.post("/api/duty/shifts")
     def add_shift(body: Shift, t=Depends(roles("admin"))):

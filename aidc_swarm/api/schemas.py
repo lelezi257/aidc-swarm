@@ -8,6 +8,14 @@ class Publication(BaseModel):
     revision: int = Field(ge=0)
     active: bool
 
+class ProposalReview(BaseModel):
+    reason: str = Field(default="", max_length=2000)
+
+
+class DecisionReason(BaseModel):
+    reason: str = Field(min_length=1, max_length=2000, pattern=r"\S")
+
+
 class Handoff(BaseModel):
     key: str = Field(min_length=1,max_length=150)
     text: str = Field(default="",max_length=16000)

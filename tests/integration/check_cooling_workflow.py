@@ -1,6 +1,7 @@
 """Verify configurable non-inference remediation with real WorkSwarm turns and MCP transport."""
 import json
 import secrets
+import subprocess
 import sys
 import threading
 from http.server import ThreadingHTTPServer
@@ -32,7 +33,7 @@ class CoolingModel(Handler):
         return None
 
 
-def run():
+def run(*, browser=False):
     with ThreadingHTTPServer(("127.0.0.1",0),CoolingModel) as model:
         thread=threading.Thread(target=model.serve_forever,daemon=True)
         thread.start()
@@ -42,6 +43,9 @@ def run():
                 ids=root/"ids"
                 records=json.loads(ids.read_text())
                 records[0]["grants"]=["approve"]
+                relief = secrets.token_urlsafe(32)
+                if browser:
+                    records.append({"tenant": "g4", "role": "edit", "id": "relief", "token": relief})
                 ids.write_text(json.dumps(records))
                 site.api("POST","team/chief",{})
                 model.investigator=site.api("POST","team",{"name":"冷却调查员","specialty":"Investigate cooling flow"})["id"]
@@ -73,17 +77,27 @@ def run():
                 wait(lambda:any(a["return_outcome"]=="completed" for a in site.api("GET",path+"/assignments")))
                 opts=site.api("GET",path+"/actions")
                 assert len(opts)==1 and opts[0]["decision"]["risk"]
-                proposal=site.api("POST",path+"/proposals?server=plant&binding=spare-pump",{})["id"]
-                session=secrets.token_hex(16)
-                with httpx.Client(base_url=site.url,headers={"Authorization":"Bearer "+site.token,"X-AIDC-Scene":session},trust_env=False) as client:
-                    assert client.post(path+"/actions/"+proposal+"/approve").status_code==403
-                    client.put(path+"/scene?enabled=true").raise_for_status()
-                    response=client.post(path+"/actions/"+proposal+"/approve")
-                    assert response.json()["state"]=="executed",response.status_code
-                    assert client.post(path+"/verify").status_code==409
-                site.api("POST",path+"/messages",{"key":"cdu-recheck","text":"review-cdu 请独立测量支路流量"})
-                wait(lambda:len(samples())>=2)
-                result=site.api("POST",path+"/verify",{})
+                if browser:
+                    site.api("PUT", path+"/members/relief?level=edit", {})
+                    drill = Path(__file__).with_name("check_shift_decisions.cjs")
+                    subprocess.run(["node", str(drill)], check=True, text=True,
+                                   input=json.dumps({"url":site.url.split("/api/")[0], "caseId":case,
+                                                     "operator":site.token, "relief":relief}))
+                    result = json.loads(next(e["payload"] for e in history() if e["kind"]=="case.closed"))
+                    result["state"] = "closed"
+                    proposal = result["action"]
+                else:
+                    proposal=site.api("POST",path+"/proposals?server=plant&binding=spare-pump",{})["id"]
+                    session=secrets.token_hex(16)
+                    with httpx.Client(base_url=site.url,headers={"Authorization":"Bearer "+site.token,"X-AIDC-Scene":session},trust_env=False) as client:
+                        assert client.post(path+"/actions/"+proposal+"/approve").status_code==403
+                        client.put(path+"/scene?enabled=true").raise_for_status()
+                        response=client.post(path+"/actions/"+proposal+"/approve")
+                        assert response.json()["state"]=="executed",response.status_code
+                        assert client.post(path+"/verify").status_code==409
+                    site.api("POST",path+"/messages",{"key":"cdu-recheck","text":"review-cdu 请独立测量支路流量"})
+                    wait(lambda:len(samples())>=2)
+                    result=site.api("POST",path+"/verify",{})
                 assert result["state"]=="closed" and result["employee"]==model.verifier
                 assert sum(e["kind"]=="action.executed" for e in history())==1
                 receipts=[json.loads(e["payload"]) for e in samples()]
@@ -98,4 +112,4 @@ def run():
 
 
 if __name__=="__main__":
-    print(json.dumps(run(),indent=2))
+    print(json.dumps(run(browser="--browser" in sys.argv),indent=2))

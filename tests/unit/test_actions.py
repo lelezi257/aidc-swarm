@@ -109,3 +109,27 @@ def test_expiry_during_connection_blocks_external_write(tmp_path, monkeypatch):
     monkeypatch.setattr("aidc_swarm.actions.actions.connected",connected)
     assert asyncio.run(service.execute("west",case,"operator",ident,lambda:None,"window-one"))["state"]=="denied"
     assert all(e["kind"]!="action.dispatching" for e in ledger.history("west",case))
+
+
+def test_rejection_and_expiry_never_send_and_renew_with_new_id(tmp_path, monkeypatch):
+    ledger = CaseLedger(tmp_path / "site.db")
+    case = ledger.open("west", "web", "intake", "check site", "chief", {}, "operator")
+    actions = Actions(ledger)
+    monkeypatch.setattr(actions, "binding", lambda *_: ({}, {"scope":"rack", "description":"restore"}, "digest"))
+    proposal = actions.propose("west", case, "operator", "site", "restore")
+    for _ in range(2):
+        assert actions.reject(case, "reviewer", proposal, "需要新采样")["state"] == "rejected"
+    with ledger.transaction() as db:
+        assert db.execute("SELECT count(*) FROM deliveries WHERE kind='followup'").fetchone()[0] == 1
+    with pytest.raises(ValueError, match="重新提案"):
+        actions.propose("west", case, "operator", "site", "restore")
+    renewed = actions.propose("west", case, "operator", "site", "restore", "现场已复查")
+    assert renewed != proposal
+    with ledger.transaction() as db:
+        db.execute("UPDATE site_actions SET valid_until=0 WHERE id=?", (renewed,))
+    actions.edit(case, "operator", True)
+    assert asyncio.run(actions.execute("west", case, "operator", renewed, lambda: None))["state"] == "expired"
+    actions.expire_pending()
+    with ledger.transaction() as db:
+        assert db.execute("SELECT count(*) FROM events WHERE kind='action.expired'").fetchone()[0] == 1
+        assert not db.execute("SELECT 1 FROM events WHERE kind='action.dispatching'").fetchone()

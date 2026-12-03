@@ -11,6 +11,8 @@ type Props = {
   employeeName:(id:string)=>string;
   origin?:string;
   inspect:(assignment:Assignment)=>void;
+  openRecord:(seq:number)=>void;
+  review:(id:string)=>void;
   openReport:()=>void;
 };
 
@@ -45,16 +47,47 @@ const AgentMessage = React.memo(function AgentMessage({text}:{text:string}) {
     components={messageComponents} skipHtml>{text}</Markdown></div>;
 });
 
-export function CaseConversation({entries, assignments, employeeName, origin, inspect, openReport}:Props) {
+export function CaseConversation({entries, assignments, employeeName, origin, inspect, openRecord, review, openReport}:Props) {
   const intake = entries.find(e=>e.kind==='intake.queued');
   const chief = intake && JSON.parse(intake.payload).agent;
-  const closed = entries.find(e=>e.kind==='case.closed');
-  const result = closed && JSON.parse(closed.payload);
+  const plans=new Map(entries.filter(e=>e.kind==='action.proposed').map(e=>{
+    const plan=JSON.parse(e.payload);return [plan.id,plan] as const;
+  }));
+  const approved=new Set(entries.filter(e=>['action.approved','action.rejected','action.expired','action.denied','action.failed'].includes(e.kind)).map(e=>JSON.parse(e.payload).id));
+  const closed=entries.some(e=>e.kind==='case.closed');
   return <>{entries.map(event=>{
     const data = JSON.parse(event.payload);
     let role:string, caption:string, text:string, kind:string;
     let assignment:Assignment|undefined;
+    const plan=plans.get(data.id);
+    const action=plan?.description||'现场动作';
+    if(event.kind==='case.closed')return <div key={event.seq} className="conversation-outcome" data-event={event.kind} data-seq={event.seq} data-testid="case-conversation-outcome">
+      <span>✓ {data.accepted_by}确认独立复验通过</span><button onClick={openReport}>打开验证报告</button></div>;
     switch (event.kind) {
+      case 'action.proposed':
+        role=data.by||'现场处置';caption='提出方案';text=[action,plan?.decision?.benefit,plan?.decision?.cost,plan?.reassessment].filter(Boolean).join(' · ');kind='decision';break;
+      case 'approval.requested':
+        role=data.requester;caption='提请批准';text=action+' · 等待 '+data.reviewer;kind='decision';break;
+      case 'action.approved':
+        role=data.by;caption='批准';text=action;kind='decision';break;
+      case 'action.rejected':
+        role=data.by;caption='退回总控补查';text=action+' · '+data.reason;kind='decision';break;
+      case 'action.expired':
+        role='现场处置';caption='提案过期';text=action+' · 需重新核实现状';kind='decision';break;
+      case 'action.executed':
+        role='现场回执';caption='已执行';text=action+' · 待独立复验';kind='decision';break;
+      case 'action.unknown':
+      case 'action.denied':
+      case 'action.failed':
+        role='现场回执';caption=event.kind==='action.unknown'?'结果未知，核查原编号':event.kind==='action.denied'?'下发前已拦截':'执行失败';text=action;kind='decision';break;
+      case 'site.takeover':
+        role=data.actor;caption=data.enabled?'人工接管':'交还现场';text='';kind='decision';break;
+      case 'observation.scheduled':
+        role=data.owner;caption='安排复查';text=data.condition+' · '+new Date(data.deadline*1000).toLocaleString();kind='decision';break;
+      case 'case.handoff_offered':
+      case 'case.handed_off':
+      case 'case.handoff_cancelled':
+        role=data.actor||data.from;caption=event.kind==='case.handed_off'?'确认接班':event.kind==='case.handoff_offered'?'发起交班':'取消交班';text=[data.from+' → '+data.to,data.notes].filter(Boolean).join(' · ');kind='decision';break;
       case 'intake.queued':
         kind = 'request'; role = origin==='alert'?'监控告警':'任务发起人'; caption = '提交给 HyperAgent';
         text = JSON.parse(data.text).goal;
@@ -88,9 +121,9 @@ export function CaseConversation({entries, assignments, employeeName, origin, in
         !data.sender && event.kind==='followup.queued' && text.startsWith('Alertmanager 原始告警材料') ?
           <details className="source-attachment"><summary>查看原始告警材料</summary><pre>{text}</pre></details> :
           <p className="plain-message">{text}</p>}
+      {kind==='decision'&&<div className="turn-links"><button className="turn-trace" onClick={()=>openRecord(event.seq)}>查看记录 #{event.seq}</button>
+        {event.kind==='action.proposed'&&!closed&&!approved.has(data.id)&&<button onClick={()=>review(data.id)}>处理方案</button>}</div>}
       {trace&&<button className="turn-trace" onClick={()=>inspect(trace)}>查看这次派工轨迹</button>}
     </div>;
-  })}
-  {result&&<div className="conversation-outcome" data-testid="case-conversation-outcome"><span title={[result.scope,result.accepted_by].filter(Boolean).join(' · ')}>✓ 已结案 · 独立复验通过</span>
-    <button onClick={openReport}>打开验证报告</button></div>}</>;
+  })}</>;
 }

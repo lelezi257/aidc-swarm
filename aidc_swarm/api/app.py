@@ -139,6 +139,7 @@ def create_app() -> FastAPI:
         while True:
             try:
                 identities = members()
+                actions.expire_pending()
                 duty.advance(identities)
                 await duty.send_one(identities, notification_routes())
             except Exception as exc:

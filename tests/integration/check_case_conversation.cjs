@@ -47,7 +47,14 @@ async function run(){
     assert.equal(await thread.locator('.decision-box').count(),0);
     assert.match(await thread.locator('[data-event="delegation.queued"]').first().innerText(),/HyperAgent.*派给/s);
     assert((await thread.locator('.turn-reply').count())>0);
-    assert.equal(await thread.locator(':scope > :last-child').getAttribute('data-testid'),'case-conversation-outcome');
+    const milestones=thread.locator('[data-event^="action."],[data-event="approval.requested"],[data-event="case.closed"]');
+    const kinds=await milestones.evaluateAll(rows=>rows.map(row=>row.dataset.event));
+    for(const k of ['action.proposed','approval.requested','action.approved','action.executed','case.closed']) assert(kinds.includes(k),k);
+    const approval=thread.locator('[data-event="action.approved"]').first();
+    await approval.getByRole('button',{name:/查看记录/}).click();
+    await page.locator('#event-'+await approval.getAttribute('data-seq')+'[open]').waitFor();
+    await page.getByRole('button',{name:'任务与派工',exact:true}).click();
+    await thread.evaluate(el=>el.scrollTop=0);
     const replies=thread.locator('[data-event="host.ended"]');
     assert.equal(await replies.locator('details').count(),0,'Replies must open as normal conversation text');
     assert((await replies.locator('.agent-message').allTextContents()).some(t=>t.length>160),'Exercise an actual long reply');

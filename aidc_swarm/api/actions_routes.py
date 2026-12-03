@@ -3,7 +3,7 @@ import secrets
 from fastapi import Depends, FastAPI, HTTPException, Request
 from aidc_swarm.cases import decisions
 from aidc_swarm.actions.verification import verify
-from aidc_swarm.api.schemas import Input, Observation
+from aidc_swarm.api.schemas import DecisionReason, ProposalReview, Input, Observation
 
 
 def register(app, *, actions, case_access, executions, ledger, principal, reviewers):
@@ -61,12 +61,27 @@ def register(app, *, actions, case_access, executions, ledger, principal, review
         return {"edit":enabled, "session":session}
 
     @app.post("/api/cases/{case_id}/proposals")
-    def propose(case_id: str,server: str,binding: str,person=Depends(principal)):
+    def propose(case_id: str,server: str,binding: str,body: ProposalReview | None = None,person=Depends(principal)):
         t=case_access(person,case_id,edit=True)
         try:
-            return {"id":actions.propose(t,case_id,person["id"],server,binding)}
+            return {"id":actions.propose(t,case_id,person["id"],server,binding,body.reason.strip() if body else "")}
         except PermissionError as exc:
             raise HTTPException(403,str(exc)) from exc
+
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.post("/api/cases/{case_id}/actions/{action_id}/reject")
+    def reject(case_id: str, action_id: str, body: DecisionReason, person=Depends(principal)):
+        case_access(person, case_id, edit=True)
+        if "approve" not in person.get("grants", []):
+            raise HTTPException(403, "退回方案需要动作批准权限")
+        try:
+            return actions.reject(case_id, person["id"], action_id, body.reason.strip())
+        except KeyError as exc:
+            raise HTTPException(404) from exc
+        except (PermissionError, ValueError) as exc:
+            raise HTTPException(409, str(exc)) from exc
 
     @app.post("/api/cases/{case_id}/actions/{action_id}/approve")
     async def approve(case_id: str,action_id: str,request: Request,person=Depends(principal)):

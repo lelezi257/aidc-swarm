@@ -1,0 +1,60 @@
+{
+  "candidate_image": "sha256:22dadbfa5ab453fff7180aa356e8c83a0648436c0e4ec7e00d39c164b84480d6",
+  "backend_regression": {
+    "passed": 54,
+    "skipped_external_live_model": 1
+  },
+  "candidate_browser": [
+    "original case decision history and clickable original event",
+    "employee trace and report",
+    "drafts and site settings",
+    "390, 960, 1144 and 1440 pixel viewport checks"
+  ],
+  "isolated_two_user_browser": {
+    "case": "OPS-21ec418bc10c4251a1e6340da1676457",
+    "scope": "Local CDU simulator and controlled model; real WorkSwarm, HTTP authentication and stdio MCP.",
+    "flow_lpm": [
+      12,
+      42
+    ],
+    "action": "211e034b0e77bd0dbeb7d77e220ad28c8f409d7c5713f9c3824eeee09b76b8fa",
+    "investigator": "mate_a6756aebbf9943a69140a0506202b8b8",
+    "verified_by": "mate_b24861e6508f405796a66e85d4b7c4b3",
+    "receipt_sequence": 29,
+    "state": "closed"
+  },
+  "isolated_unstaffed_restart": {
+    "scope": "HTTP site, real clock, process kill and restart, loopback webhook",
+    "cases": [
+      "OPS-1d17ee7b82dd42559d97c7d86419701d",
+      "OPS-d33139f440a5437dad8ea778940dd552"
+    ],
+    "timeout_seconds": 60,
+    "received": [
+      {
+        "case": "OPS-1d17ee7b82dd42559d97c7d86419701d",
+        "recipient": "day",
+        "phase": "fallback",
+        "notice": "e3c46d788b0e870a8aae46ac0b08552c441e0e90afc2c83043bb69f468b185c9"
+      },
+      {
+        "case": "OPS-d33139f440a5437dad8ea778940dd552",
+        "recipient": "day",
+        "phase": "fallback",
+        "notice": "1e84670c3cfed548005a6614b04481c74d59f51d1fe814947af2c1a92d9050dc"
+      },
+      {
+        "case": "OPS-d33139f440a5437dad8ea778940dd552",
+        "recipient": "backup",
+        "phase": "escalated",
+        "notice": "9649556c3f783cdf61fc6a9b4c8af6925327c5e15cc1fb11367fa4ea985229ae"
+      }
+    ],
+    "backup_inbox": "escalated",
+    "backup_claimed": true
+  },
+  "acceptance_pending": [
+    "first-time operator blind trial",
+    "delivery to independently authorized physical phones"
+  ]
+}
