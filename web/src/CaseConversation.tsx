@@ -1,4 +1,6 @@
 import React from 'react';
+import Markdown, {type Components} from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { ArrowDownRight, ArrowUpRight, Bell, MessageSquare, Workflow } from 'lucide-react';
 import type { Assignment } from './Assignments';
 
@@ -12,13 +14,36 @@ type Props = {
   openReport:()=>void;
 };
 
-function MessageText({text}:{text:string}) {
-  const content = text.trim();
-  const firstLine = content.split('\n')[0];
-  if (content.length <= 100 && content.split('\n').length <= 3) return <p>{content}</p>;
-  return <details className="message-text"><summary>{firstLine.slice(0,82)}{firstLine.length>82?'…':''}</summary>
-    <p>{content}</p></details>;
+const markdownPlugins = [remarkGfm];
+// Add column titles to wide tables so narrow chat panes can present each row as a record.
+type TablePart = React.ReactElement<{children?:React.ReactNode; 'data-label'?:string}>;
+function tableParts(children:React.ReactNode):TablePart[] {
+  return React.Children.toArray(children).filter((child):child is TablePart=>React.isValidElement(child));
 }
+function cellLabel(node:React.ReactNode):string {
+  return React.Children.toArray(node).map(child=>React.isValidElement<{children?:React.ReactNode}>(child)
+    ? cellLabel(child.props.children) : String(child)).join('');
+}
+const ChatTable:Components['table'] = ({children})=>{
+  const parts=tableParts(children);
+  const head=parts.find(part=>part.type==='thead');
+  const titles=tableParts(tableParts(head?.props.children)[0]?.props.children).map(cell=>cellLabel(cell.props.children));
+  if(titles.length<4) return <table>{children}</table>;
+  return <table className="wide-chat-table">{parts.map(part=>part.type!=='tbody'?part:
+    React.cloneElement(part,{},tableParts(part.props.children).map(row=>React.cloneElement(row,{},
+      tableParts(row.props.children).map((cell,index)=>React.cloneElement(cell,{'data-label':titles[index]},<span>{cell.props.children}</span>))))))}</table>;
+};
+const messageComponents:Components = {
+  table: ChatTable,
+  img: ({alt}: {alt?:string}) => <span>{alt}</span>,
+  a: ({href,children}: React.ComponentProps<'a'>) =>
+    <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>,
+};
+
+const AgentMessage = React.memo(function AgentMessage({text}:{text:string}) {
+  return <div className="agent-message"><Markdown remarkPlugins={markdownPlugins}
+    components={messageComponents} skipHtml>{text}</Markdown></div>;
+});
 
 export function CaseConversation({entries, assignments, employeeName, origin, inspect, openReport}:Props) {
   const intake = entries.find(e=>e.kind==='intake.queued');
@@ -59,11 +84,13 @@ export function CaseConversation({entries, assignments, employeeName, origin, in
     return <div className={'conversation-turn turn-'+kind} key={event.seq} data-event={event.kind} data-seq={event.seq}>
       <div className="turn-line"><Icon size={14} aria-hidden/><b>{role}</b><span>{caption}</span>
         <time title={event.at+' UTC'}>{event.at.slice(11,16)} UTC</time></div>
-      <MessageText text={text}/>
+      {kind==='chief'||kind==='reply' ? <AgentMessage text={text}/> :
+        !data.sender && event.kind==='followup.queued' && text.startsWith('Alertmanager 原始告警材料') ?
+          <details className="source-attachment"><summary>查看原始告警材料</summary><pre>{text}</pre></details> :
+          <p className="plain-message">{text}</p>}
       {trace&&<button className="turn-trace" onClick={()=>inspect(trace)}>查看这次派工轨迹</button>}
     </div>;
   })}
-  {result&&<div className="conversation-outcome" data-testid="case-conversation-outcome"><b>工单结果 · 独立复验通过</b>
-    <p>{result.scope} · {result.accepted_by || '值班员'} 确认结案</p>
+  {result&&<div className="conversation-outcome" data-testid="case-conversation-outcome"><span title={[result.scope,result.accepted_by].filter(Boolean).join(' · ')}>✓ 已结案 · 独立复验通过</span>
     <button onClick={openReport}>打开验证报告</button></div>}</>;
 }

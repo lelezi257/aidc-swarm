@@ -48,7 +48,35 @@ async function run(){
     assert.match(await thread.locator('[data-event="delegation.queued"]').first().innerText(),/HyperAgent.*派给/s);
     assert((await thread.locator('.turn-reply').count())>0);
     assert.equal(await thread.locator(':scope > :last-child').getAttribute('data-testid'),'case-conversation-outcome');
+    const replies=thread.locator('[data-event="host.ended"]');
+    assert.equal(await replies.locator('details').count(),0,'Replies must open as normal conversation text');
+    assert((await replies.locator('.agent-message').allTextContents()).some(t=>t.length>160),'Exercise an actual long reply');
+    const outcome=thread.getByTestId('case-conversation-outcome');
+    assert((await outcome.boundingBox()).height<=36,'The closed case should use one compact row');
+
+    const assertChatFit=async (width,height)=>{
+      await page.setViewportSize({width,height});
+      await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
+      const dialog=await page.locator('.dialog').boundingBox();
+      const history=await thread.boundingBox();
+      const input=await page.locator('#case-message').boundingBox();
+      assert(Math.abs(dialog.y+dialog.height-height)<=2,`Chat bottom at ${dialog.y+dialog.height}, viewport ${height}`);
+      assert(input.y+input.height<=height && history.height>height*.65,'Thread and composer must fit together');
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Horizontal page overflow');
+      console.log(`${width}×${height} · history ${Math.round(history.height)}px · bottom gap ${Math.round(height-dialog.y-dialog.height)}px`);
+    };
+    await assertChatFit(1144,802);
+    if(process.env.AIDC_WEB_REPLY_CAPTURE){
+      const last=replies.last();
+      await last.evaluate(el=>{
+        const history=el.closest('.dialog-history');
+        history.scrollTop+=el.getBoundingClientRect().top-history.getBoundingClientRect().top-80;
+      });
+      await page.screenshot({path:process.env.AIDC_WEB_REPLY_CAPTURE});
+      await thread.evaluate(el=>el.scrollTop=0);
+    }
     if(process.env.AIDC_WEB_CAPTURE) await page.screenshot({path:process.env.AIDC_WEB_CAPTURE});
+    for(const [width,height] of [[1440,960],[960,780],[390,844],[1144,802]]) await assertChatFit(width,height);
     await thread.getByRole('button',{name:'查看这次派工轨迹'}).first().click();
     await page.getByTestId('aidc-worker-trace').waitFor();
     await thread.getByRole('button',{name:'打开验证报告'}).click();

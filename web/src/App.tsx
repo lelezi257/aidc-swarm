@@ -169,10 +169,10 @@ function App() {
       {siteRole==='admin'&&<><h2>新增专项员工</h2><label>姓名<input value={name} onChange={e=>setName(e.target.value)}/></label>
       <label>职责与证据要求<textarea value={specialty} onChange={e=>setSpecialty(e.target.value)}/></label>
       <button disabled={pending || !name || !specialty} onClick={()=>act(async()=>{ await api('team',{name,specialty});setName('');setSpecialty('');})}>发布员工</button></>}</article> :
-    <><div className="page-head"><div><small>运维自愈 {id&&' / '+id.slice(0,12)}</small><h1 title={task?.goal}>{task?caseTitle(task.goal):id?'正在读取工单':'发起运维任务'}</h1>
+    <div className="field-grid"><div className="page-head"><div><small>运维自愈 {id&&' / '+id.slice(0,12)}</small><h1 title={task?.goal}>{task?caseTitle(task.goal):id?'正在读取工单':'发起运维任务'}</h1>
       <p>{id?(task?.origin==='alert'?'监控告警':'人工委托')+' · 负责人 '+(rights?.owner||'待认领')+' · HyperAgent 总控':'提交目标、调查范围和需要核实的结果。'}</p></div>
       {rights&&<span className="identity">我的任务权限 · {rights.edit?'Edit 可协作':'View 只读'}</span>}</div>
-    <div className="field-grid"><CaseQueue rows={list} id={id} select={select} create={()=>go('new')}/>
+    <CaseQueue rows={list} id={id} select={select} create={()=>go('new')}/>
     <article className="case-work">{id?<>      <div className="case-filters">{['本案现场','任务与派工','交班与报告'].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>setTab(t)}>{t}</button>)}</div>
       {rights?.awaiting_member&&<div className="notice">等待 {rights.awaiting_member} 确认接班 <button onClick={dutyPanel}>查看交班单</button></div>}
       {tab==='本案现场'&&<><Stats values={[[ '证据来源',new Set(entries.filter(e=>e.kind==='evidence.collected').map(e=>JSON.parse(e.payload).server)).size],['观测对象',task?.scope.length||0],['工具回执',task?.evidence_count||0],['子委派',assignments.length]]}/>
@@ -199,13 +199,14 @@ function App() {
       {id&&!task?.closed&&<details key={id} className="conversation-decision"><summary>
         {task?.unsettled?'现场动作待核查 · 禁止重发':task?.pending?'有处置提案待审阅':'查看处置与观察选项'}</summary>
         <SceneActions decision={decision} rights={rights} id={id} token={key} proposals={entries}/></details>}
-      {id&&<details className="conversation-shortcuts"><summary>快捷追问</summary><div className="prompts">
-        {['看判断依据','还有哪项待查？','整理交班摘要'].map(q=><button key={q} onClick={e=>{
-          e.currentTarget.closest('details')?.removeAttribute('open');ask(q);
-        }}>{q}</button>)}</div></details>}
-      <label className="compose-label">{id?(task?.closed?'向总控追问归档证据':'继续与总控对话'):'交给总控'}
-        <textarea ref={chatInput} placeholder={id?'追问进展，或补充一条指令…':'输入任务…'}
-          readOnly={id?!rights?.edit:siteRole==='view'} value={input} onChange={e=>setInput(e.target.value)}/></label>
+      <footer className="chat-composer">
+        <div className="composer-bar"><label htmlFor="case-message">{id?(task?.closed?'向总控追问归档证据':'继续与总控对话'):'交给总控'}</label>
+          {id&&<details className="conversation-shortcuts"><summary>快捷追问</summary><div className="prompts">
+            {['看判断依据','还有哪项待查？','整理交班摘要'].map(q=><button key={q} onClick={e=>{
+              e.currentTarget.closest('details')?.removeAttribute('open');ask(q);
+            }}>{q}</button>)}</div></details>}</div>
+        <div className="compose-row"><textarea id="case-message" ref={chatInput} rows={2} placeholder={id?'追问进展，或补充一条指令…':'输入任务…'}
+          readOnly={id?!rights?.edit:siteRole==='view'} value={input} onChange={e=>setInput(e.target.value)}/>
       <button disabled={pending || !input.trim() || (id?!rights?.edit:siteRole==='view')} onClick={()=>act(async()=>{
         const old=messageIntent.current;
         const intent=old && old.caseId===id && old.text===input ? old : {caseId:id,text:input,key:crypto.randomUUID()};
@@ -213,6 +214,6 @@ function App() {
         const result=await api(id?'cases/'+id+'/messages':'cases',{key:intent.key,text:intent.text});
         if(activeCase.current===id && messageIntent.current===intent){
           messageIntent.current=undefined;if(!id){select(result.id);drafts.current.delete('new');}setInput(current=>current===intent.text?'':current);
-        }})}>发送 <ArrowUp/></button></section></div></>}</div></main>}</>;
+        }})}>发送 <ArrowUp/></button></div></footer></section></div>}</div></main>}</>;
 }
 createRoot(document.getElementById('root')!).render(<App/>);
