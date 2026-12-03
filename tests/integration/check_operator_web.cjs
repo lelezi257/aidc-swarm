@@ -17,6 +17,7 @@ async function run() {
     await page.getByTestId('aidc-nav-tasks').click();
     await page.getByRole('searchbox').fill(AIDC_WEB_OPEN_CASE);
     await page.locator('.case-row').click();
+    await page.getByRole('button',{name:'本案现场',exact:true}).click();
     await page.getByText('追问这条证据', { exact: true }).first().click();
     const prompt = page.locator('.dialog textarea');
     const draft = await prompt.inputValue();
