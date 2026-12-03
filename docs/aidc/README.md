@@ -241,3 +241,5 @@ The local comparison uses fresh conversations and published employee versions. I
 计划升级前，管理员在派工设置暂停接收新任务进入执行，待在途数量归零后再换镜像，启动后恢复原派工策略。期间收到的告警和员工回报保存在队列。进程收到 SIGTERM 后会继续等待已经开始执行的员工，默认等待 60 秒，可用 AIDC_DRAIN_SECONDS 调整。Compose 留出 90 秒停机时间，调整等待时应同步调整容器期限。超过期限或遭到强杀时，值班人应核对工单里的员工终态及外部动作回执，再继续调查。回执未知的写操作应按原编号核查。
 
 [从空白站点接入 Kubernetes 实验现场](customer-site.md)记录首次接入、告警触发、授权动作和独立推理复验的操作路径。
+
+[工单派工架构决定](dispatch-architecture.md)记录 AIDC 工单队列和 WorkSwarm 员工宿主的职责。
