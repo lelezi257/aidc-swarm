@@ -135,3 +135,48 @@ class ModelProfiles:
                     entries[row["id"]]={"model_client_config":{"client_provider":"OpenAI","model_name":row["model"],
                         "api_base":row["endpoint"],"api_key":self.cipher.decrypt(row["credential"]).decode()}}
         return entries
+
+    def legacy_profile(self, tenant, spec, bootstrap, published_model=None) -> int | None:
+        client = (spec.get("model") or {}).get("model_client_config") or {}
+        original = client.get("api_key")
+        if not original:
+            return None
+        identity = (client.get("model_name"), (client.get("api_base") or "").rstrip("/"))
+        with self.connect() as db:
+            rows = db.execute("SELECT id,endpoint,credential FROM profiles "
+                              "WHERE tenant=? AND model=? AND status='active'", (tenant, identity[0])).fetchall()
+        matching = [row for row in rows if row["endpoint"].rstrip("/") == identity[1]]
+        initial = next(iter(bootstrap()), {}).get("model_client_config", {})
+        initial_matches = (initial.get("model_name"), (initial.get("api_base") or "").rstrip("/")) == identity
+        candidates = [row["id"] for row in matching] + ([0] if initial_matches else [])
+        _, _, selector = (published_model or "").rpartition("#")
+        if selector.isdecimal() and int(selector) in candidates:
+            return int(selector)
+        exact = [row["id"] for row in matching if self.cipher.decrypt(row["credential"]).decode() == original]
+        if len(exact) == 1 and not (initial_matches and initial.get("api_key") == original):
+            return exact[0]
+        if initial_matches and initial.get("api_key") == original and not exact:
+            return 0
+        return candidates[0] if len(candidates) == 1 else None
+
+    def active_key(self, tenant, ident, bootstrap) -> str:
+        if ident == 0:
+            return next(iter(bootstrap()), {})["model_client_config"]["api_key"]
+        profile = self.row(tenant, ident)
+        if profile["status"] != "active":
+            raise ValueError("本案的模型连接不可用")
+        return self.cipher.decrypt(profile["credential"]).decode()
+
+    async def rotate(self, tenant, ident, key) -> dict:
+        row = self.row(tenant, ident)
+        if row["status"] != "active" or not key.strip():
+            raise ValueError("仅可为已启用的模型连接轮换有效密钥")
+        verdict = await self.check_connection(row["endpoint"], row["model"], key.strip())
+        if verdict["ok"]:
+            with self.connect() as db:
+                changed = db.execute("UPDATE profiles SET credential=? WHERE tenant=? AND id=? "
+                                     "AND status='active' AND credential=?",
+                                     (self.cipher.encrypt(key.strip().encode()), tenant, ident, row["credential"]))
+                if not changed.rowcount:
+                    raise ValueError("站点凭据已更改，请重新加载后再试")
+        return verdict

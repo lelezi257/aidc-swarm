@@ -106,6 +106,7 @@ class ConfigSnapshot:
     fingerprint: str
     enabled_features: frozenset[str]
     knowledge_root: str | None = None
+    model_profile: int | None = None
 
     def load_spec(self) -> PersistentAgentSpec:
         """Revalidate the stored Spec and refuse it if it no longer hashes to the published fingerprint."""
@@ -131,6 +132,7 @@ class ConfigSnapshot:
             "fingerprint": self.fingerprint,
             "enabled_features": sorted(self.enabled_features),
             "knowledge_root": self.knowledge_root,
+            "model_profile": self.model_profile,
         }
 
     @classmethod

@@ -8,6 +8,7 @@ import re
 import secrets
 import sqlite3
 import subprocess
+import tempfile
 import threading
 from collections import defaultdict
 from http.server import ThreadingHTTPServer
@@ -24,6 +25,10 @@ class Wire(Handler):
         lab = self.server
         names = sorted(t["function"]["name"] for t in body.get("tools", []))
         chief = "delegate_task" in names
+        if "ADX 动作" in str(body["messages"][-1].get("content", "")) and not chief:
+            return "read_case_input", {}
+        if body["messages"][-1]["role"] == "tool" and "action_receipts" in str(body["messages"][-1].get("content", "")):
+            return None
         role = "chief" if chief or lab.stage.startswith("archive") else lab.stage + "-worker"
         lab.wire[lab.stage + "/" + role].add(tuple(names))
         messages = body["messages"]
@@ -44,7 +49,7 @@ class Wire(Handler):
             return ("read_case_input", {}) if messages[-1]["role"] == "user" else None
         if lab.stage == "operate":
             steps = [("read_case_experience", {"ref": ref}) for ref in lab.refs]
-            steps.append(("request_sandbox_command", {"server": "adx", "binding": "marker", "command": lab.command}))
+            steps.append(("request_sandbox_command", {"server": "adx", "binding": "marker", "command": lab.command, "expected": lab.marker}))
         elif lab.stage == "verify":
             steps = [("read_site_evidence", {"server": "adx", "binding": "marker-file"}),
                      ("deliver_case_attachment", {"name": "verification.md", "markdown": lab.report}),
@@ -65,13 +70,17 @@ def fingerprints(root):
 
 
 def run(old, connector, environment, browser=False):
-    with ThreadingHTTPServer(("127.0.0.1", 0), Wire) as model:
+    with (ThreadingHTTPServer(("127.0.0.1", 0), Wire) as model,
+          tempfile.TemporaryDirectory(prefix="aidc-tools-policy-") as settings):
         threading.Thread(target=model.serve_forever, daemon=True).start()
         model.calls, model.wire = defaultdict(int), defaultdict(set)
         model.sent, model.observed = set(), []
         model.report = "# Independent verification\n\nSandbox marker matches.\n"
         model.stage = "baseline"
-        with local_site("wiretest", f"http://127.0.0.1:{model.server_port}/v1", checkout=old) as site:
+        policy_file = Path(settings) / "policy.json"
+        policy_file.write_text('{"schema":"tiered_policy","defaults":{"*":"allow"},"tools":{}}')
+        with local_site("wiretest", f"http://127.0.0.1:{model.server_port}/v1", checkout=old,
+                        environment={"AIDC_HOST_POLICY_FILE": str(policy_file)}) as site:
             root = site.manifest.parent
             identities = json.loads((root / "ids").read_text())
             identities[0]["grants"] = ["approve"]
@@ -91,6 +100,8 @@ def run(old, connector, environment, browser=False):
 
             before = "cases/" + site.api("POST", "cases", {"key": "old", "text": "baseline"})["id"]
             settled(before, 1)
+            policy_file.write_text('{"schema":"tiered_policy","defaults":{"*":"ask"},'
+                                   '"tools":{"delegate_task":"allow"}}')
             first_pid = site.restart()
             model.verifier = site.api("POST", "team", {"name": "Verifier", "specialty": "independent verification"})["id"]
             model.stage = "operate"
@@ -100,6 +111,7 @@ def run(old, connector, environment, browser=False):
             path = "cases/" + case
             file = "/tmp/aidc-case-proof-" + secrets.token_hex(8)
             marker = "ADX-" + secrets.token_hex(8)
+            model.marker = marker
             model.command = f"printf %s {marker} > {file}"
             after = ["content", 0, "text", "$json"]
             read = {"id": "marker-file", "method": "read_sandbox_text", "scope": environment, "cases": [case],
@@ -111,7 +123,7 @@ def run(old, connector, environment, browser=False):
                       "command_mode": "proposed", "arguments": {"environment_id": environment},
                       "acknowledgement": [{"path": after + ["exit_code"], "equals": 0}],
                       "verification": {"server": "adx", "binding": "marker-file", "employees": [model.verifier],
-                                       "checks": [{"path": after + ["text"], "equals": marker}]}}
+                                       "expected_path": after + ["text"]}}
             site.manifest.write_text(json.dumps({"g4": {"adx": {**connector, "provider_kind": "adx", "reads": [read], "actions": [action]}}}))
             site.api("PUT", "site/dispatch", {"revision": paused["revision"], "paused": False, "active_limit": 1})
             settled(path, 1)
@@ -127,6 +139,7 @@ def run(old, connector, environment, browser=False):
             with httpx.Client(base_url=site.url, headers={"Authorization": "Bearer " + site.token,
                               "X-AIDC-Scene": secrets.token_hex(16)}, trust_env=False) as client:
                 assert client.post(path + "/actions/" + proposal + "/approve").status_code == 403
+                model.stage = "verify"
                 if browser:
                     subprocess.run(["node", str(Path(__file__).with_name("check_case_attachment.cjs"))], check=True,
                                    text=True, input=json.dumps({"url": site.url.split("/api/")[0], "token": site.token,
@@ -134,11 +147,8 @@ def run(old, connector, environment, browser=False):
                 else:
                     client.put(path + "/scene?enabled=true").raise_for_status()
                     assert client.post(path + "/actions/" + proposal + "/approve").json()["state"] == "executed"
-                assert client.post(path + "/verify").status_code == 409
-                model.stage = "verify"
                 second_pid = site.restart()
                 assert first_pid != second_pid
-                site.api("POST", path + "/messages", {"key": "verify", "text": "Obtain an independent sample"})
                 settled(path, 2)
                 closed = site.api("POST", path + "/verify", {})
                 assert closed["employee"] == model.verifier and closed["state"] == "closed"

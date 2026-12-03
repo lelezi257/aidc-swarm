@@ -11,6 +11,8 @@ unknown usage. The driver never changes the Request's state itself.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import asyncio
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
@@ -332,11 +334,6 @@ class ExecutionDriver:
                 system_prompt_addendum="\n\n".join(addenda),
             )
             spec = await self._prepare_runtime_spec(spec, context, record)
-            if self._sessions is not None:
-                await asyncio.to_thread(
-                    self._sessions.bind_runtime_fingerprint, record.namespace_id, record.request_id,
-                    execution.execution_id, context.execution.config_fingerprint,
-                )
             dingtalk_commit_guard.bind_context(context)
             group_cli = None
             if group_chat_port is not None and self._group_sharing is not None:
@@ -377,9 +374,33 @@ class ExecutionDriver:
                 return "cancelled" if handle.reason == "cancel" else "stopped"
             if approval is not None and approval.execution_id != execution.recovery_ref:
                 raise PersistentAgentError("permission pause is not the continuation predecessor", code="CONFLICT")
+            resume_confirmation = approval is not None and approval.reply is not None
+            if resume_confirmation and self._sessions is not None:
+                previous_fingerprint = await asyncio.to_thread(
+                    self._sessions.runtime_fingerprint, record.namespace_id, record.request_id, approval.execution_id,
+                )
+                if (self._prepare_spec is not None and previous_fingerprint
+                        and previous_fingerprint != context.execution.config_fingerprint):
+                    # Core requires the original spec to resume an interaction. End this
+                    # request before clearing the waiting scene so it cannot be replayed.
+                    await asyncio.to_thread(self._sessions.finish_request, record.namespace_id,
+                                            record.request_id, "scope_changed", now=self._clock())
+                    try:
+                        await discard_permission_confirmation(
+                            sessions=self._sessions, windows=self._windows, sharing=self._group_sharing,
+                            approvals=self._permission_approvals, record=record, approval=approval,
+                        )
+                    except Exception:
+                        logger.exception("Confirmation cleanup will retry: request=%s", record.request_id)
+                    return "scope_changed"
+            if self._sessions is not None:
+                await asyncio.to_thread(
+                    self._sessions.bind_runtime_fingerprint, record.namespace_id, record.request_id,
+                    execution.execution_id, context.execution.config_fingerprint,
+                )
             event_stream = (
                 core.resume_persistent_request(spec, context, approval.reply)
-                if approval is not None and approval.reply is not None
+                if resume_confirmation
                 else self._execute(spec, context, inputs)
             )
             async with aclosing(event_stream) as events:

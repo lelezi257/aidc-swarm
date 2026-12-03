@@ -16,25 +16,37 @@ const {chromium} = require('playwright');
     await page.getByTestId('aidc-nav-tasks').click();
     await page.getByRole('searchbox').fill(args.case);
     await page.locator('.case-row').click();
-    if (args.command || args.scope || args.close) {
+    if (args.command || args.scope || args.close || args.diagnosis) {
       const panel = page.locator('.conversation-decision');
       await panel.locator(':scope > summary').click();
+      if (args.diagnosis) {
+        await panel.getByText('按无现场动作结案').click();
+        await panel.getByLabel('诊断结论与依据').fill(args.diagnosis);
+        const closed = page.waitForResponse(r => r.url().endsWith('/close-diagnosis') && r.request().method() === 'POST');
+        await panel.getByRole('button', {name:'确认诊断结案'}).click();
+        assert.equal((await (await closed).json()).mode, 'diagnosis');
+        await page.getByRole('button', {name:'打开验证报告'}).click();
+        await page.locator('.report-body').getByText(/无现场动作/).first().waitFor();
+        return;
+      }
       if (args.close) {
         const closed = page.waitForResponse(r => r.url().endsWith('/verify') && r.request().method() === 'POST');
         await panel.getByRole('button', {name: '核对独立复验并结案'}).click();
         assert.equal((await (await closed).json()).state, 'closed');
         return;
       }
-      if (args.command) assert.equal(await panel.getByLabel('待审批的沙箱命令').innerText(), args.command);
-      if (args.scope) await panel.getByText('对象 '+args.scope, {exact:false}).waitFor();
-      await panel.getByRole('button', {name: '审阅并批准'}).click();
+      const form = args.action ? panel.locator("#proposal-"+args.action) : panel;
+      if (args.command) assert.equal(await form.getByLabel('待审批的沙箱命令').innerText(), args.command);
+      if (args.scope) await form.getByText('对象 '+args.scope, {exact:false}).waitFor();
+      if (args.expected) await form.getByText('预期复验结果 · '+args.expected).waitFor();
+      await form.getByRole('button', {name: '审阅并批准'}).click();
       const approved = page.waitForResponse(r => r.url().endsWith('/approve') && r.request().method() === 'POST');
-      await panel.getByRole('button', {name: '确认批准此动作'}).click();
+      await form.getByRole('button', {name: '确认批准此动作'}).click();
       const response = await approved;
       const receipt = await response.json();
       assert.equal(response.status(), 200, JSON.stringify(receipt));
-      assert.equal(receipt.state, 'executed', JSON.stringify(receipt));
-      await page.locator('.dialog-history [data-event="action.executed"]').waitFor();
+      assert.equal(receipt.state, args.state || 'executed', JSON.stringify(receipt));
+      await page.locator('.dialog-history [data-event="action.'+(args.state||'executed')+'"]').last().waitFor();
       return;
     }
     await page.getByRole('button', {name: '打开验证报告'}).click();

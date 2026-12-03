@@ -77,3 +77,5 @@
 ### Case tool authorization
 
 AIDC publishes construction-only employee versions in `service.py`. Channel refresh preserves that version. The invocation hook in `execution_driver.py` owns the effective capability list for case deliveries, including employees published before the change. The host binds its shell runtime only for specs with system operations enabled. AIDC removes Core's automatically registered history tools from the invocation-local ability manager before the first model call. Site permission overrides remain effective.
+
+试点修复增加两处宿主差异。`execution_driver.py` 和 `execution_models.py` 允许 AIDC 在暂停期间配置变化时结束原请求，再用 Core 的确认清理接口收尾。案件层在确认清理后按最新授权排入新请求。`repository.py`、`service.py` 和 `spec_provider.py` 保存模型连接引用，采用产品注入的密钥加密员工快照。快照迁移保留旧版本指纹。发布引用明确时，密钥轮换在每轮实际请求生效。

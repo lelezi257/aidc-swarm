@@ -53,8 +53,12 @@ def observe(ledger, case, member, deadline, condition):
 def request_review(ledger, case, member, action, reviewer):
     with ledger.transaction() as db:
         ledger.require_open(db,case)
-        if not db.execute("SELECT 1 FROM site_actions WHERE case_id=? AND id=? AND state='proposed'",(case,action)).fetchone():
+        row = db.execute("SELECT requester,sandbox_command FROM site_actions WHERE case_id=? AND id=? AND state='proposed'",
+                         (case, action)).fetchone()
+        if row is None:
             raise ValueError("该提案已失效")
+        if row["sandbox_command"] is not None and row["requester"] == reviewer:
+            raise PermissionError("自拟命令须交给另一名有审批权的值班人")
         previous=db.execute("SELECT payload FROM events WHERE case_id=? AND kind='approval.requested' AND "
                             "json_extract(payload,'$.id')=? ORDER BY seq DESC LIMIT 1",(case,action)).fetchone()
         payload={"id":action,"reviewer":reviewer,"requester":member}

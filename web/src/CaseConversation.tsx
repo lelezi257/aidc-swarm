@@ -62,7 +62,7 @@ export function CaseConversation({entries, assignments, employeeName, origin, in
     const plan=plans.get(data.id);
     const action=plan?.description||'现场动作';
     if(event.kind==='case.closed')return <div key={event.seq} className="conversation-outcome" data-event={event.kind} data-seq={event.seq} data-testid="case-conversation-outcome">
-      <span>✓ {data.accepted_by}确认独立复验通过</span><button onClick={openReport}>打开验证报告</button></div>;
+      <span>✓ {data.accepted_by}{data.mode==='diagnosis'?'确认诊断结案 · 无现场动作':'确认独立复验通过'}</span><button onClick={openReport}>打开验证报告</button></div>;
     switch (event.kind) {
       case 'action.proposed':
         role=data.by||'现场处置';caption='提出方案';text=[action,plan?.decision?.benefit,plan?.decision?.cost,plan?.reassessment].filter(Boolean).join(' · ');kind='decision';break;
@@ -101,6 +101,10 @@ export function CaseConversation({entries, assignments, employeeName, origin, in
         text = data.text;
         assignment = assignments.find(a=>a.id===event.delivery);
         break;
+      case 'host.denied':
+        kind='decision'; role='权限检查'; caption='已拒绝工具调用'; text=(data.tools||[]).join('、'); break;
+      case 'host.scope_changed':
+        kind='decision'; role=employeeName(data.worker); caption='按最新授权继续'; text='暂停的调用已取消，系统自动重试本项调查。'; break;
       case 'host.ended': {
         const isChief = data.worker===chief;
         kind = isChief?'chief':'reply'; role = isChief?'HyperAgent':employeeName(data.worker);

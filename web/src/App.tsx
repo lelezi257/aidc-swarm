@@ -30,8 +30,8 @@ const labels: Record<string, string> = {
   'channel.submitted_unverified':'适配器已返回，收件人尚未确认','channel.confirmed':'原私聊收件人已确认收到',
   'channel.unknown':'发送结果待核查','channel.cancelled':'渠道授权已撤销，回信已停止',
   'channel.agent_failed':'总控未完成，本次回信已停止','channel.route_unavailable':'原会话回信凭据无法读取',
-  'case.closed':'独立复验通过，工单已结案', 'site.matched':'告警现场范围已核对', 'intake.queued': 'HyperAgent 收到任务', 'delegation.queued': '总控已委派',
-  'host.accepted': '员工宿主已受理', 'evidence.collected':'现场证据已入案', 'host.paused':'等待确认', 'host.denied':'已拒绝任务范围外的宿主命令', 'action.proposed':'待审提案', 'action.executed':'动作已执行，等待复验', 'host.ended': '执行已结束',
+  'case.closed':'工单已结案', 'site.matched':'告警现场范围已核对', 'intake.queued': 'HyperAgent 收到任务', 'delegation.queued': '总控已委派',
+  'host.accepted': '员工宿主已受理', 'evidence.collected':'现场证据已入案', 'host.paused':'等待确认', 'host.denied':'案件权限检查拒绝调用', 'host.scope_changed':'现场授权变化，调查自动重试', 'action.proposed':'待审提案', 'action.executed':'动作已执行，等待复验', 'host.ended': '执行已结束',
   'report.queued': '回报已送往总控队列', 'followup.queued': '值班员追加了问题',
 };
 function App() {
@@ -176,7 +176,7 @@ function App() {
     <article className="case-work">{id?<>      <div className="case-filters">{['本案现场','任务与派工','交班与报告'].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>setTab(t)}>{t}</button>)}</div>
       {rights?.awaiting_member&&<div className="notice">等待 {rights.awaiting_member} 确认接班 <button onClick={dutyPanel}>查看交班单</button></div>}
       {tab==='本案现场'&&<><Stats values={[[ '证据来源',new Set(entries.filter(e=>e.kind==='evidence.collected').map(e=>JSON.parse(e.payload).server)).size],['观测对象',task?.scope.length||0],['工具回执',task?.evidence_count||0],['子委派',assignments.length]]}/>
-      {task&&<details><summary>原始委托</summary><p>{task.goal}</p></details>}<div className="phase-strip">{[['发现',task?.origin==='alert'?'告警受理':'人工提交'],['定界',task?.scope.length?'有现场记录':'等待取证'],['定位',assignments.length?assignments.length+' 次专项调查':'等待派工'],['恢复',task?.closed?'独立复验通过':task?.has_execution?'动作已执行，待复验':'尚未确认恢复']].map(([a,b])=><div key={a}><b>{a}</b><small>{b}</small></div>)}</div>
+      {task&&<details><summary>原始委托</summary><p>{task.goal}</p></details>}<div className="phase-strip">{[['发现',task?.origin==='alert'?'告警受理':'人工提交'],['定界',task?.scope.length?'有现场记录':'等待取证'],['定位',assignments.length?assignments.length+' 次专项调查':'等待派工'],['恢复',task?.closed?'已结案':task?.has_execution?'动作已执行，待复验':'尚未确认恢复']].map(([a,b])=><div key={a}><b>{a}</b><small>{b}</small></div>)}</div>
 <section className="panel"><h2>现场组件</h2>{task?.scope.length?task.scope.map(k=><button key={k} onClick={()=>ask('请核对本案对象 '+k+' 的观测、时段和证据缺口。')}>{k}</button>):<p className="muted">尚无回执指明现场对象。</p>}</section><Observations entries={entries} ask={ask}/><Evidence key={id} caseId={id} token={key} entries={entries} ask={ask}/></>}
       {tab==='任务与派工'&&<><Assignments items={assignments} ask={ask} inspect={inspectAssignment}/>
       <h2 ref={tracePanel}>原始执行轨迹</h2>{inspected&&<div data-testid="aidc-worker-trace"><b>{inspected.employee_name} · {inspected.version}</b><small>{inspected.request_id}</small>{inspected.request_id&&<ExperienceTrace key={inspected.request_id} request={inspected.request_id} path={id} api={api}/>}<button onClick={()=>setInspected(undefined)}>查看全案轨迹</button>{visibleRuns.length===0&&<p>本轮尚无工具或结束事件。</p>}</div>}{visibleRuns.map(r=><details key={r.event}><summary>{employeeName(r.agent)} · {r.tool || r.kind}</summary><small><time dateTime={r.occurred_at}>{new Date(r.occurred_at).toLocaleString()}</time> · {r.execution} · {r.version} · {r.kind}</small>{r.referenced_documents?.map(ref=><code key={ref}>{ref}</code>)}</details>)}

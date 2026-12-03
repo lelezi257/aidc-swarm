@@ -218,9 +218,27 @@ class CaseLedger:
                       "replies": replies, "missing_report": not any(x.strip() for x in replies)}
             db.execute("UPDATE deliveries SET terminal=? WHERE id=?", (outcome, delivery))
             self.event(db, row["case_id"], delivery, "host.ended", report)
-            if row["kind"] == "delegation":
+            if row["kind"] in {"delegation", "command_result"}:
                 self.enqueue(db, row["case_id"], self.key(delivery, "report"), row["chief"], row["case_id"],
                              json.dumps(report, ensure_ascii=False), delivery, "report")
+
+    def retry_after_scope_change(self, delivery: str) -> bool:
+        with self.transaction() as db:
+            row = db.execute("SELECT * FROM deliveries WHERE id=?", (delivery,)).fetchone()
+            if row["terminal"]:
+                return True
+            previous = db.execute("SELECT 1 FROM events WHERE case_id=? AND kind='host.scope_changed' AND "
+                                  "json_extract(payload,'$.retry')=?", (row["case_id"], delivery)).fetchone()
+            if previous:
+                return False
+            key = self.key(delivery, "retry_scope")
+            db.execute("UPDATE deliveries SET terminal='scope_changed' WHERE id=?", (delivery,))
+            self.event(db, row["case_id"], delivery, "host.scope_changed", {
+                "request_id": row["request_id"], "retry": key, "worker": row["agent"],
+            })
+            self.enqueue(db, row["case_id"], key, row["agent"], row["conversation"],
+                         row["text"], row["parent"], row["kind"])
+            return True
 
     def outstanding(self) -> list[dict]:
         with self.transaction() as db:
@@ -320,7 +338,7 @@ class CaseLedger:
 
     def read_intake(self, tenant: str, request_id: str, employee: str) -> dict:
         with self.transaction() as db:
-            row = db.execute("SELECT c.id,c.goal,c.origin,d.id AS delivery FROM cases c JOIN deliveries d "
+            row = db.execute("SELECT c.id,c.goal,c.origin,c.chief,d.id AS delivery FROM cases c JOIN deliveries d "
                              "ON c.id=d.case_id WHERE c.tenant=? AND d.request_id=? AND d.agent=? AND d.terminal IS NULL",
                              (tenant,request_id,employee)).fetchone()
             if not row:
@@ -338,6 +356,28 @@ class CaseLedger:
                                      (row["id"], proof.get("receipt_seq"))).fetchone()
                 intake["archive"] = {"closed_at_seq": seq, "verification": proof,
                                      "shared_receipt": json.loads(receipt[0]) if receipt else None}
+            else:
+                receipts = []
+                proposals = {}
+                for event in db.execute("SELECT kind,payload FROM events WHERE case_id=? "
+                                        "AND kind IN ('action.proposed','action.executed','action.failed') ORDER BY seq",
+                                        (row["id"],)):
+                    payload = json.loads(event["payload"])
+                    if event["kind"] == "action.proposed":
+                        proposals[payload["id"]] = payload
+                        continue
+                    proposal = proposals.get(payload["id"], {})
+                    if "command" not in proposal:
+                        continue
+                    if employee in {proposal.get("by"), row["chief"]}:
+                        receipts.append({"id": payload["id"], "state": event["kind"].split(".")[1],
+                                         "command_result": payload.get("command_result")})
+                    if employee in proposal.get("verification", {}).get("employees", []):
+                        receipts.append({"id": payload["id"], "command": proposal["command"],
+                                         "expected": proposal.get("expected"),
+                                         "verification_binding": proposal["verification"].get("binding")})
+                if receipts:
+                    intake["action_receipts"] = receipts[-5:]
             intake["decision_state"] = decision_snapshot(db,row["id"])
             return intake
 
@@ -380,14 +420,14 @@ class CaseLedger:
             if last and last[0] != "host.paused":
                 self.event(db,row["case_id"],delivery,"host.paused",{"reason":reason})
 
-    def host_denial(self, delivery: str, approval: str) -> None:
+    def host_denial(self, delivery: str, approval: str, tools: list[str]) -> None:
         with self.transaction() as db:
             row = db.execute("SELECT case_id FROM deliveries WHERE id=?", (delivery,)).fetchone()
             exists = db.execute("SELECT 1 FROM events WHERE delivery=? AND kind='host.denied' AND "
                                 "json_extract(payload,'$.approval')=?", (delivery,approval)).fetchone()
             if not exists:
                 self.event(db,row["case_id"],delivery,"host.denied",
-                           {"approval":approval,"tool":"bash","reason":"本案未授权宿主命令，继续用同案证据调查"})
+                           {"approval":approval,"tools":tools,"reason":"案件权限检查拒绝调用"})
 
     def evidence(self, tenant: str, request_id: str, employee: str, receipt: dict, *, failed: bool = False,
                  original: tuple[str, bytes] | None = None) -> None:

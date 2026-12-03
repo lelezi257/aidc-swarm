@@ -5,6 +5,7 @@ from pathlib import Path
 
 from adx_environment import ConnectionConfig, Environment
 from mcp.server.fastmcp import FastMCP
+from mcp.types import ToolAnnotations
 
 server = FastMCP("ADX sandbox")
 environment = os.environ["AIDC_ADX_ENVIRONMENT"]
@@ -19,13 +20,28 @@ def sandbox(environment_id: str):
 
 
 @server.tool()
-def command_run(environment_id: str, command: str, command_id: str) -> dict:
+def command_run(environment_id: str, command: str, command_id: str, timeout_seconds: int = 30) -> dict:
     """Run the approved site command in the assigned ADX environment."""
+    if not 1 <= timeout_seconds <= 300:
+        raise ValueError("Site command timeout must be between 1 and 300 seconds")
     with sandbox(environment_id) as target:
-        handle = target.commands.run(command, background=True, command_id=command_id, timeout=30)
-        result = handle.wait(timeout=35)
-        return {"environment_id": target.id, "command_id": command_id, "exit_code": result.exit_code,
-                "stdout": result.stdout, "stderr": result.stderr}
+        handle = target.commands.run(command, background=True, command_id=command_id, timeout=timeout_seconds)
+        result = handle.wait(timeout=min(timeout_seconds + 5, 45))
+        return report(target.id, command_id, result)
+
+
+def report(environment_id, command_id, result):
+    return {"environment_id": environment_id, "command_id": command_id, "exit_code": result.exit_code,
+            "stdout": result.stdout[:64000], "stderr": result.stderr[:64000], "status": result.status.value,
+            "stdout_truncated": result.stdout_truncated or len(result.stdout) > 64000,
+            "stderr_truncated": result.stderr_truncated or len(result.stderr) > 64000}
+
+
+@server.tool(annotations=ToolAnnotations(readOnlyHint=True))
+def command_status(environment_id: str, command_id: str) -> dict:
+    """Read the existing command ID. A short wait never submits another command."""
+    with sandbox(environment_id) as target:
+        return report(target.id, command_id, target.commands.get(command_id).wait(timeout=2))
 
 
 @server.tool()

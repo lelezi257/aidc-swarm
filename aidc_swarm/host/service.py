@@ -773,12 +773,14 @@ class PersistentAgentService:
                 current = self.snapshot(namespace_id, agent_id, agent.current_version)
                 if publish_spec(agent_id, current.config_version, fields).fingerprint == current.fingerprint:
                     return None
-            return publish_spec(
+            snapshot = publish_spec(
                 agent_id,
                 self._repository.next_version(namespace_id, agent_id),
                 fields,
                 knowledge_root=assembled.knowledge_root,
             )
+            _, _, profile = settings.capabilities.model.rpartition("#")
+            return replace(snapshot, model_profile=int(profile) if profile.isdecimal() else None)
         except PersistentContractError as exc:
             raise PersistentAgentError(f"configuration cannot be published: {exc}", code="INVALID_CONFIG") from exc
 

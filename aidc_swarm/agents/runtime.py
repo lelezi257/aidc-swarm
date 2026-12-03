@@ -8,7 +8,6 @@ from openjiuwen.core.foundation.tool import Tool, ToolCard
 from openjiuwen.harness.schema.deep_agent_spec import BuiltinToolSpec, RailSpec, register_tool_provider
 
 from aidc_swarm.agents.case_tools import sandbox_options, site_action_options
-from aidc_swarm.host.policy import shipped_rules
 from aidc_swarm.cases.cases import CaseLedger
 from aidc_swarm.host.spec_provider import model_identity_prompt
 from aidc_swarm.site.site_scope import signature
@@ -112,7 +111,7 @@ def build_delegate(params, context):
 register_tool_provider(PROVIDER, build_delegate)
 
 
-async def prepare_case_tools(spec, context, record, *, ledger: CaseLedger, library, service, actions):
+async def prepare_case_tools(spec, context, record, *, ledger: CaseLedger, library, service, actions, model_key=None):
     if record.access.policy_revision != POLICY or record.access.principal_ref != ACTOR:
         raise PermissionError("Case dispatcher identity required")
     chief = await asyncio.to_thread(ledger.bind_execution, record.namespace_id,
@@ -121,6 +120,7 @@ async def prepare_case_tools(spec, context, record, *, ledger: CaseLedger, libra
     context.extras[PROVIDER] = ledger
     intake = await asyncio.to_thread(ledger.read_intake, record.namespace_id, record.request_id, record.agent_id)
     case = intake["case"]
+    snapshot = service.snapshot(record.namespace_id, record.agent_id, record.config_version)
     issued = {}
     if "archive" in intake:
         issued["aidc.case.input"] = "read_case_input"
@@ -137,7 +137,6 @@ async def prepare_case_tools(spec, context, record, *, ledger: CaseLedger, libra
             if bindings:
                 context.extras["aidc.mcp.bindings"] = bindings
                 issued["aidc.mcp.read"] = "read_site_evidence"
-        snapshot = service.snapshot(record.namespace_id, record.agent_id, record.config_version)
         office = service.workspaces.path(record.namespace_id, record.agent_id)
         catalog = library.candidates(record.namespace_id, snapshot, office)
         documents = {d["ref"]: (d["kind"], d["summary"]) for d in catalog["documents"]}
@@ -155,18 +154,19 @@ async def prepare_case_tools(spec, context, record, *, ledger: CaseLedger, libra
 
     features = frozenset({"construction"})
     persona = (spec.system_prompt or "").partition("<!-- jiuwenmate-host-guidance -->")[0].rstrip()
-    # Map the shipped v1 defaults only. Site-specific confirmation and denial rules stay in force.
-    permissions = spec.permissions
-    if permissions and permissions.get("tools") == dict.fromkeys((
-        "delegate_task", "read_case_input", "read_site_evidence", "read_file", "list_skill", "skill_tool", "skill_index"
-    ), "allow") and permissions.get("defaults") == {"*": "ask"}:
-        permissions = {**permissions, "tools": {**permissions["tools"], **dict.fromkeys((
-            "read_case_experience", "deliver_case_attachment", "request_sandbox_command", "request_site_action"), "allow")}}
-    previous_rules = shipped_rules(include_site_action=False)
-    if permissions == previous_rules:
-        permissions = shipped_rules()
+    # Site policy can restrict case tools. The case allowlist always denies other names.
+    policy = spec.permissions or {}
+    tool_rules = policy.get("tools", {})
+    default = policy.get("defaults", {}).get("*")
+    permissions = {
+        "enabled": True, "mode": "manual",
+        "schema": "tiered_policy",
+        "defaults": {"*": "deny"},
+        "tools": {name: tool_rules.get(name, "deny" if default == "deny" else "allow")
+                  for name in issued.values()},
+    }
     spec = spec.model_copy(update={
-        "permissions": permissions,
+        "permissions": permissions, "permission_profile": "default",
         "tools": [BuiltinToolSpec(type=name) for name in issued],
         "rails": [RailSpec(type="aidc.case.boundary", params={"names": sorted(issued.values())})],
         "enabled_features": features, "enable_sys_operation": False, "sys_operation": None,
@@ -177,6 +177,10 @@ async def prepare_case_tools(spec, context, record, *, ledger: CaseLedger, libra
     if hasattr(context, "ports"):
         context.ports = replace(context.ports, group_chat=None, workspace_access=None, workspace_write_access=None)
         context.system_prompt_addendum = None
+    if model_key is not None and snapshot.model_profile is not None:
+        key = await asyncio.to_thread(model_key, record.namespace_id, snapshot.model_profile)
+        client = spec.model.model_client_config.model_copy(update={"api_key": key})
+        spec = spec.model_copy(update={"model": spec.model.model_copy(update={"model_client_config": client})})
     context.execution = replace(context.execution, config_fingerprint=spec.fingerprint(), capability_snapshot=features)
     return spec
 
@@ -202,18 +206,19 @@ async def pump_once(ledger: CaseLedger, manager, control, *, admit: bool = True)
                     # The durable decision belongs to the host's continuation worker.
                     running += 1
                     continue
-                intercepted = view.approval.get("intercepted", [])
-                if intercepted and all(call.get("tool_name") == "bash" and not call.get("approval_ref")
-                                       for call in intercepted):
-                    # The case grants cover MCP and the assigned workspace. The dispatcher
-                    # can decline a host shell request; it can never approve it on the user's behalf.
-                    await manager.decide_permission_approval(view.approval["approval_id"],
-                        decision="reject", access=access, channel="web", target_id=row["conversation"])
-                    await asyncio.to_thread(ledger.host_denial, row["id"], view.approval["approval_id"])
-                    running += 1
-                else:
-                    await asyncio.to_thread(ledger.waiting, row["id"], "awaiting_confirmation")
+                # The case UI approves site proposals. Core policy asks cannot grant case capabilities.
+                await manager.decide_permission_approval(view.approval["approval_id"],
+                    decision="reject", access=access, channel="web", target_id=row["conversation"])
+                denied = [call.get("tool_name", "") for call in view.approval.get("intercepted", [])]
+                await asyncio.to_thread(ledger.host_denial, row["id"], view.approval["approval_id"], denied)
+                running += 1
             elif view.state.status == "ended" and not view.running:
+                if view.state.outcome == "scope_changed":
+                    if view.approval:
+                        running += 1
+                        continue
+                    if await asyncio.to_thread(ledger.retry_after_scope_change, row["id"]):
+                        continue
                 await asyncio.to_thread(ledger.ended, row["id"], view.state.outcome or "unknown", list(view.replies))
             else:
                 running += 1

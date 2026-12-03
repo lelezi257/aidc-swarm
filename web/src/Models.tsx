@@ -20,6 +20,7 @@ export function Models({api,manage}:Props) {
   useEffect(()=>{let live=true;api('team').then(rows=>{if(live)setTeam(rows);}).catch(e=>live&&setNotice(String(e)));
     return ()=>{live=false;};},[revision]);
   const [notice,setNotice]=useState('');
+  const [rotating,setRotating]=useState<number|null>(null),[newKey,setNewKey]=useState('');
   const [pending,setPending]=useState(false);
 
   useEffect(()=>{let live=true;api('models').then(value=>{if(live){setProfiles(value.profiles);setBootstrap(value.bootstrap);}})
@@ -34,6 +35,13 @@ export function Models({api,manage}:Props) {
       {manage&&<><button disabled={pending} onClick={()=>run(async()=>{const result=await api('models/'+p.id+'/probe',{});setNotice(result.result);})}>测试工具调用</button>
       <button disabled={pending||p.probe!=='tool_call_ok'} onClick={()=>run(async()=>{await api('models/'+p.id+'/activate',{});})}>设为默认</button>
       <button disabled={pending} onClick={()=>{setEditing(p);setDialog(true)}}>编辑为新版本</button>
+      {p.status==='active'&&<button disabled={pending} onClick={()=>{setRotating(p.id);setNewKey('');}}>轮换 API Key</button>}
+      {rotating===p.id&&<form onSubmit={e=>{e.preventDefault();void run(async()=>{
+        const result=await api('models/'+p.id+'/credential',{api_key:newKey});
+        setNotice(result.ok?'新凭据已生效':result.result);if(result.ok){setNewKey('');setRotating(null);}
+      });}}><label>新 API Key<input type="password" autoComplete="off" required value={newKey}
+        onChange={e=>setNewKey(e.target.value)}/></label><button disabled={pending||!newKey.trim()}>测试并轮换</button>
+        <button type="button" onClick={()=>{setNewKey('');setRotating(null);}}>取消</button></form>}
       {p.status==='draft'&&<button disabled={pending} onClick={()=>run(async()=>{await api('models/'+p.id+'/discard',{});})}>移除草稿</button>}</>}</section>)}
     {team.length>0 && <section><h2>员工使用的模型</h2>
       {team.map(w=><p key={w.id}>{w.name} · {w.model}</p>)}

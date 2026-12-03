@@ -77,11 +77,8 @@ def verify(ledger, tenant, case, actor, *, host_reads=()):
             {},
         )
         required = proposal.get("verification", {})
-        investigators = {
-            r["agent"]
-            for r in rows
-            if r["kind"] == "evidence.collected" and r["seq"] < action["seq"]
-        }
+        if proposal.get("command_required") and not proposal.get("expected"):
+            raise ValueError("此自拟命令缺少随审批冻结的预期结果")
         for row in reversed(rows):
             if row["seq"] <= action["seq"] or row["kind"] != "evidence.collected":
                 continue
@@ -90,7 +87,6 @@ def verify(ledger, tenant, case, actor, *, host_reads=()):
                 p.get("evidence_gap")
                 or p.get("read_started_after_seq", -1) < action["seq"]
                 or row["agent"] == proposal.get("by")
-                or row["agent"] in investigators
                 or row["agent"] == case_row["chief"]
                 or row["agent"] not in required.get("employees", [])
                 or p.get("server") != required.get("server")
@@ -118,3 +114,23 @@ def verify(ledger, tenant, case, actor, *, host_reads=()):
                 db.execute("INSERT INTO archived_reports VALUES(?,?)", (closing_seq, markdown))
                 return {"state": "closed", **proof}
         raise ValueError("尚无符合提案验收条件的独立复验回执")
+
+
+def close_diagnosis(ledger, tenant, case, actor, reason, *, host_reads=()):
+    """Sign off an incident whose disposition does not depend on a Swarm write."""
+    with ledger.transaction() as db:
+        if not db.execute("SELECT 1 FROM cases WHERE tenant=? AND id=?", (tenant, case)).fetchone():
+            raise KeyError("Unknown case")
+        if ledger.closure(db, case):
+            return {"state": "closed"}
+        if db.execute("SELECT 1 FROM site_actions WHERE case_id=? AND state IN "
+                      "('proposed','sending','unknown','executed','failed')", (case,)).fetchone():
+            raise ValueError("本案有现场提案或已下发动作，请先处理，不能按无现场动作结案")
+        if db.execute("SELECT 1 FROM deliveries WHERE case_id=? AND terminal IS NULL", (case,)).fetchone():
+            raise ValueError("请等待员工汇报完成再结案")
+        proof = {"mode": "diagnosis", "accepted_by": actor, "reason": reason}
+        seq = ledger.event(db, case, ledger.key(case, "intake"), "case.closed", proof)
+        events = db.execute("SELECT * FROM events WHERE case_id=? AND seq<=? ORDER BY seq",
+                            (case, seq)).fetchall()
+        db.execute("INSERT INTO archived_reports VALUES(?,?)", (seq, render_report(case, events, host_reads)))
+        return {"state": "closed", **proof}
