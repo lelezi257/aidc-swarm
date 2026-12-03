@@ -23,6 +23,10 @@ uv run aidc-swarm serve --port 18853
 
 告警入口为 POST /api/alerts，使用 alert 身份的 Bearer token，请求体包含稳定的来源消息 key 和 text。重复消息复用原工单。使用同一 API 前缀的 /cases、/cases/{id}/messages、/cases/{id}/executions、/cases/{id}/report 分别用于提交、追问、查看原生事件和下载。页面请求按站点和案件权限检查。新站点身份文件可热更新。模型与员工的修改均需要管理员身份。
 
+## 员工宿主与派工
+
+[工单派工决策](dispatch-architecture.md)说明产品队列与 WorkSwarm 员工宿主的职责。[宿主回归验收](host-regression.md)列出测试覆盖、升级实测和复演入口。
+
 ## 已验证的第一条运行链
 
 版本记录和去除凭据的运行标识在 g0-run.json。输入是一份合成的存储慢读工单。两个员工分别读取了同一份工单的原始材料，证据来源是人工输入。此记录用于验证真实模型决策、宿主派工、两个独立执行和回投总控。外部监控取证、生产动作、故障恢复、微信真机及试点放行各自需要独立验收。

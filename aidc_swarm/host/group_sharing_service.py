@@ -68,13 +68,6 @@ def _digest(query: core.GroupMessageQuery, source_group_id: str | None = None) -
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
-def _source_authorizations(items):
-    result = {}
-    for item in items:
-        result[item["group_id"]] = {key: item[key] for key in ("app_id", "visible_from") if key in item}
-    return result
-
-
 def _safe_result(execution, reason: str, status: str = "forbidden"):
     return core.GroupMessageSearchResult(
         **core.InvocationRef.from_execution(execution).model_dump(),
@@ -85,15 +78,12 @@ def _safe_result(execution, reason: str, status: str = "forbidden"):
 class GroupSharingService:
     """The host owns candidate data, owner identity and immutable delivery audiences."""
 
-    def __init__(self, *, service, sessions, groups, archive, repository: GroupShareRepository, files=None, clock=None,
-                 verify_membership=None, cli=None):
+    def __init__(self, *, service, sessions, groups, archive, repository: GroupShareRepository, files=None, clock=None):
         self.repository = repository
         self._service, self.sessions = service, sessions
         self._groups, self._archive = groups, archive
         self._files = files
         self.now = clock or (lambda: datetime.now(timezone.utc))
-        self._verify_membership = verify_membership
-        self._cli = cli
 
     def is_owner_direct(self, execution) -> bool:
         state = self.sessions.get_request(execution.namespace_id, execution.request_id)
@@ -147,8 +137,7 @@ class GroupSharingService:
         )
 
     async def enrich_owner_view(self, data: dict, namespace_id: str = "local") -> None:
-        """Resolve display labels in the destination without changing frozen consent or identities."""
-        from aidc_swarm.host.feishu_group_fanout import feishu_member_names
+        """Resolve archived group labels using local records only."""
 
         # Older approvals/grants predate source-platform fields; the group mapping is immutable.
         for approval in data["approvals"]:
@@ -169,31 +158,9 @@ class GroupSharingService:
                 grant["source_platform"] = group.platform
             except Exception as exc:
                 logger.debug("Sharing grant label unavailable: %s", type(exc).__name__)
-        names_by_route = {}
         for approval in data["approvals"]:
-            label = approval["requester_name"]
-            try:
-                state = await asyncio.to_thread(self.sessions.get_request, "local", approval["request_id"])
-                record = state.record
-                source = record.request_input.source
-                sender_id = getattr(source, "sender_id", None)
-                if label and label != sender_id and not label.startswith("ou_"):
-                    continue
+            if approval["requester_name"].startswith("ou_"):
                 approval["requester_name"] = ""
-                route = record.route_snapshot
-                invalid_route = route is None or route.channel != "feishu" or not route.target_id.startswith("oc_")
-                if invalid_route or not sender_id or not route.app_id:
-                    continue
-                key = (route.target_id, route.app_id)
-                if key not in names_by_route:
-                    names_by_route[key] = await asyncio.to_thread(feishu_member_names, route.target_id, (route.app_id,))
-                name = names_by_route[key].get(sender_id, "")
-                if isinstance(name, str) and name.strip() and name.strip() != sender_id:
-                    approval["requester_name"] = name.strip()[:512]
-            except Exception:
-                # A failed profile lookup must not fail the inbox or expose a raw open_id.
-                if label.startswith("ou_"):
-                    approval["requester_name"] = ""
 
     async def authorize(self, execution, query, result, source_groups):
         if not await asyncio.to_thread(
@@ -495,15 +462,10 @@ class GroupSharingService:
 
     async def verified_snapshot(self, namespace_id, result):
         if result.get("kind") == "cli_group_read":
-            from aidc_swarm.host.cli_group_sharing import verify_cli_snapshot
-            from aidc_swarm.host.cli_group_snapshot import CliReadSnapshot
-
-            frozen = CliReadSnapshot.model_validate(result)
-            valid = await verify_cli_snapshot(self._cli, frozen)
-        else:
-            frozen = core.GroupMessageSearchResult.model_validate(result)
-            valid = await self._unchanged(namespace_id, frozen)
-        return frozen if valid else None
+            # The host no longer has a trusted live reader for these legacy snapshots.
+            return None
+        frozen = core.GroupMessageSearchResult.model_validate(result)
+        return frozen if await self._unchanged(namespace_id, frozen) else None
 
     async def _unchanged(self, namespace_id, result) -> bool:
         try:
@@ -542,7 +504,7 @@ class GroupSharingService:
             return False
 
     async def can_deliver(self, job: dict[str, Any]) -> bool:
-        """A revoked permanent grant also stops a result already waiting in the outbox."""
+        """Fail closed for old cross-group deliveries that cannot be reauthorized."""
         namespace_id = str(job.get("namespace_id") or "local")
         if not await asyncio.to_thread(
             self.repository.request_window_is_current, namespace_id, str(job.get('request_id', '')),
@@ -551,169 +513,6 @@ class GroupSharingService:
         rows = await asyncio.to_thread(
             self.repository.approved_for_request, namespace_id, str(job.get("request_id", "")),
         )
-        record = None
-        if rows:
-            state = await asyncio.to_thread(self.sessions.get_request, namespace_id, str(job["request_id"]))
-            record = state.record
-            if record.route_snapshot is None:
-                return False
-        for row in rows:
-            scope = row["scope"]
-            if row["status"] == "owner_read":
-                session = await asyncio.to_thread(self.sessions.get_session, namespace_id, record.session_id)
-                if not _owner_web_request(record, session) or scope.get("release_policy") != "owner_direct":
-                    return False
-            target = scope["target"]
-            # Public archive rows carry the immutable Request rather than all
-            # send-job fields. Fill only absent fields from that trusted record.
-            destination = {
-                "channel": job.get("channel", record.route_snapshot.channel),
-                "app_id": job.get("app_id", record.route_snapshot.app_id) or "",
-                "id": job.get("target_id", record.route_snapshot.target_id),
-                "kind": "group" if job.get("request_kind", record.request_input.kind) == "group_message" else "direct",
-            }
-            if job.get("agent_id", record.agent_id) != scope["agent_id"] or any(
-                key not in target or value != target[key] for key, value in destination.items()
-            ):
-                return False
-            snapshot = await asyncio.to_thread(self.repository.get, row["approval_id"])
-            if snapshot is None:
-                return False
-            frozen = await self.verified_snapshot(namespace_id, snapshot["result"])
-            if frozen is None:
-                return False
-            if self._verify_membership is not None:
-                accesses = await asyncio.to_thread(
-                    self._groups.active_accesses, namespace_id, row["scope"]["agent_id"],
-                )
-                for source in row["source_groups"]:
-                    matching = [access for access in accesses if access.group_id == source["group_id"]]
-                    if len(matching) != 1:
-                        return False
-                    group = await asyncio.to_thread(self._groups.get, namespace_id, source["group_id"])
-                    if await self._verify_membership(matching[0], group) != "active":
-                        return False
-                    saved = row["scope"].get("source_authorizations", {}).get(source["group_id"], {})
-                    if saved and saved != {"app_id": matching[0].app_id,
-                                           "visible_from": matching[0].visible_from.isoformat()}:
-                        return False
-            if row["status"] == "approved_permanent":
-                required_types = (list(frozen.content_types) if snapshot["result"].get("kind") == "cli_group_read"
-                                  else _snapshot_content_types(frozen))
-                for source in row["source_groups"]:
-                    if not await asyncio.to_thread(
-                        self.repository.has_grant, row["scope"], source["group_id"], required_types,
-                    ):
-                        return False
-        return True
-
-
-class GuardedGroupChatPort:
-    """Current-group background is unchanged; explicit searches have a mandatory business gate."""
-
-    def __init__(self, delegate, sharing: GroupSharingService):
-        self._delegate, self._sharing = delegate, sharing
-
-    @property
-    def scope(self):
-        return self._delegate.scope
-
-    async def recent_messages(self, execution, cursor=None, limit=20):
-        return await self._delegate.recent_messages(execution, cursor=cursor, limit=limit)
-
-    async def current_trigger(self, execution, message_id):
-        return await self._delegate.current_trigger(execution, message_id)
-
-    async def sharing_sources(self, execution, query):
-        """Host-only provenance for matched CLI reads; does not release candidate content."""
-        return await self._delegate.sharing_sources(execution, query)
-
-    async def prepare_tool_call(self, execution, tool_name: str, arguments: dict):
-        from aidc_swarm.host.session_artifact_sharing import SessionArtifactSharing
-
-        return await SessionArtifactSharing(self._sharing, self._delegate).prepare(execution, tool_name, arguments)
-
-    async def search_messages(self, execution, query):
-        try:
-            before = await self._delegate.sharing_sources(execution, query)
-        except Exception:
-            return _safe_result(execution, "Current source group authorization is unavailable.", status="unavailable")
-        result = await self._delegate.search_messages(execution, query)
-        if result.status not in {"found", "empty", "incomplete"}:
-            return result
-        try:
-            sources = await self._delegate.sharing_sources(execution, query)
-        except Exception:
-            return _safe_result(execution, "Current source group authorization is unavailable.", status="unavailable")
-
-        if _source_authorizations(before) != _source_authorizations(sources):
-            return _safe_result(execution, "Source group authorization changed during search.", status="unavailable")
-        return await self._sharing.authorize(execution, query, result, sources)
-
-    async def search_content(self, execution, query):
-        """Combine selected message and artifact search before one approval per source group."""
-        if query.cursor is not None and "messages" not in query.content_types:
-            return _safe_result(execution, "Search cursors apply only to message results.", status="failed")
-        try:
-            before = await self._delegate.sharing_sources(execution, query)
-        except Exception:
-            return _safe_result(execution, "Current source group authorization is unavailable.", status="unavailable")
-
-        message_result = None
-        if "messages" in query.content_types:
-            message_query = query.model_copy(update={"content_types": ("messages",)})
-            message_result = await self._delegate.search_messages(execution, message_query)
-            if message_result.status not in {"found", "empty", "incomplete"}:
-                return message_result
-
-        try:
-            artifacts, artifact_more = await self._sharing.search_artifacts(execution, query, before)
-        except PersistentAgentError:
-            return _safe_result(execution, "Authorized Session artifact search is unavailable.", status="unavailable")
-
-        try:
-            sources = await self._delegate.sharing_sources(execution, query)
-        except Exception:
-            return _safe_result(execution, "Current source group authorization is unavailable.", status="unavailable")
-
-        if _source_authorizations(before) != _source_authorizations(sources):
-            return _safe_result(execution, "Source group authorization changed during search.", status="unavailable")
-
-        hits = message_result.hits if message_result is not None else ()
-        cursor = message_result.next_cursor if message_result is not None else None
-        base_ref = (
-            message_result.model_dump(mode="python", exclude={
-                "status", "hits", "artifacts", "next_cursor", "query_complete", "reason",
-            })
-            if message_result is not None else core.InvocationRef.from_execution(execution).model_dump()
-        )
-        combined = sorted(
-            [
-                (hit.message.received_at.timestamp(), hit.group_id, hit.message.message_id, "message", hit)
-                for hit in hits
-            ]
-            + [(item.created_at.timestamp(), item.group_id, item.artifact_id, "artifact", item) for item in artifacts],
-            key=lambda item: (-item[0], item[1], item[2]),
-        )
-        clipped = len(combined) > query.limit
-        combined = combined[:query.limit]
-        selected_hits = tuple(item[4] for item in combined if item[3] == "message")
-        selected_artifacts = tuple(item[4] for item in combined if item[3] == "artifact")
-        incomplete = artifact_more or clipped or (message_result is not None and message_result.status == "incomplete")
-        if incomplete:
-            reason = (
-                message_result.reason if message_result is not None and message_result.status == "incomplete"
-                else "More matching Session artifacts exist; narrow the search to review them."
-                if artifact_more else "The search result reached its limit; narrow the query to continue."
-            )
-            status, complete = "incomplete", False
-        elif selected_hits or selected_artifacts:
-            reason, status, complete = None, "found", True
-        else:
-            reason, status, complete = None, "empty", True
-        result = core.GroupMessageSearchResult(
-            **base_ref, status=status, hits=selected_hits, artifacts=selected_artifacts,
-            next_cursor=cursor, query_complete=complete, reason=reason,
-        )
-        return await self._sharing.authorize(execution, query, result, sources)
-
+        # AIDC has no live group-membership provider. An archived grant alone
+        # cannot authorize onward delivery of an old cross-group result.
+        return not rows

@@ -266,16 +266,16 @@ def test_confirmation_pause_does_not_get_an_error_notice(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_cleanup_exception_does_not_leave_request_dispatched_and_silent(tmp_path, monkeypatch):
+async def test_cleanup_exception_does_not_leave_request_dispatched_and_silent(tmp_path, monkeypatch, caplog):
     from .test_session_scheduler import ACCESS, Host
 
-    async def fail_cleanup(context):
+    def fail_cleanup(self, namespace_id, execution_id, *, now):
         raise RuntimeError("cleanup failed with secret=private-value")
 
     host = Host(tmp_path)
     await host.manager.start()
     try:
-        monkeypatch.setattr("aidc_swarm.host.execution_driver.close_bash_runtime", fail_cleanup)
+        monkeypatch.setattr("aidc_swarm.host.budget_repository.BudgetRepository.settle_unreported", fail_cleanup)
         host.core.release("cleanup")
         state, _ = await host.scheduler.accept(
             host.session(), snapshot=host.service.snapshot(NS, "mate_dev", "v1"), source_ref="failure:cleanup",
@@ -284,9 +284,9 @@ async def test_cleanup_exception_does_not_leave_request_dispatched_and_silent(tm
         )
         await host.scheduler.drain()
         view = await host.manager.request_view(NS, state.record.request_id)
-        assert view.state.status == "ended" and view.state.outcome == "failed"
-        assert len(view.replies) == 1 and "内部异常" in view.replies[0]
-        assert "private-value" not in view.replies[0]
+        assert view.state.status == "ended" and view.state.outcome == "completed"
+        assert "unreported model calls not settled" in caplog.text
+        assert "private-value" not in str(view.replies) and "private-value" not in caplog.text
     finally:
         await host.manager.aclose()
 

@@ -7,14 +7,16 @@
 | 本目录下的模块及 ports | 上游 jiuwenswarm/server/jiuwenmate 下的同名文件；policy.py 为本站实现。保留持久员工、会话队列、恢复与权限回调的实现及必要构造依赖。 |
 | support 下的同名目录 | 来自上游 jiuwenswarm 下对应路径。保留宿主需要的符号和必要的模块初始化。该目录不提供通用 WorkSwarm 服务入口。 |
 | agent_manager、execution_driver、session_scheduler | 新增从外部注入的任务工具准备钩子与每位员工的并发策略。调度器仍负责队列、同会话串行、限流与恢复。 |
-| resource_assembly、service、lark_cli_runtime | Skill 和知识的来源由 AIDC 提供；MCP 的取证范围由案件授权。此构建不从上游市场安装办公室命令行包。 |
+| resource_assembly、service | Skill 和知识的来源由 AIDC 提供；MCP 的取证范围由案件授权。此构建不从上游市场安装办公室命令行包。 |
 | support/common/config、utils | 站点的路径、模型目录与策略由产品提供；兼容原站点的数据路径。 |
 
 ## 发行包里的宿主边界
 
-本版宿主共 168 个 Python 文件，计数包含包初始化文件。保留的工具辅助模块为权限检查提供命令、路径与搜索规则；面向 Agent 的工具仍由员工配置和案件授权决定。上游工具包初始化时曾列出办公室工具、记忆服务和 Skill 市场的延迟导出，独立版仅引入实际使用的子模块。同时已去除未被调用的 KV 缓存配置、旧模型上下文、旧加密辅助代码和九个空的兼容包。
+本发行保留 134 个 Python 文件，计数包含包初始化文件。对照开工版本 `1fe6f11` 移除 34 个文件，包括本机 Shell、旧员工办公工具、旧群读工具和上游个人定时任务。应用继续直接依赖 Agent Core，业务代码通过注入点接入宿主。工作区与权限辅助类仍服务旧数据读取和策略校验。
 
-下表提到的上游文件也包含裁剪前审查过的路径。实际随包交付的文件以当前目录和 wheel 的 RECORD 为准。
+[宿主保留和裁除逐文件清单](../../docs/aidc/host-files.md)说明用途和兼容边界。[WorkSwarm 86 个测试的盘点](../../docs/aidc/host-upstream-tests.md)记录迁入和排除的用例。[工单派工决策](../../docs/aidc/dispatch-architecture.md)解释了为何由产品层管理工单和派工。[本轮验收](../../docs/aidc/host-regression.md)说明如何复演。
+
+下表记录历史源文件及当时审查过的函数。已删除路径仍列在历史记录中，当前发行内容以清单和 wheel 的 RECORD 为准。
 
 ## 函数内导入的处理
 
@@ -29,7 +31,7 @@
 | 分词器与上下文 | 保留启动和历史读取路径；可选分词资源按宿主规则选取。 |
 | 全局配置及目录 | 替换全局 YAML 依赖，保留旧数据卷和租户作用域的读取。 |
 | MCP 状态、凭据、Skill/知识目录 | 资源从本站目录冻结到员工版本。现场 tool 由 AIDC 注入，以工单和资源绑定限制读取和处置。 |
-| 下载令牌、群聊配置和 IM 锁 | 仍由部分上游构造路径引用。保留支持代码并在能真正投递时才报告送达；首版微信走独立适配器。 |
+| 下载令牌、群聊配置和 IM 锁 | 下载标识只用于旧宿主视图。群聊接线和 IM 锁已移除，历史会话窗口代次继续用于权限恢复。微信走独立适配器。 |
 
 升级时先在上游提交上查同名文件，再逐个审查被替换的导入和钩子；最后运行版本冻结、正式模型派工、权限、渠道、断电恢复和浏览器回归。
 
@@ -76,6 +78,6 @@
 
 ### Case tool authorization
 
-AIDC publishes construction-only employee versions in `service.py`. Channel refresh preserves that version. The invocation hook in `execution_driver.py` owns the effective capability list for case deliveries, including employees published before the change. The host binds its shell runtime only for specs with system operations enabled. AIDC removes Core's automatically registered history tools from the invocation-local ability manager before the first model call. Site permission overrides remain effective.
+AIDC 发布只启用构造能力的员工版本。调用前的产品钩子会核对工单授权，旧员工快照也经过同一钩子。调用级能力表中剔除 Core 自动注册的历史工具。宿主不再绑定本机 Shell 或群读取端口。旧书签、审批和回执依然能读取，需要实时验证群成员身份的旧转发停止。
 
 试点修复增加两处宿主差异。`execution_driver.py` 和 `execution_models.py` 允许 AIDC 在暂停期间配置变化时结束原请求，再用 Core 的确认清理接口收尾。案件层在确认清理后按最新授权排入新请求。`repository.py`、`service.py` 和 `spec_provider.py` 保存模型连接引用，采用产品注入的密钥加密员工快照。快照迁移保留旧版本指纹。发布引用明确时，密钥轮换在每轮实际请求生效。

@@ -49,7 +49,7 @@
 | 宿主 · [`test_dropped_stream_retry`](../../tests/unit/host_upstream/test_dropped_stream_retry.py) | 全迁 7 | 保留流式响应中断后的重试行为，避免重试重复交付。 |
 | 宿主 · [`test_employee_permission_runtime`](../../tests/unit/host_upstream/test_employee_permission_runtime.py) | 全迁 4 | 确认回调与员工权限策略的运行时边界。 |
 | 宿主 · [`test_execution_control_service`](../../tests/unit/host_upstream/test_execution_control_service.py) | 全迁 10 | 停止、取消、继续和冲突控制。 |
-| 宿主 · [`test_execution_failure_notices`](../../tests/unit/host_upstream/test_execution_failure_notices.py) | 全迁 19 | 执行失败后的状态、回执和重试语义。 |
+| 宿主 · [`test_execution_failure_notices`](../../tests/unit/host_upstream/test_execution_failure_notices.py) | 全迁 19 | 执行失败后的状态、回执和重试语义。去掉宿主 Shell 后，把原清理异常测试改为预算清理失败，验证请求仍结束，日志不泄露异常原文。 |
 | 宿主 · `test_feishu_cli_production_wiring` | 排除 10 | 上游飞书 CLI 安装、环境准备与工具，AIDC 通过独立渠道网关配置渠道。 |
 | 宿主 · `test_feishu_group_production_wiring` | 排除 44 | 上游员工的飞书群接入、群注册及消息扇出。 |
 | 宿主 · `test_group_approval_reliability` | 排除 21 | 上游跨群内容共享及审批。AIDC 以工单和现场来源控制权限，见 test_case_rights、test_operator_review 和 check_case_attachment。 |
