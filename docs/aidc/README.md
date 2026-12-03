@@ -12,7 +12,6 @@
 (cd web && npm ci && npm run build)
 uv sync --frozen --extra test --python 3.11
 export AIDC_DATA_DIR="$HOME/.local/share/aidc-swarm"
-export AIDC_MODEL_HOSTS="your-model-host"
 uv run aidc-swarm init
 uv run aidc-swarm serve --port 18853
 ```
@@ -45,7 +44,7 @@ uv run aidc-swarm serve --port 18853
 
 现场批准权限由身份的 grants 数组中的 approve 明确授予，并同时检查案件编辑权和当前现场模式。告警可由管理员认领；案件所有者可分享访问权或交班。运维方应为各身份使用独立 token。
 
-在现有实验 Lima VM 可以用 deploy/aidc/compose.yaml。先编译前端，将 server/aidc/assets 的内容放到 deploy/aidc/ui 作为镜像输入。在 VM 内准备权限为 0600 的 deploy/aidc/site.env，可只包含 AIDC_MODEL_HOSTS，再从界面配置模型。Compose 使用有固定依赖的 workswarm-lima:0.2.9 基础镜像，限制处理机的宿主端口到回环地址，产品使用独立命名卷。首次启动前运行同一镜像中的 python /opt/aidc/bootstrap.py /data 创建身份文件，然后用 docker compose up -d 启动。模型、密钥与实例状态留在该命名卷。
+在现有实验 Lima VM 可以用 deploy/aidc/compose.yaml。先编译前端，将 server/aidc/assets 的内容放到 deploy/aidc/ui 作为镜像输入。在 VM 内准备权限为 0600 的 deploy/aidc/site.env，供 Compose 读取部署环境变量，再由站点管理员从界面配置模型。Compose 使用有固定依赖的 workswarm-lima:0.2.9 基础镜像，限制处理机的宿主端口到回环地址，产品使用独立命名卷。首次启动前运行同一镜像中的 python /opt/aidc/bootstrap.py /data 创建身份文件，然后用 docker compose up -d 启动。模型、密钥与实例状态留在该命名卷。
 
 ## 微信网关
 

@@ -132,7 +132,7 @@ def local_site(model: str, endpoint: str, *, api_key: str = "loopback-only", che
         env = {k: v for k, v in os.environ.items() if k in {"PATH", "LANG", "LC_ALL", "TMPDIR", "SYSTEMROOT"}}
         env.update(HOME=path, JIUWENSWARM_DATA_DIR=path, AIDC_IDENTITIES_FILE=str(identities),
                    AIDC_CONNECTORS_FILE=str(manifest), AIDC_MODEL=model, AIDC_MODEL_URL=endpoint,
-                   AIDC_MODEL_KEY=api_key, AIDC_MODEL_HOSTS=urlparse(endpoint).hostname, NO_PROXY="127.0.0.1,localhost")
+                   AIDC_MODEL_KEY=api_key, NO_PROXY="127.0.0.1,localhost")
         env.update(environment or {})
         site = TestSite(f"http://127.0.0.1:{port}/api/", token, manifest)
         with (root / "site.log").open("wb") as log:
