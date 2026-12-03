@@ -11,4 +11,5 @@ if [ -f "$bundle" ]; then
   export AIDC_MODEL_HOSTS="${AIDC_MODEL_HOSTS:+$AIDC_MODEL_HOSTS,}$model_hosts"
   "$demo_python" -m scripts.demo_model_profiles --bundle "$bundle" --key "$key" restore --tenant review
 fi
+export AIDC_REVIEW_LOGIN_PREFILL=1
 exec "$demo_python" -m aidc_swarm.cli serve "$@"

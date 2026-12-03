@@ -39,6 +39,18 @@ const labels: Record<string, string> = {
 function App() {
   const [key, setKey] = useState('');
   const [entered, setEntered] = useState(false);
+  useEffect(() => {
+    if (location.port !== '18872' || !['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)) return;
+    const controller = new AbortController();
+    fetch('/api/local-demo/login-prefill', {signal: controller.signal, cache: 'no-store'})
+      .then(async response => {
+        if (!response.ok) return;
+        const {credential} = await response.json();
+        if (typeof credential === 'string' && !controller.signal.aborted) setKey(current => current || credential);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
   const [siteRole,setSiteRole]=useState('');
   const [refreshError,setRefreshError]=useState('');
   const [rights,setRights]=useState<CaseRights>();
@@ -180,7 +192,7 @@ function App() {
       <button onClick={()=>setError('')}>关闭</button>:
       <button onClick={()=>setRevision(v=>v+1)}>立即重试</button>}</aside>}
     {!entered ? <section className="login"><h1>进入值班工作台</h1><label>站点访问凭据<input type="password" autoComplete="off" value={key} onChange={e => setKey(e.target.value)}/></label>
-      <button disabled={pending} onClick={() => act(async () => { const me=await api('me');await api('cases');setIdentity(me);setSiteRole(me.role);setEntered(true); })}>进入</button></section> :
+      <button disabled={pending || !key.trim()} onClick={() => act(async () => { const me=await api('me');await api('cases');setIdentity(me);setSiteRole(me.role);setEntered(true); })}>进入</button></section> :
     <main className="app-shell"><Navigation open={menu} page={page==='scene'&&id?'tasks':page} go={go}/><div className="workspace" key={page==='scene'?'scene':page}>
     {['site','models','channels','initialization'].includes(page) ? <ProductSettings key={page} initial={page} api={api} token={key} select={select} manage={siteRole==='admin'}/> : (page==='scene'&&!id)?<ResourceIndex api={api} manage={siteRole==='admin'} configure={()=>go('site')} cases={list} select={select}/>:(page==='home'||page==='tasks') ? <Overview member={identity.member} api={api} select={select} tasks={page!=='home'} manage={siteRole==='admin'} navigate={go} team={team} cases={list} inbox={inbox} canEdit={siteRole!=='view'}/> : page === 'library' ? <Library api={api} token={key} manage={siteRole==='admin'}/> : page === 'team' ? <article><h1>Agent 团队</h1>{siteRole==='admin'&&<button disabled={pending} onClick={() => act(async () => { await api('team/chief', {}); })}>启用 HyperAgent</button>}
       {team.map(w => <WorkerRole key={w.id} worker={w} manage={siteRole==='admin'} save={async(path,body)=>{

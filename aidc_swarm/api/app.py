@@ -232,6 +232,21 @@ def create_app() -> FastAPI:
     def home():
         return FileResponse(Path(__file__).with_name("index.html"))
 
+    if os.getenv("AIDC_REVIEW_LOGIN_PREFILL") == "1":
+        @app.get("/api/local-demo/login-prefill")
+        def review_login_prefill(request: Request):
+            host = request.headers.get("host")
+            if (request.client is None or request.client.host not in {"127.0.0.1", "::1"}
+                    or host not in {"127.0.0.1:18872", "localhost:18872", "[::1]:18872"}
+                    or request.headers.get("sec-fetch-site") != "same-origin"
+                    or request.headers.get("origin") not in {None, "http://" + host}):
+                raise HTTPException(404)
+            admin = next((p for p in members() if p["tenant"] == "review"
+                          and p["id"] == "admin" and p["role"] == "admin"), None)
+            if not admin:
+                raise HTTPException(404)
+            return {"credential": admin["token"]}
+
     @app.get("/api/me")
     def me(person=Depends(principal)):
         return {"member":person["id"],"tenant":person["tenant"],"role":person["role"],"grants":person.get("grants",[])}
