@@ -25,7 +25,8 @@ def deployment_path(name: str) -> Path | None:
     """Runtime configuration files can be replaced atomically without restarting the site."""
     names = {
         "domains": "AIDC_DOMAINS_FILE", "connectors": "AIDC_CONNECTORS_FILE",
-        "catalog": "AIDC_PROVIDER_CATALOG_FILE", "notifications": "AIDC_NOTIFICATION_ROUTES_FILE",
+        "catalog": "AIDC_PROVIDER_CATALOG_FILE", "ticket_routes": "AIDC_TICKET_ROUTES_FILE",
+        "automatic_rules": "AIDC_AUTOMATIC_RULES_FILE", "notifications": "AIDC_NOTIFICATION_ROUTES_FILE",
         "channel_gateways": "AIDC_CHANNEL_GATEWAYS_FILE", "model_key": "AIDC_MASTER_KEY_FILE",
     }
     value = os.getenv(names[name])

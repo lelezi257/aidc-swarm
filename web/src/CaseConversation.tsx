@@ -80,6 +80,8 @@ export function CaseConversation({entries, assignments, employeeName, origin, in
       case 'action.denied':
       case 'action.failed':
         role='现场回执';caption=event.kind==='action.unknown'?'结果未知，核查原编号':event.kind==='action.denied'?'下发前已拦截':'执行失败';text=action;kind='decision';break;
+      case 'action.auto_authorized':
+        kind='decision'; role='站点策略'; caption='事前授权条件已核对'; text=data.scope; break;
       case 'site.takeover':
         role=data.actor;caption=data.enabled?'人工接管':'交还现场';text='';kind='decision';break;
       case 'observation.scheduled':

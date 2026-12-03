@@ -217,7 +217,7 @@ class Actions:
                                   {"id": ident, "reviewer": reviewer, "requester": actor})
         return ident
 
-    async def execute(self,t,case,actor,ident,recheck,session="internal"):
+    async def execute(self,t,case,actor,ident,recheck,session="internal", *, automatic=None):
         with self.ledger.transaction() as db:
             row=db.execute("SELECT * FROM site_actions WHERE id=? AND case_id=?", (ident,case)).fetchone()
             if not row:
@@ -230,7 +230,8 @@ class Actions:
             if digest!=(row["plan_digest"] or row["digest"]):
                 raise PermissionError("动作配置已变化，请重新生成提案")
             self.require_auto(db, case)
-            self.require_edit(db, case, actor, session)
+            if automatic is None:
+                self.require_edit(db, case, actor, session)
             if row["state"]!="proposed":
                 return {"state":row["state"],"id":ident}
             policy = evidence_policy(a)
@@ -239,6 +240,10 @@ class Actions:
                                     (case,row["server"],row["binding"],ident)).fetchone()
             if unresolved:
                 raise PermissionError("同一现场操作尚待核查，请先处理原动作")
+            if automatic is not None:
+                proof = automatic(db, t, case, ident, config, a)
+                self.ledger.event(db,case,self.ledger.key(case,"intake"),"action.auto_authorized",
+                                  {"id":ident,"receipt_seq":proof,"scope":a["scope"],"by":actor})
             db.execute("UPDATE site_actions SET state='sending',approver=? WHERE id=?", (actor,ident))
             self.ledger.event(db,case,self.ledger.key(case,"intake"),"action.approved",{"id":ident,"by":actor})
         original = None
@@ -258,7 +263,10 @@ class Actions:
                         self.ledger.event(db, case, self.ledger.key(case, "intake"), "action.expired", {"id": ident})
                         return {"state": "expired", "id": ident}
                     self.require_auto(db, case)
-                    self.require_edit(db, case, actor, session)
+                    if automatic is None:
+                        self.require_edit(db, case, actor, session)
+                    else:
+                        automatic(db, t, case, ident, config, a)
                     self.ledger.event(db,case,self.ledger.key(case,"intake"),"action.dispatching",{"id":ident})
                 dispatched = True
                 result=await client.call_tool(a["method"],arguments=arguments)
