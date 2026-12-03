@@ -154,6 +154,10 @@ async def pump_once(ledger: CaseLedger, manager, control, *, admit: bool = True)
             else:
                 view = await manager.request_view(row["tenant"], row["request_id"])
             if view.state.outcome == "paused" and view.approval:
+                if view.approval.get("status") in ("approved", "rejected", "expired"):
+                    # The durable decision belongs to the host's continuation worker.
+                    running += 1
+                    continue
                 intercepted = view.approval.get("intercepted", [])
                 if intercepted and all(call.get("tool_name") == "bash" and not call.get("approval_ref")
                                        for call in intercepted):

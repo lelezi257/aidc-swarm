@@ -86,6 +86,9 @@ async def test_case_cannot_grant_host_shell_approval(tmp_path):
     await pump_once(ledger, manager, control)
     assert manager.decide_permission_approval.await_count == 1
     assert ledger.history("west", case)[-1]["kind"] == "host.paused"
+    manager.request_view.return_value.approval.update(status="expired", intercepted=[{"tool_name": "bash"}])
+    await pump_once(ledger, manager, control)
+    assert manager.decide_permission_approval.await_count == 1
 
 
 def test_case_keeps_original_chief_and_worker_versions_on_later_dispatch(tmp_path):
@@ -108,3 +111,28 @@ def test_published_site_connectors_follow_the_standalone_data_root(tmp_path,monk
     binding_rules.initialize(tmp_path/"aidc")
     assert binding_rules.database()==tmp_path/"aidc"/"binding_rules.sqlite3"
     assert binding_rules.database().exists()
+
+
+@pytest.mark.asyncio
+async def test_host_restart_consumes_decisions_from_each_site():
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from aidc_swarm.host.agent_manager import AgentManager
+
+    decisions = [SimpleNamespace(namespace_id=site, decision="reject") for site in ("west", "east")]
+    pauses = [SimpleNamespace(namespace_id="west")]
+    store = Mock()
+    store.unregistered_pauses.side_effect = lambda namespace_id=None: [
+        event for event in pauses if namespace_id in (None, event.namespace_id)
+    ]
+    store.pending.return_value = []
+    store.ready.side_effect = lambda namespace_id=None: [
+        decision for decision in decisions if namespace_id in (None, decision.namespace_id)
+    ]
+    host = SimpleNamespace(_permission_approvals=store, sharing_repository=Mock(),
+                           _clock=lambda: datetime.now(timezone.utc),
+                           _observe_permission_approval=Mock(), _schedule_permission_resume=Mock())
+    await AgentManager._recover_permission_approvals(host)
+    host._observe_permission_approval.assert_called_once_with(pauses[0], recovered=True)
+    assert [call.args[0] for call in host._schedule_permission_resume.call_args_list] == decisions

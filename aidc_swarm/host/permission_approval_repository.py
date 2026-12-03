@@ -220,7 +220,7 @@ class PermissionApprovalRepository(SQLiteStore):
         return self._approval(row)
 
     @staticmethod
-    def _unregistered_pauses(conn: sqlite3.Connection, namespace_id: str, session_id: str | None) -> list[sqlite3.Row]:
+    def _unregistered_pauses(conn: sqlite3.Connection, namespace_id: str | None, session_id: str | None) -> list[sqlite3.Row]:
         # Permission-only repositories do not own host request/log tables.
         tables = conn.execute(
             "SELECT name FROM sqlite_master WHERE type='table' "
@@ -228,15 +228,22 @@ class PermissionApprovalRepository(SQLiteStore):
         ).fetchall()
         if len(tables) != 3:
             return []
-        session_clause = " AND r.session_id=?" if session_id is not None else ""
-        params = (namespace_id, session_id) if session_id is not None else (namespace_id,)
+        if session_id is not None and namespace_id is None:
+            raise ValueError("A session lookup requires its namespace")
+        scope = ""
+        params = []
+        if namespace_id is not None:
+            scope += " AND r.namespace_id=?"
+            params.append(namespace_id)
+        if session_id is not None:
+            scope += " AND r.session_id=?"
+            params.append(session_id)
         return conn.execute(
             "SELECT event.event_id, event.event_json FROM requests r "
             "JOIN executions e ON e.namespace_id=r.namespace_id AND e.request_id=r.request_id "
             "JOIN execution_events event ON event.namespace_id=e.namespace_id "
             "AND event.execution_id=e.execution_id AND event.request_id=r.request_id "
-            "WHERE r.namespace_id=?" + session_clause + " "
-            "AND (r.status='dispatched' OR (r.status='ended' AND r.outcome='paused')) "
+            "WHERE (r.status='dispatched' OR (r.status='ended' AND r.outcome='paused')) " + scope + " "
             "AND e.rowid=(SELECT latest.rowid FROM executions latest "
             "WHERE latest.namespace_id=r.namespace_id AND latest.request_id=r.request_id "
             "ORDER BY latest.started_at DESC, latest.rowid DESC LIMIT 1) "
@@ -250,7 +257,7 @@ class PermissionApprovalRepository(SQLiteStore):
             params,
         ).fetchall()
 
-    def unregistered_pauses(self, namespace_id: str, session_id: str | None = None) -> list:
+    def unregistered_pauses(self, namespace_id: str | None = None, session_id: str | None = None) -> list:
         """Latest live confirmation pauses without a native row, including the crash/write-failure gap.
 
         Any native row, even a consumed one, prevents historical re-registration.

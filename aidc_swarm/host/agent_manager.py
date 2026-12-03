@@ -1008,9 +1008,9 @@ class AgentManager:
 
     async def _recover_permission_approvals(self, *, notify: bool = True) -> None:
         await asyncio.to_thread(self.sharing_repository.expire_pending, now=self._clock())
-        for event in await asyncio.to_thread(self._permission_approvals.unregistered_pauses, "local"):
+        for event in await asyncio.to_thread(self._permission_approvals.unregistered_pauses):
             self._observe_permission_approval(event, recovered=True)
-        for approval in await asyncio.to_thread(self._permission_approvals.pending, "local"):
+        for approval in await asyncio.to_thread(self._permission_approvals.pending):
             try:
                 if approval.route is None:
                     approval = await asyncio.to_thread(self._permission_approvals.reject_unrouted, approval.approval_id)
@@ -1026,7 +1026,7 @@ class AgentManager:
                 logger.warning("[JiuwenMate] permission approval link will retry: request=%s error_type=%s",
                                approval.request_id, type(exc).__name__)
         await asyncio.to_thread(self._permission_approvals.expire_pending, now=self._clock())
-        for approval in await asyncio.to_thread(self._permission_approvals.ready, "local"):
+        for approval in await asyncio.to_thread(self._permission_approvals.ready):
             self._schedule_permission_resume(approval)
 
     def _schedule_thinking_notice(self, event: core.AgentEvent) -> None:
