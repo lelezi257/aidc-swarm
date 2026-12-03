@@ -1,0 +1,17 @@
+{
+  "gateway": "isolated WorkSwarm channel gateway",
+  "read": [
+    "xiaoyi",
+    "feishu",
+    "dingtalk",
+    "telegram",
+    "discord",
+    "slack"
+  ],
+  "round_trip": "telegram disabled synthetic credential",
+  "masked": true,
+  "unchanged_credential_preserved": true,
+  "restored": true,
+  "external_delivery_tested": false,
+  "real_browser": "All six native cards opened the settings module; Telegram synthetic credential saved, masked on reopening, and restored."
+}

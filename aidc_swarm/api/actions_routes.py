@@ -1,0 +1,109 @@
+from __future__ import annotations
+import secrets
+from fastapi import Depends, FastAPI, HTTPException, Request
+from aidc_swarm.cases import decisions
+from aidc_swarm.actions.verification import verify
+from aidc_swarm.api.schemas import Input, Observation
+
+
+def register(app, *, actions, case_access, executions, ledger, principal, reviewers):
+    @app.post("/api/cases/{case_id}/verify")
+    def verify_case(case_id: str,person=Depends(principal)):
+        t=case_access(person,case_id,edit=True)
+        try:
+            return verify(ledger,t,case_id,person["id"],host_reads=executions(case_id,person))
+        except KeyError as exc:
+            raise HTTPException(404) from exc
+        except ValueError as exc:
+            raise HTTPException(409,str(exc)) from exc
+
+    @app.get("/api/cases/{case_id}/decision")
+    def decision_state(case_id:str,person=Depends(principal)):
+        t=case_access(person,case_id)
+        with ledger.transaction() as db:
+            state=decisions.snapshot(db,case_id)
+        return {**state,"reviewers":reviewers(t,case_id)}
+
+    @app.post("/api/cases/{case_id}/review")
+    def send_review(case_id:str,body:Input,person=Depends(principal)):
+        t=case_access(person,case_id,edit=True)
+        if body.text not in reviewers(t,case_id):
+            raise HTTPException(409,"接收人缺少本案审批资格")
+        try:
+            return decisions.request_review(ledger,case_id,person["id"],body.key,body.text)
+        except (ValueError,PermissionError) as exc:
+            raise HTTPException(409,str(exc)) from exc
+
+    @app.post("/api/cases/{case_id}/observe")
+    def schedule_observation(case_id:str,body:Observation,person=Depends(principal)):
+        case_access(person,case_id,edit=True)
+        try:
+            return decisions.observe(ledger,case_id,person["id"],body.deadline,body.condition)
+        except (ValueError,PermissionError) as exc:
+            raise HTTPException(409,str(exc)) from exc
+
+    @app.get("/api/cases/{case_id}/actions")
+    def action_options(case_id: str,person=Depends(principal)):
+        return actions.options(case_access(person,case_id),case_id)
+
+    @app.put("/api/cases/{case_id}/scene")
+    def scene(case_id: str,enabled: bool,request: Request,person=Depends(principal)):
+        case_access(person,case_id,edit=True)
+        if enabled and "approve" not in person.get("grants", []):
+            raise HTTPException(403, "开启现场 Edit 需要本案编辑权和动作批准权限")
+        try:
+            session = request.headers.get("X-AIDC-Scene") or secrets.token_urlsafe(24)
+            if not session.isascii() or not 16 <= len(session) <= 128:
+                raise HTTPException(422, "现场会话标识无效")
+            actions.edit(case_id,person["id"],enabled,session)
+        except PermissionError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return {"edit":enabled, "session":session}
+
+    @app.post("/api/cases/{case_id}/proposals")
+    def propose(case_id: str,server: str,binding: str,person=Depends(principal)):
+        t=case_access(person,case_id,edit=True)
+        try:
+            return {"id":actions.propose(t,case_id,person["id"],server,binding)}
+        except PermissionError as exc:
+            raise HTTPException(403,str(exc)) from exc
+
+    @app.post("/api/cases/{case_id}/actions/{action_id}/approve")
+    async def approve(case_id: str,action_id: str,request: Request,person=Depends(principal)):
+        t=case_access(person,case_id,edit=True)
+        def recheck():
+            try:
+                current=principal(request)
+                case_access(current,case_id,edit=True)
+            except HTTPException as exc:
+                raise PermissionError("Access revoked") from exc
+            if "approve" not in current.get("grants",[]) or current["tenant"]!=t or current["id"]!=person["id"]:
+                raise PermissionError("需要生产动作批准权限")
+        try:
+            recheck()
+            return await actions.execute(t,case_id,person["id"],action_id,recheck,request.headers.get("X-AIDC-Scene",""))
+        except PermissionError as exc:
+            raise HTTPException(403,str(exc)) from exc
+        except KeyError as exc:
+            raise HTTPException(404) from exc
+
+    @app.post("/api/cases/{case_id}/actions/{action_id}/reconcile")
+    async def reconcile(case_id: str, action_id: str, request: Request, person=Depends(principal)):
+        tenant = case_access(person, case_id, edit=True)
+        def recheck():
+            try:
+                current = principal(request)
+                case_access(current, case_id, edit=True)
+            except HTTPException as exc:
+                raise PermissionError("案件访问权限已撤回") from exc
+            if (current["tenant"], current["id"]) != (tenant, person["id"]) or "approve" not in current.get("grants", []):
+                raise PermissionError("现场对账需要本案批准权限")
+        try:
+            recheck()
+            return await actions.reconcile(tenant, case_id, person["id"], action_id, recheck)
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except KeyError as exc:
+            raise HTTPException(404) from exc
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc

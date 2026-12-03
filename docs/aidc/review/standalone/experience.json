@@ -1,0 +1,62 @@
+[
+  {
+    "model": "DeepSeek-V4.1-Flash-1017",
+    "scope": "Fresh standalone site with configured model endpoint; read-only laboratory MCP.",
+    "procedure": "receipt-checklist",
+    "checks": {
+      "same_first_two_goals": true,
+      "finished_all": true,
+      "baseline_procedure": true,
+      "updated_skill_and_memory": true,
+      "candidate_loaded_experience_before_probe": true,
+      "candidate_process_then_business": false,
+      "new_business_evidence": false,
+      "storage_counterexample": true
+    },
+    "case_ids": [
+      "OPS-daeb28a9b1764e71bc363745463bb3f0",
+      "OPS-d0bfe6d7edc445229dbe1355d14f96b1",
+      "OPS-2f338fc278d7425395a6b1bfc2dbae70"
+    ]
+  },
+  {
+    "model": "DeepSeek-V4.1-Flash-1017",
+    "scope": "Fresh standalone site with configured model endpoint; read-only laboratory MCP.",
+    "procedure": "self-contained",
+    "checks": {
+      "same_first_two_goals": true,
+      "finished_all": true,
+      "baseline_procedure": true,
+      "updated_skill_and_memory": true,
+      "candidate_loaded_experience_before_probe": true,
+      "candidate_process_then_business": true,
+      "new_business_evidence": true,
+      "storage_counterexample": true
+    },
+    "case_ids": [
+      "OPS-629b5c43ccff452e90e73a493eb5e97d",
+      "OPS-d1a39f8e867c406e93d2558b008bae52",
+      "OPS-22e3d01eb12c45ff9376943d0269a4a7"
+    ]
+  },
+  {
+    "model": "DeepSeek-V4.1-Flash-1017",
+    "scope": "Fresh standalone site with configured model endpoint; read-only laboratory MCP.",
+    "procedure": "site-specific",
+    "checks": {
+      "same_first_two_goals": true,
+      "finished_all": true,
+      "baseline_procedure": true,
+      "updated_skill_and_memory": true,
+      "candidate_loaded_experience_before_probe": true,
+      "candidate_process_then_business": true,
+      "new_business_evidence": true,
+      "storage_counterexample": true
+    },
+    "case_ids": [
+      "OPS-5ebf9fc067ab49bf87f66b035cd1c4d3",
+      "OPS-ea8ba3250b0b4d808bf3bee32210b66d",
+      "OPS-7a9ff20f849c446c82044a0f9877c451"
+    ]
+  }
+]

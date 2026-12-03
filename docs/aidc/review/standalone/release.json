@@ -1,0 +1,31 @@
+{
+  "date": "2026-12-03",
+  "image": "sha256:574dc2c241baf9eb86b50578fe1ea1622569e813f52b000f9abda4d5f0b5e678",
+  "site": "Lima isolated standalone candidate",
+  "version": "0.3.0",
+  "core": "0.1.21",
+  "wheel": "aidc_swarm-0.3.0-py3-none-any.whl",
+  "wheel_sha256": "33ea2425175949fbf28e4ecb8013a58c7d2e5bc77f9ac10a91c75c18623365c1",
+  "host_python_files": 181,
+  "legacy_top_level_package_installed": false,
+  "unit_integration": "50 passed. One opt-in external test run separately",
+  "g0": {
+    "case": "OPS-446bf3110ff44fa0ad054a698127f62d",
+    "delegations": 2,
+    "independent_readers": 2,
+    "reports": 2,
+    "final_requests": 5
+  },
+  "native_model_browser": "validated and activated a test connection, then verified employee references its published revision",
+  "browser": "case navigation, reports, evidence, draft retention and channels passed twice on the final image; one run also wrote, reopened and restored disabled test Telegram config",
+  "version_freeze": "OPS-a9f841e4b9a8453fb566d125032af308 frozen v1 current v2 actual v1",
+  "chief_capacity": "3 site slots, 2 chief cases and 1 worker, 5 distinct requests drained",
+  "cloud_resources_released": [
+    "cloud1",
+    "cloud2"
+  ],
+  "outstanding": [
+    "Original six on-call findings not enumerated in the supplied correction",
+    "Customer site blind acceptance, accounts, delivery, SLOs and hardware interlocks"
+  ]
+}

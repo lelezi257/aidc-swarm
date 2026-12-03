@@ -1,241 +1,27 @@
 # AIDC Swarm
 
-AIDC Swarm 是一个独立的运维工作台。值班人从 Web 提交问题，监控也可以直接发起工单。HyperAgent 在本站发布的员工里选择谁去调查。员工通过授权的 MCP 取证，回报进入同一张工单；右侧对话可以继续追问。现场写入需要单独审批，恢复后还要由另一名员工重新验证业务。
+值班人从首页提交任务，监控也可以触发工单。HyperAgent 从本站已发布的员工中派人取证，用户在工单右侧继续追问，跟踪工具、审批、复验和交班。排班、通知与超时升级共享同一份案件台账。
 
-[首版成品与高保真逐屏对照](docs/aidc/review/index.html) · [产品与生产验收矩阵](docs/aidc/review/README.md)
+## 启动一个新站点
 
-从[安装与值班操作说明](docs/aidc/README.md)启动空站点，依次设置模型、员工和现场连接。在工单中打开「HyperAgent 派工」可核对父任务、员工调用和回报。用「值班与交接」交班，用「关联调查」在新的员工版本上继续调查。
+需要 Python 3.11、uv、Node 和 npm。首次从源码构建 Web 后安装，后续可以直接分发 wheel。
 
-| 想核对什么 | 原始运行记录 |
-|---|---|
-| 总控是否真的派工、收到回报 | [WorkSwarm 原生请求及执行号](docs/aidc/g0-run.json) |
-| 服务到底有没有恢复 | [双节点 ADX 上的 vLLM CPU 故障与网关复验](docs/aidc/g2-run.json) |
-| 员工看得到的经验，哪些真正读了 | [候选与读取](docs/aidc/g4-candidates.json) · [原生工具时间线](docs/aidc/g4-run.json) · [三套写法、九张工单](docs/aidc/g4-release-comparison.json) |
-| 监控和日志接入后的权限 | [Prometheus 与 Loki](docs/aidc/observability-run.json) · [撤销原始日志访问](docs/aidc/source-grant-run.json) |
-| 员工办理期间网关重启，私聊回复能否接上 | [回信、网关重启及收件人确认的实验记录](docs/aidc/channel-recovery-run.json) |
-| 重启或从备份恢复会发生什么 | [恢复演练、时延与备份边界](docs/aidc/recovery-run.json) |
-
-产品以 WorkSwarm 0.2.9 为宿主，直接依赖 Agent Core 0.1.21。实验站点有上述验收记录。真实微信送达、目标站点的容量与恢复目标需在对应环境验收。
-
-<details><summary>Upstream JiuwenSwarm project documentation</summary>
-
-<p align="center">
-  <img src="https://raw.gitcode.com/openJiuwen/jiuwenswarm/raw/releases%2F0.2.9/docs/assets/images/logo.svg" alt="JiuwenSwarm Logo" width="160" />
-</p>
-
-<h1 align="center">JiuwenSwarm</h1>
-
-<p align="center">
-  <strong>Understands Your Intent, Evolves Autonomously — Swarm Collaboration for Complex Tasks</strong>
-</p>
-<p align="center">
-  <a href="https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/README.md">English</a>
-  ·
-  <a href="https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/README_CN.md">Chinese</a>
-  ·
-  <a href="https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/README_EN.md">Docs (EN)</a>
-  ·
-  <a href="https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/README.md">Docs</a>
-  ·
-  <a href="https://openjiuwen.com/en/">Website</a>
-  ·
-  <a href="https://swarmskills.openjiuwen.com/">Swarm Skills Hub</a>
-  ·
-  <a href="https://gitcode.com/openJiuwen/jiuwenswarm">GitCode</a>
-</p>
-
-<p align="center">
-  <a href="https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/LICENSE">
-    <img src="https://img.shields.io/badge/license-Apache--2.0-green.svg" alt="License" />
-  </a>
-  <a href="https://github.com/openJiuwen-ai/jiuwenswarm/releases">
-    <img src="https://img.shields.io/pypi/v/workswarm.svg" alt="Release" />
-  </a>
-  <img src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg" alt="Python 3.11, 3.12, 3.13, 3.14" />
-  <img src="https://img.shields.io/badge/os-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20HarmonyOS-lightgrey.svg" alt="OS Support" />
-</p>
-
-[JiuwenSwarm_Introduction.mp4](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/assets/videos/JiuwenSwarm_Introduction.mp4)
-
-**JiuwenSwarm** is an Agent system that makes multi-agent collaboration truly work. Designed for developers and teams who need to automate complex tasks, it helps users drive multi-agent collaboration, Skill self-evolution, and tool invocation through natural language — delivering end-to-end from intent to result. It runs on a single machine or across a cluster, and you can reach it from a browser, a terminal, or the chat apps you already use.
-
-### Why JiuwenSwarm
-
-| Capability                      | Value                                                                                                                                                     |
-| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Multi-Agent Collaboration       | The Leader decomposes a complex task and assembles teams, multi agents specialize and negotiate dynamically.                                              |
-| Distributed Agent Swarm         | Leader and Teammates deploy across processes and machines, coordinating at scale.                                                                         |
-| Swarmflow                       | Deterministic multi-stage workflows via Python scripts: the Leader hands off between stage agents; supports **HITL** (`human` / `human_session`), **team token budget**, TUI **`/swarmflows`** run-tree monitoring, opt-in **progressive tool exposure** for workers (`swarmflow_progressive_tool`), and **AgentGroup expert workers** (`agent_template`). |
-| Skill Self-Evolution            | Automatically detects error signals and user dissatisfaction, then optimizes Skill definitions                                                            |
-| Skill Hub Sharing               | Capability assets are built once and reused everywhere, search, install, remix, and publish Skills through the Swarm Skills Hub                           |
-| Auto Harness                    | Evaluation drive end-to-end optimization of the Harness itself, which learns and improves in practice with no model-weight training                       |
-| AI Infrastructure Compatibility | Compatible with Huawei Cloud MaaS and other mainstream platforms, OpenAI-compatible APIs, and local models                                                |
-| Tool Permissions & Security     | Every step is under your control, tools require approval before execution, file access goes through a whitelist, and sensitive operations are intercepted |
-
-## Install
-
-### Desktop
-
-One-click install, no environment setup — the quickest way to try JiuwenSwarm.
-
-| Platform  | Download                                                          | Notes                                         |
-| --------- | ----------------------------------------------------------------- | --------------------------------------------- |
-| Windows   | [Download Windows Version](https://openjiuwen.com/en/jiuwenswarm) | For Windows 10 / 11                           |
-| macOS     | [Download macOS Version](https://openjiuwen.com/en/jiuwenswarm)   | Apple Silicon (ARM64) only; Intel not supported                     |
-| HarmonyOS | [Try now](https://openjiuwen.com/en/jiuwenswarm)                  | HarmonyOS PC, installed via the official site |
-
-Download and follow the installer prompts to get started.
-
-On Linux, install via [Command Line](#pip) or [from source](#from-source) below. 
-
-### Command Line
-
-Requires Python `>=3.11,<3.15`.
-
-```bash
-# Install JiuwenSwarm
-pip install workswarm
-
-# Use China mirror (recommended)
-pip install workswarm -i https://pypi.tuna.tsinghua.edu.cn/simple
-
-# Initialize JiuwenSwarm (first-time setup)
-jiuwenswarm-init
-
-# Start JiuwenSwarm
-jiuwenswarm-start
+```sh
+(cd web && npm ci && npm run build)
+uv sync --frozen --extra test
+export AIDC_DATA_DIR="$HOME/.local/share/aidc-swarm"
+export AIDC_MODEL_HOSTS="your-model-host"
+uv run aidc-swarm init --tenant west
+uv run aidc-swarm serve --port 18858
 ```
 
-After launching, visit http://localhost:5173 to open the frontend.
+在本机浏览器打开 `http://127.0.0.1:18858`，用初始化身份文件中对应成员的凭据进入。管理员打开「设置 → 模型与凭据」，添加模型、测试工具调用并设为默认。在「Agent 团队」启用 HyperAgent 并发布专项员工。「设置 → 消息渠道」管理消息网关；「站点接入」管理现场 MCP、排班、告警和派工策略。管理员调整员工后，已建工单沿用其冻结版本。
 
-### From Source
+## 代码和交付
 
-```bash
-git clone https://github.com/openJiuwen-ai/jiuwenswarm.git
-cd jiuwenswarm
-uv venv
-uv pip install -e .
-```
+- `aidc_swarm/api` 组装 HTTP、身份和员工宿主。案件、动作、现场接入、告警和员工分别位于 `cases`、`actions`、`site`、`intake`、`agents`。
+- [员工宿主](aidc_swarm/host/UPSTREAM.md)记录 WorkSwarm 来源和延迟依赖处理方式。[Web 基座](web/UPSTREAM.md)列出保留的原生交互及 AIDC 的扩展。
+- `scripts/build-release.sh` 生成包含 Web 的 wheel 和源码包。构建 Web 后，在仓库根目录用 `docker build -f deploy/aidc/Dockerfile -t aidc-swarm:local .` 生成独立镜像。服务数据挂载到 `/data`。
+- [值班操作](docs/aidc/README.md)涵盖模型、渠道、告警、现场授权、交接与备份。[验收记录](docs/aidc/review/README.md)保留了改造前版本的数据和现场边界。
 
-> For detailed installation instructions, see: [Install Guide](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/en/InstallGuide.md)
-
-## Quick Start
-
-### Configure Model
-
-JiuwenSwarm supports multiple model platforms: Huawei Cloud MaaS, OpenAI, DeepSeek, DashScope, SiliconFlow, OpenRouter and other OpenAI-compatible APIs, as well as local model deployment.
-
-A default model is the one piece of configuration you cannot skip. Set it in the web UI under **More → Configuration**, or edit `~/.jiuwenswarm/config/config.yaml` directly. The file is created on your first `jiuwenswarm-start`, and saving it reloads the config without a restart.
-
-For example, with DeepSeek：
-
-```yaml
-model_name: deepseek-v4-flash
-api_base: https://api.deepseek.com
-api_key: sk-your-api-key
-model_provider: OpenAI
-```
-
-### Start a Conversation
-
-The workbench has two spaces, switched from the top-left selector: **Work**, for office, collaboration, and general tasks, and **Code**, for viewing and modifying code in a project directory .
-
-Each conversation runs in one of two execution modes, picked from the selector in the chat input area:
-
-| Mode         | What it does                                                                            | Use it for                                              |
-| ------------ | --------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| Agent mode   | Single agent handles tasks independently, supports task planning and dynamic adjustment | Most daily tasks, Q&A, code generation, etc.            |
-| Cluster mode | Multi-agent collaboration mode, with a Leader orchestrating multiple specialized agents | Large, complex tasks that need multi-role collaboration |
-
-**Cluster Mode** (default)
-
-Example input:
-
-```text
-Conduct an in-depth research on the new energy vehicle industry and generate an analysis report.
-```
-
-**Agent Mode**
-
-Example input:
-
-```text
-Check today's weather in Beijing, and recommend 3 books about artificial intelligence.
-```
-
-In IM channels and the TUI, the `/mode` command switches between finer-grained sub-modes (`agent.plan`, `agent.fast`, `code.normal`, `code.team`, `team`). See [Modes](https://github.com/openJiuwen-ai/jiuwenswarm/blob/develop/docs/en/Modes.md).
-
-By default, tools ask for approval before they run. If you would rather not confirm every step, adjust the policy in [Tool Permissions & Security](https://github.com/openJiuwen-ai/jiuwenswarm/blob/develop/docs/en/ToolPermissionsSecurity.md).
-
-> For detailed operation guide, see: [Quick Start](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/en/Quickstart.md)
-
-## Channels
-
-Enable a channel from the **Web UI**, or in `config.yaml` with `enabled: true` and the credentials for that platform, and you can talk to the same agent from an app you already have open.
-
-| Region        | Channels                                                                                                                                                                                                                                                   |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| China         | [Xiaoyi](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/en/ChinaChannels.md#xiaoyi), [Feishu](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/en/ChinaChannels.md#feishu-lark), [DingTalk](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/en/ChinaChannels.md#dingtalk), [WeCom](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/en/ChinaChannels.md#wecom-wechat-work), [Personal WeChat](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/en/ChinaChannels.md#personal-wechat) |
-| International | [Telegram](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/en/InternationalChannels.md#telegram), [Discord](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/en/InternationalChannels.md#discord), [Slack](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/en/InternationalChannels.md#slack), [WhatsApp](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/en/InternationalChannels.md#whatsapp)                                         |
-
-Capabilities differ per platform. Xiaoyi and WhatsApp are private chat only; Feishu, WeCom, DingTalk, Telegram, Discord, and Slack also work in groups, usually by @mentioning the bot. Feishu and WeCom additionally support the Digital Avatar feature. See [Channels](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/en/Channels.md).
-
-
-
-## Documentation
-
-Full index: [Documentation](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/README_EN.md)
-
-- Install and first run: [Install Guide](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/en/InstallGuide.md) · [Quick Start](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/en/Quickstart.md)
-- The Web UI layout: [Page Overview](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/en/Page-Overview.md)
-- Configure providers: [Configuration](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/en/Configuration.md)
-- Build and evolve capabilities: [Skills](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/en/Skills.md) · [Skill Self-Evolution](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/en/SkillSelfEvolution.md)
-- Multi-agent and cluster: [Agent Team](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/en/AgentTeam.md) · [Team Organization](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/en/TeamOrganization.md) · [Distributed Team](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/en/DistributedTeam.md)
-- Memory: [Memory](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/en/Memory.md) · [Task Memory](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/en/TaskMemory.md) · [Coding Memory](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/en/CodingMemory.md)
-- Automation: [Scheduled Tasks](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/en/ScheduledTasks.md)
-- Terminal: [Quick Start (TUI)](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/en/Quickstart_tui.md) · [Slash Commands](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/en/SlashCommands.md) · [SwarmFlow (TUI)](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/en/TUISwarmFlowGuide.md)
-- Extend and integrate: [MCP Configuration](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/en/MCPConfiguration.md) · [A2A](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/en/A2A.md) · [E2A Protocol](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/en/E2A-protocol.md)
-
-## Latest Updates
-
-- **2026-08-06** — `v0.2.4.beta3`  Focuses on cutting cold-start latency in the Agent instance launch path.
-- **2026-07-28** — `v0.2.4.beta2` Improves the scheduling mechanism for tasks and refines front-end interaction logic.
-- **2026-07-24** — `v0.2.4.beta1` Builds out the Code work-mode system and its front-end support: workspace selection and switching, and code-diff display.
-- **2026-07-14** — `v0.2.3` The collaboration capabilities in cluster mode have been enhanced, with new features such as browser sub-agent isolation and support for online sessions within the same session; image attachments and multimodal conversations; Skill-Omni turns visual knowledge into reusable multimodal Skills, with a usage-experience loop improving skill dispatch; new TUI commands (/keybindings, /simplify, /review, /security-review, /btw); stability fixes..
-
-Full notes for every version are on [GitHub Releases](https://github.com/openJiuwen-ai/jiuwenswarm/releases).
-
-## FAQ
-
-For solutions to common issues, see: [FAQ](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/en/FAQ.md).
-
-## Contributing
-
-We welcome developers to contribute to JiuwenSwarm. You can contribute in the following ways:
-
-- Report bugs, feature requests, or usage issues: [Issues](https://github.com/openJiuwen-ai/jiuwenswarm/issues)
-- Submit code, documentation, or examples: [Pull Requests](https://github.com/openJiuwen-ai/jiuwenswarm/pulls)
-- Share Skills: [Swarm Skills Hub](https://swarmskills.openjiuwen.com/)
-
-Read the [Contributing Guide](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/docs/en/Contributing.md) first for the debugging workflow, code style, and commit conventions. The contribution map is on the [openJiuwen contribution page](https://openjiuwen.com/en/contribute).
-
-### Contributors
-
-Thanks to all developers who have contributed to JiuwenSwarm: [View Contributor List](https://github.com/openJiuwen-ai/jiuwenswarm/graphs/contributors)
-
-## Community
-
-| Channel          | Purpose                                                      | Link                                                          |
-| ---------------- | ------------------------------------------------------------ | ------------------------------------------------------------- |
-| Website          | Product info, updates, and ecosystem                         | [Visit Website](https://openjiuwen.com/en/)                   |
-| SIG              | Technical roadmap, engineering practices, ecosystem building | [Join SIG](https://openjiuwen.com/en/community/sig-center)    |
-| Swarm Skills Hub | Browse, publish, and reuse JiuwenSwarm Skills                | [Visit Swarm Skills Hub](https://swarmskills.openjiuwen.com/) |
-
-## License
-
-This project is licensed under [Apache License 2.0](https://gitcode.com/openJiuwen/jiuwenswarm/blob/releases/0.2.9/LICENSE).
-
-This product serves solely as a workflow orchestration tool and does not embed any AI model capabilities. When users integrate AI models for specific business scenarios, they shall bear full responsibility for compliance obligations under the EU AI Act and other relevant regulatory frameworks.
-
-
-</details>
+[本轮独立版验收与高保真对照](docs/aidc/review/standalone/README.md)

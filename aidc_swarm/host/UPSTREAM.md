@@ -1,0 +1,69 @@
+# 员工宿主来源
+
+复制基线为 [WorkSwarm 453dce3054babf7f3a7000c8e57e068de01d8d2e](https://github.com/openJiuwen-ai/jiuwenswarm/tree/453dce3054babf7f3a7000c8e57e068de01d8d2e)。原许可证 Apache-2.0 与原文件声明一并保留。产品通过 openjiuwen 0.1.21 创建执行实例。
+
+| 当前路径 | 来源、用途与本地差异 |
+| --- | --- |
+| 本目录下的模块及 ports | 上游 jiuwenswarm/server/jiuwenmate 下的同名文件；policy.py 为本站实现。保留持久员工、会话队列、恢复与权限回调的实现及必要构造依赖。 |
+| support 下的同名目录 | 来自上游 jiuwenswarm 下对应路径。保留宿主需要的符号和必要的模块初始化。该目录不提供通用 WorkSwarm 服务入口。 |
+| agent_manager、execution_driver、session_scheduler | 新增从外部注入的任务工具准备钩子与每位员工的并发策略。调度器仍负责队列、同会话串行、限流与恢复。 |
+| resource_assembly、service、lark_cli_runtime | Skill 和知识的来源由 AIDC 提供；MCP 的取证范围由案件授权。此构建不从上游市场安装办公室命令行包。 |
+| support/common/config、utils | 站点的路径、模型目录与策略由产品提供；兼容原站点的数据路径。 |
+
+## 函数内导入的处理
+
+下表按用途归类。后面的清单按原始文件逐条列出导入调用点，包括直接宿主和依赖连带入的模块。源码数量随统计口径变化，验收基于真实调用。
+
+| 上游延迟依赖 | 本产品的选择与验证方式 |
+| --- | --- |
+| 自动权限配置、审阅器、中断拦截器 | 保留三条入口及支持代码；每次执行使用已发布的策略。运维默认策略放行指定只读工具，越权仍由站点权限及宿主拦截。 |
+| 扩展模板查询 | 使用 AIDC 的员工定义和持久版本；不查应用市场。 |
+| 安装状态、安装器、安装端口 | 此发行不安装飞书 CLI 或市场扩展。独立网关通过 agent-gateway 提供受支持的渠道。 |
+| 默认模型、模型目录和推理参数 | 模型由本站密钥库提供；保留 Agent Core 的模型解析。浏览器保存、探测、启用、员工发布链路有回归。 |
+| 分词器与上下文 | 保留启动和历史读取路径；可选分词资源按宿主规则选取。 |
+| 全局配置及目录 | 替换全局 YAML 依赖，保留旧数据卷和租户作用域的读取。 |
+| MCP 状态、凭据、Skill/知识目录 | 资源从本站目录冻结到员工版本。现场 tool 由 AIDC 注入，以工单和资源绑定限制读取和处置。 |
+| 下载令牌、群聊配置和 IM 锁 | 仍由部分上游构造路径引用。保留支持代码并在能真正投递时才报告送达；首版微信走独立适配器。 |
+
+升级时先在上游提交上查同名文件，再逐个审查被替换的导入和钩子；最后运行版本冻结、正式模型派工、权限、渠道、断电恢复和浏览器回归。
+
+### 原始宿主函数内引用
+
+| 文件 | 函数 | 原依赖 |
+| --- | --- | --- |
+| `agent_manager.py` | `_file_view` | `jiuwenswarm.common.file_download_token` |
+| `dingtalk_group_events.py` | `handle_group_change` | `jiuwenswarm.common.config` |
+| `dingtalk_group_events.py` | `handle_group_change` | `jiuwenswarm.common.im_binding_lock` |
+| `dingtalk_inbound.py` | `_handle` | `jiuwenswarm.common.im_binding_lock` |
+| `dingtalk_inbound.py` | `_handle_bound_event` | `jiuwenswarm.common.config` |
+| `dingtalk_inbound.py` | `configured_dingtalk_bindings` | `jiuwenswarm.common.config` |
+| `execution_driver.py` | `_prepare_runtime_spec` | `jiuwenswarm.server.aidc.runtime` |
+| `feishu_group_fanout.py` | `_query_feishu_members` | `jiuwenswarm.common.config` |
+| `feishu_group_fanout.py` | `configured_feishu_bindings` | `jiuwenswarm.common.config` |
+| `lark_cli_runtime.py` | `__init__` | `jiuwenswarm.common.config` |
+| `lark_cli_runtime.py` | `_acquire_package` | `jiuwenswarm.server.runtime.marketplace.hub_asset_installer` |
+| `lark_cli_runtime.py` | `_acquire_package` | `jiuwenswarm.server.runtime.marketplace.hub_asset_port` |
+| `lark_cli_runtime.py` | `_acquire_package` | `jiuwenswarm.server.runtime.marketplace.hub_install_state` |
+| `output_files.py` | `list_artifacts` | `jiuwenswarm.common.file_download_token` |
+| `permission_runtime.py` | `build` | `jiuwenswarm.agents.harness.common.rails.permissions.auto_config` |
+| `permission_runtime.py` | `build` | `jiuwenswarm.agents.harness.common.rails.permissions.auto_reviewer` |
+| `permission_runtime.py` | `build` | `jiuwenswarm.agents.harness.common.rails.permissions.permission_interrupt_rail` |
+| `resource_assembly.py` | `_agent_template_roots` | `jiuwenswarm.common.utils` |
+| `resource_assembly.py` | `_connector_configs` | `jiuwenswarm.common.mcp_config` |
+| `resource_assembly.py` | `_connector_skills` | `jiuwenswarm.server.runtime.mcp.state_store` |
+| `resource_assembly.py` | `_installed_hub_package_id` | `jiuwenswarm.server.runtime.marketplace.hub_install_state` |
+| `resource_assembly.py` | `_plugin_packages_root` | `jiuwenswarm.common.utils` |
+| `resource_assembly.py` | `_plugin_records` | `jiuwenswarm.common.utils` |
+| `resource_assembly.py` | `_skill_roots` | `jiuwenswarm.common.utils` |
+| `resource_assembly.py` | `connector` | `jiuwenswarm.server.runtime.mcp.credential` |
+| `resource_assembly.py` | `connector` | `jiuwenswarm.server.runtime.mcp.state_store` |
+| `service.py` | `__init__` | `jiuwenswarm.common.config` |
+| `service.py` | `_catalog` | `jiuwenswarm.runtime.model_catalog` |
+| `service.py` | `_permission_snapshot` | `jiuwenswarm.agents.harness.common.rails.permissions.auto_config` |
+| `service.py` | `_permission_snapshot` | `jiuwenswarm.common.config` |
+| `service.py` | `default_data_dir` | `jiuwenswarm.common.utils` |
+| `service.py` | `formal_context_engine` | `jiuwenswarm.server.runtime.tokenizer_service` |
+| `service.py` | `resolve` | `jiuwenswarm.common.reasoning_injector` |
+| `service.py` | `resolve` | `jiuwenswarm.runtime.model_catalog` |
+| `service.py` | `show_agent_template` | `jiuwenswarm.server.runtime.extension_package_manager` |
+| `welink_inbound.py` | `_welink_section` | `jiuwenswarm.common.config` |
