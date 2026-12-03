@@ -1,20 +1,20 @@
 # AIDC Swarm 运维工作台
 
-从相同上游源码树 453dce3054babf7f3a7000c8e57e068de01d8d2e 导入 WorkSwarm 0.2.9。Agent Core 使用锁定的 Python 包 openjiuwen 0.1.21。现有宿主模块保留 jiuwenswarm 导入路径，产品组合在 server/aidc，前端在 channels/web/frontend/src/features/aidc。
+当前发行包是 aidc-swarm，员工宿主从 WorkSwarm 引入，运维能力由 aidc_swarm 组合。进入「设置」可以切换模型、渠道和站点。本文中的既有演练数据有其各自的版本和环境。
+
+案件工具的授权方式、真实模型收到的清单和可重跑的升级验收见[案件工具权限与验收](case-tool-permissions.md)。
 
 ## 本机运行
 
 在仓库根目录准备一个独立目录保存模型、员工、身份和工单。首次初始化后请保留这个目录。以下入口默认只监听回环地址。
 
 ```sh
-uv sync --frozen --python 3.11
-(cd jiuwenswarm/channels/web/frontend && npm ci && npm run build:aidc)
-export JIUWENSWARM_DATA_DIR="$HOME/.local/share/aidc-swarm"
-export AIDC_IDENTITIES_FILE="$JIUWENSWARM_DATA_DIR/identities.json"
-python3 deploy/aidc/bootstrap.py "$JIUWENSWARM_DATA_DIR"
+(cd web && npm ci && npm run build)
+uv sync --frozen --extra test --python 3.11
+export AIDC_DATA_DIR="$HOME/.local/share/aidc-swarm"
 export AIDC_MODEL_HOSTS="your-model-host"
-umask 077
-.venv/bin/uvicorn jiuwenswarm.server.aidc.app:create_app --factory --host 127.0.0.1 --port 18853 --no-access-log
+uv run aidc-swarm init
+uv run aidc-swarm serve --port 18853
 ```
 
 打开 http://127.0.0.1:18853 。在本机身份文件找到 admin 的 token 输入登录框。在「模型与凭据」填写实际使用的兼容端点、模型和密钥，测试一轮真实工具调用后设为默认。新建员工时会冻结当时的模型。也可由部署注入 AIDC_MODEL、AIDC_MODEL_URL、AIDC_MODEL_KEY 作为初始默认配置。外部网关、TLS、身份生命周期和备份需要在目标环境单独配置；请限制实例数据目录的读取权限。站点模型配置使用独立密钥加密；WorkSwarm 持有运行所需的已发布模型快照，整个数据卷须作为敏感数据保护。
@@ -27,7 +27,7 @@ umask 077
 
 版本记录和去除凭据的运行标识在 g0-run.json。输入是一份合成的存储慢读工单。两个员工分别读取了同一份工单的原始材料，证据来源是人工输入。此记录用于验证真实模型决策、宿主派工、两个独立执行和回投总控。外部监控取证、生产动作、故障恢复、微信真机及试点放行各自需要独立验收。
 
-在独立验收站点设置 AIDC_E2E_URL 与 AIDC_E2E_ADMIN_TOKEN 后，运行 `uv run pytest tests/integration_tests/aidc/test_live_dispatch.py`。它会创建真实员工和真实案件，并对照两份原生工具执行记录及总控的后续轮次。日常回归运行 `uv run pytest --asyncio-mode=auto tests/unit_tests/server/aidc tests/integration_tests/jiuwenmate/test_web_real_core.py`。
+在独立验收站点设置 AIDC_E2E_URL 与 AIDC_E2E_ADMIN_TOKEN 后，运行 `uv run pytest tests/integration/test_live_dispatch.py`。它会创建真实员工和真实案件，并对照两份原生工具执行记录及总控的后续轮次。日常回归运行 `uv run pytest --asyncio-mode=auto tests/unit_tests/server/aidc tests/integration_tests/jiuwenmate/test_web_real_core.py`。
 
 ## 现场连接与处置
 
@@ -46,11 +46,11 @@ umask 077
 ## 微信网关
 
 1. 在站点身份文件为个人微信或企业微信网关配置独立的 wechat 或 wecom 身份。在 Web 打开「站点接入 → 消息渠道」，将外部账号绑定到站点成员。默认只发送办理通知。勾选「在该私聊回送本案总控的共享答复」后，该账号还会收到总控最后一次共享答复的前 1200 个字符。
-2. 在独立网关进程设置 AIDC_SITE_URL、AIDC_CHANNEL、AIDC_GATEWAY_TOKEN。个人微信指定 AIDC_WECHAT_CREDENTIAL_FILE，企业微信提供 AIDC_WECOM_BOT_ID 和 AIDC_WECOM_SECRET。运行 `python -m jiuwenswarm.server.aidc.gateway`，由设备持有人按原生适配器的登录流程授权。AIDC_GATEWAY_STATE_DIR 可指向持久卷；默认目录为 ~/.local/share/aidc-swarm/gateways，按站点地址和渠道分别保存私有配置。渠道页面显示最近一次网关心跳和适配器就绪状态。
+2. 在独立网关进程设置 AIDC_SITE_URL、AIDC_CHANNEL、AIDC_GATEWAY_TOKEN。个人微信指定 AIDC_WECHAT_CREDENTIAL_FILE，企业微信提供 AIDC_WECOM_BOT_ID 和 AIDC_WECOM_SECRET。运行 `aidc-swarm gateway`，由设备持有人按原生适配器的登录流程授权。AIDC_GATEWAY_STATE_DIR 可指向持久卷；默认目录为 ~/.local/share/aidc-swarm/gateways，按站点地址和渠道分别保存私有配置。渠道页面显示最近一次网关心跳和适配器就绪状态。
 3. 在已绑定的私聊发送「案号 问题」。拥有该案编辑权的成员可以继续原会话。站点保存待回信记录，加密保存原会话路由。网关可在员工办理期间退出。恢复后，它等待本轮委派和总控回报全部结束，重新核对成员和权限，再领取回信。解除绑定会取消尚未领取的回信。领取后若发送结果未知，值班人从 Web 核查。
 4. 打开原工单，右侧 HyperAgent 会话和执行时间线都显示办理状态。看到「适配器已返回，收件人尚未确认」时，站点只知道平台调用已经返回。由原账号在原私聊复制回复末尾的确认指令，Web 才显示「原私聊收件人已确认收到」。确认消息不会再次触发员工办理。
 
-[渠道重启实测记录](channel-recovery-run.json)包含一次真实 WorkSwarm 委派、员工取证、回投和唯一出站请求。可运行 `python tests/integration_tests/aidc/check_channel_recovery.py` 复演。三个进程分别收信、回信和确认，个人微信适配器使用本机 iLink 测试端点；企业微信的集成测试核到原生适配器调用 SDK 的收件人参数。两项使用测试身份，正式送达待授权设备验证。
+[渠道重启实测记录](channel-recovery-run.json)包含一次真实 WorkSwarm 委派、员工取证、回投和唯一出站请求。可运行 `python tests/integration/check_channel_recovery.py` 复演。三个进程分别收信、回信和确认，个人微信适配器使用本机 iLink 测试端点；企业微信的集成测试核到原生适配器调用 SDK 的收件人参数。两项使用测试身份，正式送达待授权设备验证。
 
 专用实例可以在停止服务后使用 deploy/aidc/snapshot.py backup 数据目录 新备份目录，restore 备份目录 新数据目录。工具会验证文件清单、文件哈希和 SQLite 完整性；不覆盖已有数据。备份包含模型、凭据和员工私有数据，需要与在线卷相同的访问保护和加密存储。站点 RPO/RTO 由实际数据规模和运维基础设施测量。
 
@@ -62,7 +62,7 @@ Prometheus Alertmanager 的 webhook_configs 可以直接发送标准 v4 通知�
 
 工单展开「值班与交接」可认领告警、向指定成员交班，或由负责人接管现场。接管成功会撤销该案所有现场 Edit 并拦住尚未下发的指令；已经下发的动作继续查回执。恢复审批处置后，值班人须重新打开 Edit。
 
-在 Lima 使用隔离的 Docker 网络实测 Prometheus 3.4.1 规则触发、Alertmanager 0.28.1 通知与同案恢复消息；运行标识见 [alertmanager-run.json](alertmanager-run.json)。复演可在已构建产品镜像的 Linux Docker 主机运行 python3 tests/integration_tests/aidc/check_alertmanager.py。该检查采用可控的 Prometheus 表达式，结束时清理测试容器、卷与专用网络。它单独验证监控消息传输，云端 vLLM 演练的告警由专用测试探针发送。
+在 Lima 使用隔离的 Docker 网络实测 Prometheus 3.4.1 规则触发、Alertmanager 0.28.1 通知与同案恢复消息；运行标识见 [alertmanager-run.json](alertmanager-run.json)。复演可在已构建产品镜像的 Linux Docker 主机运行 python3 tests/integration/check_alertmanager.py。该检查采用可控的 Prometheus 表达式，结束时清理测试容器、卷与专用网络。它单独验证监控消息传输，云端 vLLM 演练的告警由专用测试探针发送。
 
 ### 现场返回“结果未知”时如何接班
 
@@ -121,7 +121,7 @@ An authenticated Alertmanager source and an exact label match select fixed site 
 在已有产品镜像的实验 VM 上运行以下命令。脚本会拉起临时实例、生成本次日志标记，在同一张工单上核对触发、取证和告警消退，最后清理本次容器、卷与网络。带 --evidence-dir 时，会在指定目录按新工单号保存原始 Markdown 报告、宿主轨迹和验收摘要。
 
 ```sh
-python3 tests/integration_tests/aidc/check_alertmanager.py --observability --evidence-dir ./aidc-acceptance
+python3 tests/integration/check_alertmanager.py --observability --evidence-dir ./aidc-acceptance
 ```
 
 这个用例运行真实的 Grafana、Grafana MCP、Prometheus、Loki、Alertmanager 和员工宿主。为稳定地复测数据路径，实验模型固定选择一次派工和两次读工具。判定依据为指定对象的 Prometheus 数值、Loki 中本轮唯一的日志行、另一对象日志的排除、两条 MCP 回执和宿主的工具完成事件。原始模型自主派工另外见 g0-run.json。Grafana 与 MCP 使用站点独立身份的方式及部署参数参见[官方 MCP 项目](https://github.com/grafana/mcp-grafana)。
@@ -137,7 +137,7 @@ python3 tests/integration_tests/aidc/check_alertmanager.py --observability --evi
 在有两个已构建镜像的独立 Linux Docker 主机，以有权运行 Docker 并为临时数据设置 UID 的身份执行：
 
 ```sh
-python3 tests/integration_tests/aidc/check_site_recovery.py \
+python3 tests/integration/check_site_recovery.py \
   --image aidc-swarm-console:latest --prior-image aidc-swarm-rollback-test:cad6922
 ```
 
@@ -167,7 +167,7 @@ In a worker's turn, compare the resources available to its frozen release with s
 
 站点收到受限结果时，将原件和共享回执在同一事务中落盘。员工工具结果、共享聊天和报告只得到所选字段；原件下载按当前案件访问权及身份的具体 grant 再次授权。现场验证器仍可在服务端按预先发布的验收条件核对原始业务回执。原件授权对新采集的受限记录生效。部署时需要同时检查历史工单、外部 MCP 日志和备份的保留范围。
 
-[真实 Loki 原件撤权演练](source-grant-run.json) 在独立容器中运行 Prometheus、Alertmanager、Grafana、Loki、Grafana MCP 与 WorkSwarm。只将卷名放入工单，实际日志行保存在原件；授权人下载后核对摘要。撤掉原件 grant 后，同一身份可读报告，原下载地址返回 403。复跑命令为 `python3 tests/integration_tests/aidc/check_alertmanager.py --protected-log`。
+[真实 Loki 原件撤权演练](source-grant-run.json) 在独立容器中运行 Prometheus、Alertmanager、Grafana、Loki、Grafana MCP 与 WorkSwarm。只将卷名放入工单，实际日志行保存在原件；授权人下载后核对摘要。撤掉原件 grant 后，同一身份可读报告，原下载地址返回 403。复跑命令为 `python3 tests/integration/check_alertmanager.py --protected-log`。
 
 Protected source operations publish only approved scalar fields to the worker and the shared case. The immutable original requires both current case access and the specific source grant on each download. Enabling a grant applies to newly collected evidence.
 
@@ -195,7 +195,7 @@ Administrators can publish revised specialist roles or remove them from new assi
 
 ```sh
 for procedure in self-contained site-specific receipt-checklist; do
-  .venv/bin/python tests/integration_tests/aidc/check_experience_contrast.py \
+  .venv/bin/python tests/integration/check_experience_contrast.py \
     --local-model "$LOCAL_MODEL_NAME" --endpoint "$LOCAL_MODEL_ENDPOINT" \
     --procedure "$procedure" > "$procedure.json"
 done
@@ -221,9 +221,13 @@ The local comparison uses fresh conversations and published employee versions. I
 
 动作模板的 `decision` 支持 `basis/prerequisite/benefit/cost/inaction/risk/rollback`。有候选但没有执行器时，配置 `unavailable_reason`，页面展示缺少的能力，服务端也会拒绝提案。为独立复验设置单独的员工及读绑定，例如 `"after_action":{"server":"cooling","binding":"spare-pump"}`。生产批准、MCP 执行、独立业务复验分别留痕。来源可以通过 `scene_fields` 显式映射 site、object、signal、value、sampled_at 等共享字段；`observation_check` 可校验 site、object 和 max_age_seconds。不匹配的值保留缺口，不能据此结案。
 
+## 从聊天处理值班决策
+
+在工单右侧沿时间顺序查看提案、审批、执行回执、交接与独立复验。点击「查看记录」可打开本案对应的原始事件；待审批提案还可点「处理方案」。审批人可以填写理由退回，总控在本案接到一条补查消息。提案从登记起有效 15 分钟，过期或退回后必须填写新核实的现场情况、生成新提案并重新批准。结果未知时继续按原动作编号核查。升级前的待批提案沿用原登记时间。
+
 ## 排班与消息渠道
 
-在「站点接入 → 值班与通知」发布时段、等级、主班、备班和认领期限。指定等级优先于通配班次。停止班次只影响以后收到的新告警。新告警和通知共用一个事务，认领或关闭会停止尚未触发的升级。主班、备班要有本站协作资格；值班权限不包含生产动作批准。
+在「站点接入 → 值班与通知」发布时段、等级、主班、备班和认领期限。指定等级优先于通配班次。停止班次只影响以后收到的新告警。无匹配班次时，按「无人排班时通知」选择的负责人和备班发出通知。未配置时，按成员 ID 排序选本站可用管理员兜底；只有一位管理员时没有第二接收人。设置页显示实际接收人，建议启用值班前指定两人和超时。未配置外部渠道时通知进入站内收件箱。新告警和通知共用一个事务，认领或关闭会停止尚未触发的升级。主班、备班要有本站协作资格；值班权限不包含生产动作批准。
 
 通知先写入个人值班收件箱。若设置 `AIDC_NOTIFICATION_ROUTES_FILE`，格式为 `{"站点ID":{"成员ID":"https://站点通知接收器/路径"}}`，将案号、通知阶段和唯一通知号发送给该接收器。无独立通知路由时，若值班人与唯一企业微信账号绑定，在线企业微信网关会领取通知并主动私发；没有唯一映射时保留站内通知。平台受理、结果不明和本人认领分别记录，结果不明要核查原编号。
 
@@ -235,3 +239,5 @@ The local comparison uses fresh conversations and published employee versions. I
 ### 有任务运行时升级
 
 计划升级前，管理员在派工设置暂停接收新任务进入执行，待在途数量归零后再换镜像，启动后恢复原派工策略。期间收到的告警和员工回报保存在队列。进程收到 SIGTERM 后会继续等待已经开始执行的员工，默认等待 60 秒，可用 AIDC_DRAIN_SECONDS 调整。Compose 留出 90 秒停机时间，调整等待时应同步调整容器期限。超过期限或遭到强杀时，值班人应核对工单里的员工终态及外部动作回执，再继续调查。回执未知的写操作应按原编号核查。
+
+[从空白站点接入 Kubernetes 实验现场](customer-site.md)记录首次接入、告警触发、授权动作和独立推理复验的操作路径。

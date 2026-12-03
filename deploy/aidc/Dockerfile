@@ -1,13 +1,16 @@
-ARG WORKSWARM_IMAGE=workswarm-lima:0.2.9
-FROM ${WORKSWARM_IMAGE}
-USER root
-WORKDIR /opt/aidc
-COPY jiuwenswarm /opt/aidc/jiuwenswarm
-COPY deploy/aidc/bootstrap.py deploy/aidc/snapshot.py /opt/aidc/
-COPY deploy/aidc/ui /opt/aidc/jiuwenswarm/server/aidc/assets
-RUN python -c "import importlib.metadata as m; assert m.version('openjiuwen') == '0.1.21' and m.version('openjiuwen-agent-gateway') == '0.1.0'" && mkdir -p /data && chown app:app /data && chmod 700 /data
+FROM python:3.11-slim-bookworm
+WORKDIR /build
+COPY deploy/aidc/requirements.lock /build/requirements.lock
+RUN pip install --no-cache-dir -r requirements.lock
+COPY pyproject.toml setup.py README.md LICENSE OPEN_SOURCE_SOFTWARE_NOTICE.md ./
+COPY aidc_swarm aidc_swarm
+RUN test -s aidc_swarm/api/assets/console.js && test -s aidc_swarm/api/assets/console.css
+RUN pip install --no-cache-dir --no-build-isolation --no-deps . && useradd -m -u 1000 app && install -d -o app -g app -m 700 /data
+# Old approved stdio bindings name this interpreter in their signed configuration.
+RUN mkdir -p /opt/workswarm/venv/bin && ln -s /usr/local/bin/python /opt/workswarm/venv/bin/python
+COPY deploy/aidc/snapshot.py deploy/aidc/bootstrap.py /opt/aidc/
 USER app
 WORKDIR /data
-ENV PYTHONPATH=/opt/aidc JIUWENSWARM_DATA_DIR=/data AIDC_IDENTITIES_FILE=/data/identities.json
+ENV AIDC_DATA_DIR=/data AIDC_IDENTITIES_FILE=/data/identities.json
 EXPOSE 8080
-ENTRYPOINT ["python","-m","uvicorn","jiuwenswarm.server.aidc.app:create_app","--factory","--no-access-log","--host","0.0.0.0","--port","8080"]
+ENTRYPOINT ["aidc-swarm","serve","--host","0.0.0.0"]

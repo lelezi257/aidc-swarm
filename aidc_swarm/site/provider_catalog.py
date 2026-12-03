@@ -1,0 +1,104 @@
+"""Publish reviewed versions of operator-provisioned transports. Never accept commands from browsers."""
+from contextlib import closing
+from copy import deepcopy
+import hashlib
+import json
+from aidc_swarm.config import deployment_path
+import os
+from pathlib import Path
+import sqlite3
+
+
+def catalog(tenant):
+    location = deployment_path("catalog")
+    return json.loads(Path(location).read_text()).get(tenant,{}) if location else {}
+
+
+def digest(config):
+    return hashlib.sha256(json.dumps(config, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def initialize(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS provider_publications(
+        tenant TEXT,name TEXT,version TEXT NOT NULL,revision INTEGER NOT NULL,active INTEGER NOT NULL,
+        actor TEXT NOT NULL,PRIMARY KEY(tenant,name))""")
+    db.execute("""CREATE TABLE IF NOT EXISTS provider_history(
+        tenant TEXT,name TEXT,version TEXT,revision INTEGER,active INTEGER,actor TEXT,at TEXT DEFAULT CURRENT_TIMESTAMP)""")
+
+    for table in ("provider_publications", "provider_history"):
+        columns = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
+        if "assignments" not in columns:
+            db.execute(f"ALTER TABLE {table} ADD COLUMN assignments TEXT NOT NULL DEFAULT '{{}}'")
+
+
+def employee_slots(config):
+    return {slot for kind in ("reads", "actions") for entry in config.get(kind, [])
+            for owner in (entry, entry.get("verification", {})) for slot in owner.get("employee_slots", [])}
+
+
+def resolve_assignments(config, assignments):
+    slots_to_assign = employee_slots(config)
+    if set(assignments) != slots_to_assign:
+        raise ValueError("请为每个现场角色选择一位员工")
+    resolved = deepcopy(config)
+    for kind in ("reads", "actions"):
+        for entry in resolved.get(kind, []):
+            for owner in (entry, entry.get("verification", {})):
+                slots = owner.pop("employee_slots", [])
+                if slots:
+                    owner["employees"] = sorted(set(owner.get("employees", [])) | {assignments[slot] for slot in slots})
+            if slots_to_assign and set(entry.get("employees", [])) & set(entry.get("verification", {}).get("employees", [])):
+                raise ValueError("操作申请人与独立复验员必须由不同员工担任")
+    return resolved
+
+
+def states(path,tenant):
+    if not path or not path.exists():
+        return {}
+    with closing(sqlite3.connect(path)) as db:
+        db.row_factory=sqlite3.Row
+        return {r["name"]:dict(r) for r in db.execute("SELECT * FROM provider_publications WHERE tenant=?",(tenant,))}
+
+
+def services(path,tenant,base):
+    candidates=catalog(tenant)
+    if not candidates:
+        return base
+    published=states(path,tenant)
+    for name,config in candidates.items():
+        if name in base:
+            continue
+        state=published.get(name)
+        if state and state["active"] and state["version"]==digest(config):
+            base[name]=resolve_assignments(config, json.loads(state["assignments"]))
+    return base
+
+
+def overview(path,tenant,base):
+    entries=catalog(tenant)
+    published=states(path,tenant)
+    return [{"name":name,"version":digest(c),"revision":published.get(name,{}).get("revision",0),
+             "active":published.get(name,{}).get("active",False) and published[name]["version"]==digest(c),
+             "occupied":name in base,"transport":c["transport"], "employee_slots":sorted(employee_slots(c)),
+             "assignments":json.loads(published.get(name,{}).get("assignments","{}")),
+             "operations":[{"kind":kind,"id":e["id"],"method":e["method"],"scope":e.get("scope"),"employees":e.get("employees",[]),"employee_slots":e.get("employee_slots",[])}
+                           for kind in ("reads","actions") for e in c.get(kind,[])]} for name,c in entries.items()]
+
+
+def publish(path,tenant,name,actor,version,revision,active,base,assignments=None):
+    config=catalog(tenant).get(name)
+    if not config or name in base or digest(config)!=version:
+        raise ValueError("供应方目录已更改或已有同名服务，请重新审阅")
+    assignments = assignments or {}
+    if active:
+        resolve_assignments(config, assignments)
+    with closing(sqlite3.connect(path,timeout=10)) as db,db:
+        db.execute("BEGIN IMMEDIATE")
+        row=db.execute("SELECT revision FROM provider_publications WHERE tenant=? AND name=?",(tenant,name)).fetchone()
+        if (row[0] if row else 0)!=revision:
+            raise ValueError("该版本已被其他管理员修改")
+        values=(tenant,name,version,revision+1,int(active),actor)
+        db.execute("INSERT OR REPLACE INTO provider_publications(tenant,name,version,revision,active,actor,assignments) "
+                   "VALUES(?,?,?,?,?,?,?)", (*values, json.dumps(assignments, sort_keys=True)))
+        db.execute("INSERT INTO provider_history(tenant,name,version,revision,active,actor,assignments) VALUES(?,?,?,?,?,?,?)",
+                   (*values, json.dumps(assignments, sort_keys=True)))

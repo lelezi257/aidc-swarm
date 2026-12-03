@@ -1,0 +1,267 @@
+{
+  "baseline_commit": "92aa8e7",
+  "review_image": "sha256:2693d7c66ed6f9452556324f8e216b1c82ad6c1826331905c81555f5d71205ab",
+  "external_model_wire": {
+    "model": "DeepSeek-V4.1-Flash-1017",
+    "binding": "no documents or site grants; same incident on both versions",
+    "transport": "forwarded request tool arrays unchanged; only permitted baseline response tool calls were executed",
+    "actual_request_tools": {
+      "before": {
+        "chief": [
+          "bash",
+          "delegate_task",
+          "edit_file",
+          "fetch_webpage",
+          "list_files",
+          "read_execution_record",
+          "read_file",
+          "search_group_messages",
+          "search_session_history",
+          "share_file",
+          "write_file"
+        ],
+        "worker": [
+          "bash",
+          "edit_file",
+          "fetch_webpage",
+          "list_files",
+          "read_case_input",
+          "read_execution_record",
+          "read_file",
+          "search_group_messages",
+          "search_session_history",
+          "share_file",
+          "write_file"
+        ]
+      },
+      "after": {
+        "chief": [
+          "delegate_task"
+        ],
+        "worker": [
+          "deliver_case_attachment",
+          "read_case_input"
+        ]
+      }
+    }
+  },
+  "upgrade_with_real_adx_and_browser": {
+    "case": "OPS-3b5caf699a524ddca927f58b5613e362",
+    "tools_on_model_requests": {
+      "baseline/chief": [
+        [
+          "bash",
+          "delegate_task",
+          "edit_file",
+          "fetch_webpage",
+          "list_files",
+          "read_execution_record",
+          "read_file",
+          "search_group_messages",
+          "search_session_history",
+          "share_file",
+          "write_file"
+        ]
+      ],
+      "baseline/baseline-worker": [
+        [
+          "bash",
+          "edit_file",
+          "fetch_webpage",
+          "list_files",
+          "read_case_input",
+          "read_execution_record",
+          "read_file",
+          "search_group_messages",
+          "search_session_history",
+          "share_file",
+          "skill_tool",
+          "write_file"
+        ]
+      ],
+      "operate/chief": [
+        [
+          "delegate_task"
+        ]
+      ],
+      "operate/operate-worker": [
+        [
+          "deliver_case_attachment",
+          "read_case_experience",
+          "read_case_input",
+          "request_sandbox_command"
+        ]
+      ],
+      "verify/chief": [
+        [
+          "delegate_task"
+        ]
+      ],
+      "verify/verify-worker": [
+        [
+          "deliver_case_attachment",
+          "read_case_input",
+          "read_site_evidence"
+        ]
+      ],
+      "archive/chief": [
+        [
+          "read_case_input"
+        ]
+      ],
+      "archive-restart/chief": [
+        [
+          "read_case_input"
+        ]
+      ],
+      "unbound/chief": [
+        [
+          "delegate_task"
+        ]
+      ],
+      "unbound/unbound-worker": [
+        [
+          "deliver_case_attachment",
+          "read_case_experience",
+          "read_case_input"
+        ]
+      ]
+    },
+    "legacy_fingerprints_unchanged": 2,
+    "experience_reads": [
+      "skill-check-c874bc29e99f2e67-56787f61fe206f74",
+      "memory-check-c874bc29e99f2e67-f7769f579cef7e30.md"
+    ],
+    "environment": "default-aidc-tools-820193131c",
+    "marker": "ADX-a6e012aa4f781cf2",
+    "verification_receipt": 29,
+    "action": "96ce02043302d750cd94c9ec7dc72d6e0daeed263a9388e02d3441757339d6e5",
+    "execution_receipt": {
+      "id": "96ce02043302d750cd94c9ec7dc72d6e0daeed263a9388e02d3441757339d6e5",
+      "receipt": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"environment_id\": \"default-aidc-tools-820193131c\",\n  \"command_id\": \"96ce02043302d750cd94c9ec7dc72d6e0daeed263a9388e02d3441757339d6e5\",\n  \"exit_code\": 0,\n  \"stdout\": \"\",\n  \"stderr\": \"\"\n}"
+          }
+        ],
+        "isError": false
+      }
+    },
+    "verified_as": "mate_f97f139f9d904343a0adce5c69880647",
+    "submitted_by": "mate_7415e6a99ae34b6b93bef736ccc3e7dd",
+    "binary_attachment": {
+      "by": "mate_f97f139f9d904343a0adce5c69880647",
+      "name": "sample.bin",
+      "sha256": "2f87beacb6a71f75e3243ce005faf5d99405e02b5e729c7c9c216ef2e2a0544a",
+      "bytes": 4
+    },
+    "markdown": "# Independent verification\n\nObserved marker: ADX-a6e012aa4f781cf2\n",
+    "attachment": {
+      "by": "mate_f97f139f9d904343a0adce5c69880647",
+      "name": "verification.md",
+      "sha256": "8086d9288c4a0969ba6cde6e78cbb78f609b25b4940d69fdb486f7b23b3eaa8e",
+      "bytes": 66
+    },
+    "application_pids": [
+      85781,
+      85802
+    ],
+    "archive_reads": 2,
+    "browser_download_checked": true
+  },
+  "restart_recovery": {
+    "graceful_stop_during_worker": "worker finished; durable parent reply survived restart",
+    "cases": 6,
+    "concurrent_senders": 4,
+    "initial_submissions": 12,
+    "redelivery_after_kill": 6,
+    "unique_host_requests": 18,
+    "delegations": 6,
+    "child_reports": 6,
+    "duplicate_cases": 0,
+    "lost_acknowledged_cases_after_process_restart": 0,
+    "active_limit": 3,
+    "peak_sampled_active": 3,
+    "http_ack_p50_ms": 4.8,
+    "http_ack_p95_ms": 25.8,
+    "burst_duration_s": 0.027,
+    "kill_to_all_original_histories_s": 2.237,
+    "child_reports_queued_before_second_kill": 3,
+    "second_kill_to_identical_histories_s": 2.393,
+    "first_resume_to_empty_including_second_crash_s": 12.96,
+    "cold_backup_s": 0.245,
+    "backup": "Verified files: 23",
+    "restored": "Verified files: 23",
+    "restore_to_authenticated_history_and_report_s": 2.128,
+    "old_image_start_to_authenticated_identical_history_and_report_s": 1.899,
+    "backup_boundary": {
+      "saved_cases": 6,
+      "later_events_missing": 1,
+      "redelivery_created_new_case": true
+    },
+    "image": "sha256:2693d7c66ed6f9452556324f8e216b1c82ad6c1826331905c81555f5d71205ab",
+    "previous_image": "sha256:22dadbfa5ab453fff7180aa356e8c83a0648436c0e4ec7e00d39c164b84480d6",
+    "model": "scripted tool decisions, real WorkSwarm employee host",
+    "sample_case": "OPS-5bab90c996d54c73a9de45af4f8ef340"
+  },
+  "review_site_browser": "Verified case navigation, wire evidence, employee trace, report links, drafts and site settings.",
+  "external_model_end_to_end": {
+    "model": "DeepSeek-V4.1-Flash-1017",
+    "case": "OPS-76ab4404ba874b6db260f8021a464daa",
+    "actions_dispatched": 1,
+    "archive": {
+      "state": "closed",
+      "action": "9490e22720ef3ec5be55a038231592762beaa4d3eaddbdd15f1c5217d12c6015",
+      "receipt_seq": 21,
+      "employee": "mate_582fc35b52e440f191d809aa73560d7e",
+      "scope": "default-aidc-tools-dcc3f55e84",
+      "digest": "bd22392c48af58ca3fdcaa3989800e8f56bde024ee7174c688705b8ec3dfe236",
+      "accepted_by": "operator"
+    },
+    "ordered_tools": [
+      "delegate_task",
+      "read_case_input",
+      "read_case_experience",
+      "read_case_experience",
+      "request_sandbox_command",
+      "deliver_case_attachment",
+      "delegate_task",
+      "read_case_input",
+      "read_site_evidence",
+      "deliver_case_attachment"
+    ],
+    "skill_and_memory": [
+      "sandbox-work-c874bc29e99f2e67-efa91ec926efc24f",
+      "site-values-c874bc29e99f2e67-d82db1063fff0537.md"
+    ],
+    "marker": "LIVE-469f7178ad2cf33c",
+    "actual_attachment": {
+      "by": "mate_582fc35b52e440f191d809aa73560d7e",
+      "name": "verification.md",
+      "sha256": "1912cab5a53c20a4ed82a44fbc7d4682f1bfb8d55f4496fa89de2fed3449606a",
+      "bytes": 2880
+    },
+    "downloaded_attachment_in_repository": "case-tool-verification.md"
+  },
+  "baseline_model_endpoint_worker_with_site_read": [
+    "bash",
+    "edit_file",
+    "fetch_webpage",
+    "list_files",
+    "read_case_input",
+    "read_execution_record",
+    "read_file",
+    "read_site_evidence",
+    "search_group_messages",
+    "search_session_history",
+    "share_file",
+    "write_file"
+  ],
+  "product_regression": {
+    "default_pytest_passed": 57,
+    "default_opt_in_skipped": 1,
+    "dedicated_live_two_worker_pytest": "passed separately with DeepSeek-V4.1-Flash-1017",
+    "browser": "approval in Edit with exact sandbox command; authenticated download SHA-256 after restart"
+  }
+}

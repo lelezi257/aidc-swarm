@@ -1,0 +1,9 @@
+groups:
+  - name: customer-inference
+    rules:
+      - alert: InferenceRequestFailed
+        expr: inference_request_success == 0
+        for: 20s
+        labels: {severity: P2, namespace: aidc-inference, service: inference}
+        annotations:
+          summary: A completion request to the customer inference service failed repeatedly.

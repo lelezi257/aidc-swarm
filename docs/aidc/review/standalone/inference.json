@@ -1,0 +1,184 @@
+{
+  "case": "OPS-95a7fe9462534b99bbdf7353ae0b6936",
+  "origin": "Observer submitted Alertmanager v4 after failed ADX gateway request",
+  "baseline": "cmpl-1c9dc893-0894-4a30-bba1-d1485c17af20",
+  "fault_status": 502,
+  "approved_action": "d34e5f22cbeda10e4a404627b10f23d2536478d563df355b5e9217ab07b385c4",
+  "request": "cmpl-2151adde-81e4-4b1d-a04a-1e0f00db196f",
+  "text": " blue, and the sky is blue.",
+  "verification": {
+    "state": "closed",
+    "action": "d34e5f22cbeda10e4a404627b10f23d2536478d563df355b5e9217ab07b385c4",
+    "receipt_seq": 38,
+    "employee": "mate_29a69a18e7b6466c9f05f4429e8ab575",
+    "scope": "default-sandbox-afd75a74-05a9-48a7-93b4-a20eda3f7f66",
+    "digest": "e56614900c498a1f2a40e830d9f79fc70626014240e53c5cee732f0fbd37ae1d",
+    "accepted_by": "接班负责人"
+  },
+  "log": {
+    "bytes": 8939,
+    "sha256": "664f29b285d7f709f9c7ed722a1f915f12b58b2019640cf75b198f8b343bb2a4"
+  },
+  "events": [
+    {
+      "seq": 1,
+      "kind": "intake.queued"
+    },
+    {
+      "seq": 2,
+      "kind": "site.matched"
+    },
+    {
+      "seq": 3,
+      "kind": "duty.paged"
+    },
+    {
+      "seq": 4,
+      "kind": "followup.queued"
+    },
+    {
+      "seq": 5,
+      "kind": "case.claimed"
+    },
+    {
+      "seq": 6,
+      "kind": "host.accepted"
+    },
+    {
+      "seq": 7,
+      "kind": "host.accepted"
+    },
+    {
+      "seq": 8,
+      "kind": "duty.transport"
+    },
+    {
+      "seq": 9,
+      "kind": "delegation.queued"
+    },
+    {
+      "seq": 10,
+      "kind": "host.accepted"
+    },
+    {
+      "seq": 11,
+      "kind": "host.ended"
+    },
+    {
+      "seq": 12,
+      "kind": "evidence.collected"
+    },
+    {
+      "seq": 13,
+      "kind": "evidence.collected"
+    },
+    {
+      "seq": 14,
+      "kind": "action.proposed"
+    },
+    {
+      "seq": 15,
+      "kind": "approval.requested"
+    },
+    {
+      "seq": 16,
+      "kind": "scene.mode"
+    },
+    {
+      "seq": 17,
+      "kind": "action.approved"
+    },
+    {
+      "seq": 18,
+      "kind": "action.dispatching"
+    },
+    {
+      "seq": 19,
+      "kind": "action.executed"
+    },
+    {
+      "seq": 20,
+      "kind": "case.handoff_offered"
+    },
+    {
+      "seq": 21,
+      "kind": "case.handed_off"
+    },
+    {
+      "seq": 22,
+      "kind": "delegation.queued"
+    },
+    {
+      "seq": 23,
+      "kind": "host.accepted"
+    },
+    {
+      "seq": 24,
+      "kind": "host.ended"
+    },
+    {
+      "seq": 25,
+      "kind": "evidence.collected"
+    },
+    {
+      "seq": 26,
+      "kind": "evidence.collected"
+    },
+    {
+      "seq": 27,
+      "kind": "followup.queued"
+    },
+    {
+      "seq": 28,
+      "kind": "host.accepted"
+    },
+    {
+      "seq": 29,
+      "kind": "host.ended"
+    },
+    {
+      "seq": 30,
+      "kind": "report.queued"
+    },
+    {
+      "seq": 31,
+      "kind": "host.accepted"
+    },
+    {
+      "seq": 32,
+      "kind": "delegation.queued"
+    },
+    {
+      "seq": 33,
+      "kind": "host.accepted"
+    },
+    {
+      "seq": 34,
+      "kind": "host.ended"
+    },
+    {
+      "seq": 35,
+      "kind": "host.ended"
+    },
+    {
+      "seq": 36,
+      "kind": "report.queued"
+    },
+    {
+      "seq": 37,
+      "kind": "host.accepted"
+    },
+    {
+      "seq": 38,
+      "kind": "evidence.collected"
+    },
+    {
+      "seq": 39,
+      "kind": "case.closed"
+    }
+  ],
+  "reservations_after_test": {
+    "cloud1": "free",
+    "cloud2": "free"
+  }
+}

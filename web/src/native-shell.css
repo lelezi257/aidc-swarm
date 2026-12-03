@@ -1,0 +1,17 @@
+:root {--mode-rail-width:76px;--color-text-primary:#e9ecf3;--color-text-secondary:#bbc2d0;--color-text-tertiary:#aab4c7;--color-text-muted:#a5afc2;--color-surface-content:#171b24;--color-surface-base:#10141b;--color-surface-panel:#222735;--color-border:#383f50;--color-primary:#ee5662}
+.app-shell{grid-template-columns:var(--mode-rail-width) minmax(0,1fr)}
+.app-shell .sidebar--icon-rail{position:sticky;top:54px;height:calc(100dvh - 54px);align-self:start;display:flex;flex-direction:column;background:#12151d;overflow-y:auto;padding:0 4px 8px}
+.app-shell .sidebar .icon-rail-nav-item {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;width:100%;min-height:47px;padding:4px;font-size:11px;line-height:1.4;color:#c3c9d4;border:0}
+.app-shell .sidebar .icon-rail-nav-item--active {background:#38252e;color:#ff8690}
+.app-shell .icon-rail-logo{height:53px}
+.workspace:has(.settings-page){padding:0}
+.settings-page{min-height:calc(100dvh - 54px);height:auto}
+.settings-page__main{min-width:0}.settings-page__module article{min-width:0}
+@media(max-width:760px){.app-shell .sidebar--icon-rail{display:none}.app-shell .sidebar--icon-rail.expanded{display:flex;position:fixed;width:90px}.settings-page{display:block}.settings-page__nav{min-width:0;padding:12px;height:auto}.settings-page__nav nav{display:flex;flex-wrap:wrap}.settings-page__nav-button{width:auto}.settings-page__content{padding:12px}}
+.settings-page,.form-dialog,.settings-confirm-dialog {color-scheme:light;--bg:#fff;--ink:#191919;--muted:#526070;--card:#f1f3f5;--surface:#fff;--line:#cdd4dc;color:var(--color-text-primary)}
+.settings-page article section{background:var(--color-surface-card);border-color:var(--color-border-secondary)}
+.settings-page article input,.settings-page article select{background:#fff;color:#222}
+.settings-page article button:hover{color:#17273f;border-color:#536a82}
+.app-shell{grid-template-areas:"nav workspace"}
+.app-shell>.workspace{grid-area:workspace}
+.settings-page__content:has(.settings-page__module[data-settings-module="models"])>.settings-page__header{display:flex}

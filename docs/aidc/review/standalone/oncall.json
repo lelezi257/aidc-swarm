@@ -1,0 +1,30 @@
+{
+  "scope": "HTTP site, real clock, process kill and restart, loopback webhook",
+  "cases": [
+    "OPS-5355fefb631a42ee9f2ad3a60bd13d09",
+    "OPS-eb62310fbd3f4458be5cfa9bcc9a3c96"
+  ],
+  "timeout_seconds": 60,
+  "received": [
+    {
+      "case": "OPS-5355fefb631a42ee9f2ad3a60bd13d09",
+      "recipient": "day",
+      "phase": "paged",
+      "notice": "4c12cd882dac35e13b180fb6c097d1fd03f8dd3f19ea8d9392ba0e6953d69dc6"
+    },
+    {
+      "case": "OPS-eb62310fbd3f4458be5cfa9bcc9a3c96",
+      "recipient": "day",
+      "phase": "paged",
+      "notice": "35a1ee70fc378f184d8e6c3928d8cf8be3276993dac250d5957543a61351ce27"
+    },
+    {
+      "case": "OPS-eb62310fbd3f4458be5cfa9bcc9a3c96",
+      "recipient": "backup",
+      "phase": "escalated",
+      "notice": "3eca30bc2e70e70524fc67522599ed5ffe96a260b6770b7586491fbcd1e80118"
+    }
+  ],
+  "backup_inbox": "escalated",
+  "backup_claimed": true
+}

@@ -1,0 +1,87 @@
+{
+  "case": "OPS-1de5987bd8774d3d90ae159df12fd39a",
+  "request": "req_7bf21c72cde44571a54890047ee0f370",
+  "before": {
+    "case": "OPS-1de5987bd8774d3d90ae159df12fd39a",
+    "request": "req_7bf21c72cde44571a54890047ee0f370",
+    "tenant": "aidc-release",
+    "request_status": "ended",
+    "outcome": "paused",
+    "approval": [
+      [
+        "expired",
+        "reject"
+      ]
+    ],
+    "delivery_terminal": null,
+    "executions": [
+      [
+        "exe_63b910567f36454cbbc54fb638ce749e"
+      ]
+    ],
+    "last_events": [
+      [
+        89,
+        "delegation.queued"
+      ],
+      [
+        90,
+        "host.accepted"
+      ],
+      [
+        94,
+        "host.paused"
+      ],
+      [
+        206,
+        "host.denied"
+      ]
+    ]
+  },
+  "after": {
+    "case": "OPS-1de5987bd8774d3d90ae159df12fd39a",
+    "request": "req_7bf21c72cde44571a54890047ee0f370",
+    "tenant": "aidc-release",
+    "request_status": "ended",
+    "outcome": "failed",
+    "approval": [
+      [
+        "consumed",
+        "reject"
+      ]
+    ],
+    "delivery_terminal": "failed",
+    "executions": [
+      [
+        "exe_63b910567f36454cbbc54fb638ce749e"
+      ],
+      [
+        "exe_2d18093faa07428cb8dd0dbe2c00f02c"
+      ]
+    ],
+    "last_events": [
+      [
+        89,
+        "delegation.queued"
+      ],
+      [
+        90,
+        "host.accepted"
+      ],
+      [
+        94,
+        "host.paused"
+      ],
+      [
+        206,
+        "host.denied"
+      ],
+      [
+        282,
+        "host.ended"
+      ]
+    ]
+  },
+  "host_error": "reply targets a different Spec than the waiting one",
+  "verified": "Old non-default tenant; same decision consumed once, delivery slot released. The archived employee request failed its spec check; no successful task recovery claimed."
+}
