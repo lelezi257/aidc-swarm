@@ -7,15 +7,18 @@ import sys
 parser = argparse.ArgumentParser()
 parser.add_argument("--tenant", required=True)
 parser.add_argument("--alert-source", default="alert")
+parser.add_argument("--namespace", default="aidc-inference")
+parser.add_argument("--service", default="inference")
+parser.add_argument("--connector", default="customer-inference")
 args = parser.parse_args()
 
-server = "customer-inference"
-namespace = "aidc-inference"
-scope = f"{namespace}/inference"
+server = args.connector
+namespace = args.namespace
+scope = f"{namespace}/{args.service}"
 investigator = "现场调查和处置提案"
 verifier = "独立业务复验"
 selector = {"source": args.alert_source,
-            "labels": {"alertname": "InferenceRequestFailed", "namespace": namespace, "service": "inference"}}
+            "labels": {"alertname": "InferenceRequestFailed", "namespace": namespace, "service": args.service}}
 value_path = ["content", 0, "text", "$json"]
 
 
@@ -41,7 +44,7 @@ config = {
         "employee_slots": [investigator], "agent_proposable": True, "arguments": {},
         "description": "将实验推理 Deployment 从 0 副本恢复到约定的 1 副本",
         "decision": {"basis": "仅在 Kubernetes 回执表明期望副本数为 0 时申请",
-                     "prerequisite": "由值班员审核，目标是 aidc-inference/inference",
+                     "prerequisite": f"由值班员审核，目标是 {scope}",
                      "benefit": "使 Pod 能重新承载生成请求",
                      "risk": "本实验命名空间会新增一个 Pod",
                      "rollback": "由现场人员按实验方案停止这一副本"},

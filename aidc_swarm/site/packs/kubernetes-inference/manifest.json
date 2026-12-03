@@ -1,0 +1,15 @@
+{
+  "name": "kubernetes-inference",
+  "version": "1.0.0",
+  "title": "Kubernetes 推理运维",
+  "local_roles": {
+    "investigator": {"name": "推理现场调查员", "specialty": "核对工作负载、指标、探针日志和近期变更。按实际证据判断故障位置，并解释尚待排除的原因。"},
+    "verifier": {"name": "推理业务复验员", "specialty": "恢复后独立发起新推理请求。报告 HTTP 状态、请求编号和生成结果；按要求交付复验附件。"}
+  },
+  "candidate_roles": {"现场调查和处置提案": "investigator", "独立业务复验": "verifier"},
+  "documents": [
+    {"kind": "skill", "name": "inference-unavailable", "title": "推理服务不可用排查", "summary": "推理请求失败、超时或暂时不可用时，按副本情况、请求证据和本案范围选择下一步。", "roles": ["investigator"], "file": "inference-unavailable.md"},
+    {"kind": "skill", "name": "inference-recovery-proof", "title": "推理业务独立复验", "summary": "收到处置回执后，发一条新的业务请求，核对响应、请求编号和生成结果。", "roles": ["verifier"], "file": "inference-recovery-proof.md"},
+    {"kind": "memory", "name": "inference-signal-guide", "title": "推理可用性常见信号", "summary": "解释副本、请求探测、监控恢复和证据缺口各自能证明什么。", "roles": ["investigator", "verifier"], "file": "inference-signal-guide.md"}
+  ]
+}

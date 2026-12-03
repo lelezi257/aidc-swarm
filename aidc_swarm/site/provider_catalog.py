@@ -9,9 +9,25 @@ from pathlib import Path
 import sqlite3
 
 
-def catalog(tenant):
+def deployed_catalog(tenant):
     location = deployment_path("catalog")
     return json.loads(Path(location).read_text()).get(tenant,{}) if location else {}
+
+
+def candidates(path, tenant):
+    entries = deployed_catalog(tenant)
+    if path and path.exists():
+        with closing(sqlite3.connect(path)) as db:
+            rows = db.execute("SELECT name,config FROM pack_connections WHERE tenant=?", (tenant,))
+            for name, config in rows:
+                entries.setdefault(name, json.loads(config))
+    return entries
+
+
+def catalog(tenant):
+    from aidc_swarm.site.binding_rules import database
+
+    return candidates(database(), tenant)
 
 
 def digest(config):
@@ -19,6 +35,9 @@ def digest(config):
 
 
 def initialize(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS pack_connections(
+        tenant TEXT,name TEXT,pack TEXT NOT NULL,config TEXT NOT NULL,
+        PRIMARY KEY(tenant,name))""")
     db.execute("""CREATE TABLE IF NOT EXISTS provider_publications(
         tenant TEXT,name TEXT,version TEXT NOT NULL,revision INTEGER NOT NULL,active INTEGER NOT NULL,
         actor TEXT NOT NULL,PRIMARY KEY(tenant,name))""")
@@ -61,11 +80,11 @@ def states(path,tenant):
 
 
 def services(path,tenant,base):
-    candidates=catalog(tenant)
-    if not candidates:
+    entries=candidates(path,tenant)
+    if not entries:
         return base
     published=states(path,tenant)
-    for name,config in candidates.items():
+    for name,config in entries.items():
         if name in base:
             continue
         state=published.get(name)
@@ -75,7 +94,7 @@ def services(path,tenant,base):
 
 
 def overview(path,tenant,base):
-    entries=catalog(tenant)
+    entries=candidates(path,tenant)
     published=states(path,tenant)
     return [{"name":name,"version":digest(c),"revision":published.get(name,{}).get("revision",0),
              "active":published.get(name,{}).get("active",False) and published[name]["version"]==digest(c),
@@ -86,7 +105,7 @@ def overview(path,tenant,base):
 
 
 def publish(path,tenant,name,actor,version,revision,active,base,assignments=None):
-    config=catalog(tenant).get(name)
+    config=candidates(path,tenant).get(name)
     if not config or name in base or digest(config)!=version:
         raise ValueError("供应方目录已更改或已有同名服务，请重新审阅")
     assignments = assignments or {}
@@ -102,3 +121,25 @@ def publish(path,tenant,name,actor,version,revision,active,base,assignments=None
                    "VALUES(?,?,?,?,?,?,?)", (*values, json.dumps(assignments, sort_keys=True)))
         db.execute("INSERT INTO provider_history(tenant,name,version,revision,active,actor,assignments) VALUES(?,?,?,?,?,?,?)",
                    (*values, json.dumps(assignments, sort_keys=True)))
+
+
+def publish_pack(path, tenant, name, actor, config, pack, assignments):
+    resolve_assignments(config, assignments)
+    version = digest(config)
+    with closing(sqlite3.connect(path, timeout=10)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        prior = db.execute("SELECT version,revision,active,assignments FROM provider_publications "
+                           "WHERE tenant=? AND name=?", (tenant, name)).fetchone()
+        if prior and prior[0] != version:
+            raise ValueError("接入版本已变化，请重新审阅")
+        assigned = json.dumps(assignments, sort_keys=True)
+        db.execute("INSERT INTO pack_connections VALUES(?,?,?,?) "
+                   "ON CONFLICT(tenant,name) DO UPDATE SET pack=excluded.pack",
+                   (tenant, name, pack, json.dumps(config, ensure_ascii=False)))
+        if prior and prior[2] and prior[3] == assigned:
+            return
+        published = (tenant, name, version, prior[1] + 1 if prior else 1, 1, actor, assigned)
+        db.execute("INSERT OR REPLACE INTO provider_publications "
+                   "(tenant,name,version,revision,active,actor,assignments) VALUES(?,?,?,?,?,?,?)", published)
+        db.execute("INSERT INTO provider_history "
+                   "(tenant,name,version,revision,active,actor,assignments) VALUES(?,?,?,?,?,?,?)", published)

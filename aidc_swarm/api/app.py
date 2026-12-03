@@ -19,6 +19,7 @@ from aidc_swarm.site import binding_rules
 from aidc_swarm.intake.duty import Duty, Shift, notification_routes
 from aidc_swarm.cases.dispatch_control import DispatchControl
 from aidc_swarm.actions.actions import Actions
+from aidc_swarm.actions.automatic import AutomaticActions
 from aidc_swarm.intake.channel_setup import ChannelSetup
 from aidc_swarm.intake.channels import ChannelBindings
 from aidc_swarm.cases.cases import CaseLedger
@@ -33,6 +34,8 @@ from aidc_swarm.host.models import require_identifier
 from aidc_swarm.host.service import ConfiguredModelProvider, PersistentAgentService
 from aidc_swarm.host.ports.window_backend import WindowBackendStore
 from aidc_swarm.agents.identity import CHIEF, PERSONA
+from aidc_swarm.api import pack_routes, replay_routes, ticket_routes
+from aidc_swarm.intake.tickets import TicketBridge
 from aidc_swarm.api import (
     on_call_routes,
     channels_routes,
@@ -57,7 +60,9 @@ def create_app() -> FastAPI:
     ledger = CaseLedger(root / "aidc.sqlite3")
     control = DispatchControl(ledger)
     actions = Actions(ledger, reviewers=lambda tenant, case: reviewers(tenant, case))
+    automatic = AutomaticActions(actions)
     duty = Duty(ledger)
+    tickets = TicketBridge(ledger)
     connector_health=ConnectorHealth(root)
 
     def members():
@@ -150,6 +155,22 @@ def create_app() -> FastAPI:
                 log.warning("Duty delivery check failed: %s", type(exc).__name__)
             await asyncio.sleep(1)
 
+    async def execute_authorized_actions():
+        while True:
+            try:
+                await automatic.flush()
+            except Exception as exc:
+                log.warning("Automatic action check failed: %s", type(exc).__name__)
+            await asyncio.sleep(1)
+
+    async def synchronize_tickets():
+        while True:
+            try:
+                await tickets.flush()
+            except Exception as exc:
+                log.warning("External ticket delivery check failed: %s", type(exc).__name__)
+            await asyncio.sleep(1)
+
     async def monitor_connectors():
         while True:
             try:
@@ -168,13 +189,17 @@ def create_app() -> FastAPI:
             job = asyncio.create_task(dispatch())
             pager = asyncio.create_task(page_on_call())
             monitor=asyncio.create_task(monitor_connectors())
+            ticket_task=asyncio.create_task(synchronize_tickets())
+            policy_task=asyncio.create_task(execute_authorized_actions())
             try:
                 yield
             finally:
                 job.cancel()
                 pager.cancel()
                 monitor.cancel()
-                await asyncio.gather(job,pager,monitor,return_exceptions=True)
+                ticket_task.cancel()
+                policy_task.cancel()
+                await asyncio.gather(job,pager,monitor,ticket_task,policy_task,return_exceptions=True)
                 try:
                     # Let admitted employees finish. Replies queued for HyperAgent survive restart.
                     deadline = asyncio.get_running_loop().time() + float(os.getenv("AIDC_DRAIN_SECONDS", "60"))
@@ -292,6 +317,9 @@ def create_app() -> FastAPI:
         return [m["id"] for m in members() if m["tenant"]==t and "approve" in m.get("grants",[])
                 and (m["role"]=="admin" or (m["role"]=="edit" and ledger.level(t,case,m["id"]) in ("owner","edit")))]
 
+    ticket_routes.register(app, tickets=tickets, ledger=ledger, intake=intake, roles=roles, principal=principal, case_access=case_access)
+    pack_routes.register(app, intake=intake, ledger=ledger, library=library, members=members, principal=principal, roles=roles,
+                         selection=selection, service=service, worker_persona=worker_persona, signer=profiles.cipher)
     on_call_routes.register(app, duty=duty, members=members, principal=principal, roles=roles)
     channels_routes.register(app, channels=channels, duty=duty, gateway_scope=gateway_scope, im_setup=im_setup, members=members, principal=principal, roles=roles)
     site_routes.register(app, channels=channels, connector_health=connector_health, control=control, members=members, principal=principal, profiles=profiles, roles=roles, service=service)
@@ -302,5 +330,7 @@ def create_app() -> FastAPI:
     evidence_routes.register(app, case_access=case_access, ledger=ledger, principal=principal)
     ownership_routes.register(app, actions=actions, case_access=case_access, case_rights=case_rights, ledger=ledger, members=members, principal=principal, roles=roles)
     executions = executions_routes.register(app, case_access=case_access, db=db, employees=employees, ledger=ledger, library=library, principal=principal, service=service)
+    replay_routes.register(app, case_access=case_access, ledger=ledger, library=library, profiles=profiles,
+                           principal=principal, executions=executions)
     actions_routes.register(app, actions=actions, case_access=case_access, executions=executions, ledger=ledger, principal=principal, reviewers=reviewers)
     return app

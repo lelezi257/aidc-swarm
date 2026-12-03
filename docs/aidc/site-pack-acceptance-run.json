@@ -1,0 +1,686 @@
+{
+  "a": {
+    "namespace": "aidc-onboard-a-3131cb",
+    "candidate": "customer-a",
+    "installed": [
+      {
+        "name": "ops-a",
+        "transport": "stdio",
+        "reads": [
+          "workload",
+          "request-metrics",
+          "probe-logs",
+          "live-completion"
+        ]
+      }
+    ],
+    "workers": 3,
+    "skills": 2,
+    "knowledge": 2,
+    "cases": {
+      "replica": {
+        "id": "OPS-942901ca34494e12aa61872066f87fa9",
+        "alarm": "InferenceRequestFailed",
+        "record_sequences": {
+          "duty.escalated": [
+            13
+          ],
+          "site.takeover": [
+            17,
+            23
+          ],
+          "followup.queued": [
+            15,
+            34,
+            36
+          ],
+          "case.handed_off": [
+            22
+          ],
+          "action.proposed": [
+            21
+          ],
+          "action.approved": [
+            31
+          ],
+          "action.auto_authorized": [],
+          "action.dispatching": [
+            32
+          ],
+          "action.executed": [
+            33
+          ],
+          "case.closed": [
+            57
+          ],
+          "experience.drafted": [
+            64
+          ],
+          "experience.published": [
+            65
+          ]
+        },
+        "evidence": [
+          {
+            "seq": 10,
+            "method": "workload_status",
+            "binding": "workload",
+            "sha256": "df9882398a752b58feb3a0f8ca0e4fae1d8cab7c1193e698d8923bcaf6460be9",
+            "sample": {
+              "desired_replicas": 0,
+              "ready_replicas": 0
+            }
+          },
+          {
+            "seq": 11,
+            "method": "request_metrics",
+            "binding": "request-metrics",
+            "sha256": "bf2953d66cb4c99be7f2ba45344194c201a1a391df3ed8cebea96c05d81a8dfb",
+            "sample": {}
+          },
+          {
+            "seq": 12,
+            "method": "probe_logs",
+            "binding": "probe-logs",
+            "sha256": "d7014d13d2ccfb521843595c9a8cc93c4467d226b2184afffc3d609d233f24ea",
+            "sample": {
+              "samples": 12,
+              "http_404": 0,
+              "connection_refused": 12
+            }
+          },
+          {
+            "seq": 45,
+            "method": "workload_status",
+            "binding": "workload",
+            "sha256": "cf27ad5588a0f975ed8ff54645ae84d438aeec0f2dd54ea7c59515c7df25f5c7",
+            "sample": {
+              "desired_replicas": 1,
+              "ready_replicas": 1
+            }
+          },
+          {
+            "seq": 46,
+            "method": "request_metrics",
+            "binding": "request-metrics",
+            "sha256": "413e57130b9ad601647ee7a3b1d1db03cd4206025a38b3cadb184a71ba308a89",
+            "sample": {}
+          },
+          {
+            "seq": 47,
+            "method": "probe_logs",
+            "binding": "probe-logs",
+            "sha256": "6bc1286113f1d51ae3099ddd4d4b451329d37cd6c1277b09117c68165c264897",
+            "sample": {
+              "samples": 12,
+              "http_404": 0,
+              "connection_refused": 7
+            }
+          },
+          {
+            "seq": 50,
+            "method": "verify_completion",
+            "binding": "live-completion",
+            "sha256": "0e088f799be7455eae5b70e5b67f06c029cde34ab45e70536a3ac5ccafdddfaf",
+            "sample": {
+              "completion_id": "chatcmpl-sxy8vKMJIF2723vAXt4ZRJAYPT0iIlfi",
+              "status": 200,
+              "success": true
+            }
+          }
+        ],
+        "experience_reads": [
+          "inference-recovery-proof-6b257e1638992436-482b5da6c00b5a7e",
+          "inference-signal-guide-6b257e1638992436-d74b93b5760653c9.md",
+          "inference-unavailable-6b257e1638992436-7ffbfa10a43a520e"
+        ],
+        "timeline_events": 65,
+        "report_sha256": "2cc1d327bedd1a6e38aac5b443a6c64726f6e323d458df91fa6d52b196624119"
+      },
+      "path": {
+        "id": "OPS-debf1cd7717a4bf8a264042d96cbd7aa",
+        "alarm": "InferenceRequestFailed",
+        "record_sequences": {
+          "duty.escalated": [
+            78
+          ],
+          "site.takeover": [],
+          "followup.queued": [
+            92,
+            94
+          ],
+          "case.handed_off": [],
+          "action.proposed": [],
+          "action.approved": [],
+          "action.auto_authorized": [],
+          "action.dispatching": [],
+          "action.executed": [],
+          "case.closed": [
+            120
+          ],
+          "experience.drafted": [],
+          "experience.published": []
+        },
+        "evidence": [
+          {
+            "seq": 75,
+            "method": "workload_status",
+            "binding": "workload",
+            "sha256": "cf27ad5588a0f975ed8ff54645ae84d438aeec0f2dd54ea7c59515c7df25f5c7",
+            "sample": {
+              "desired_replicas": 1,
+              "ready_replicas": 1
+            }
+          },
+          {
+            "seq": 76,
+            "method": "request_metrics",
+            "binding": "request-metrics",
+            "sha256": "0094511d397753581247e7fe0098332303839518478969876cacb12c3fb62339",
+            "sample": {}
+          },
+          {
+            "seq": 77,
+            "method": "probe_logs",
+            "binding": "probe-logs",
+            "sha256": "f5ec480f2e9b9424ef028e62c22fc2094792cea6bef295ba80a9806f5b122874",
+            "sample": {
+              "samples": 10,
+              "http_404": 10,
+              "connection_refused": 0
+            }
+          },
+          {
+            "seq": 99,
+            "method": "workload_status",
+            "binding": "workload",
+            "sha256": "cf27ad5588a0f975ed8ff54645ae84d438aeec0f2dd54ea7c59515c7df25f5c7",
+            "sample": {
+              "desired_replicas": 1,
+              "ready_replicas": 1
+            }
+          },
+          {
+            "seq": 100,
+            "method": "request_metrics",
+            "binding": "request-metrics",
+            "sha256": "8a63b92131c99192220babf0b82b8c16b2fb050800107173e7f2da8fc2ca7317",
+            "sample": {}
+          },
+          {
+            "seq": 101,
+            "method": "probe_logs",
+            "binding": "probe-logs",
+            "sha256": "40ef4c5c41fe4ccd2952a7a424b69f22e4a4de36de105b8417c99b36c91782ba",
+            "sample": {
+              "samples": 12,
+              "http_404": 12,
+              "connection_refused": 0
+            }
+          },
+          {
+            "seq": 110,
+            "method": "request_metrics",
+            "binding": "request-metrics",
+            "sha256": "ac29cf663e34134c16c5a3315b1aaa204d79a0453cae122a10f1934e714c8e14",
+            "sample": {}
+          },
+          {
+            "seq": 111,
+            "method": "workload_status",
+            "binding": "workload",
+            "sha256": "cf27ad5588a0f975ed8ff54645ae84d438aeec0f2dd54ea7c59515c7df25f5c7",
+            "sample": {
+              "desired_replicas": 1,
+              "ready_replicas": 1
+            }
+          },
+          {
+            "seq": 112,
+            "method": "probe_logs",
+            "binding": "probe-logs",
+            "sha256": "d2862646e59d5be531c4578ff198791b83ede4e97578d9cf71db909541a6a797",
+            "sample": {
+              "samples": 12,
+              "http_404": 0,
+              "connection_refused": 0
+            }
+          },
+          {
+            "seq": 113,
+            "method": "request_metrics",
+            "binding": "request-metrics",
+            "sha256": "c6e2a3205305897c1625817ea6d96de240500780a29cc86213bb704de5fedeae",
+            "sample": {}
+          },
+          {
+            "seq": 114,
+            "method": "probe_logs",
+            "binding": "probe-logs",
+            "sha256": "eaa09702fb8b2ff27df41fea401ff562512dd16916c0213da55743b404d57710",
+            "sample": {
+              "samples": 12,
+              "http_404": 0,
+              "connection_refused": 0
+            }
+          }
+        ],
+        "experience_reads": [
+          "inference-recovery-proof-6b257e1638992436-482b5da6c00b5a7e",
+          "inference-same-alarm-6b257e1638992436-f74db9b1b030923b.md",
+          "inference-signal-guide-6b257e1638992436-d74b93b5760653c9.md",
+          "inference-unavailable-6b257e1638992436-7ffbfa10a43a520e"
+        ],
+        "timeline_events": 55,
+        "report_sha256": "35d50d062f4e8c56075b4443100c2e49e8c489b05c41f5e7ae6d6d4ce118920e"
+      },
+      "auto": {
+        "id": "OPS-19c7ed97548a4f329eba810bc92dd753",
+        "alarm": "InferenceRequestFailed",
+        "record_sequences": {
+          "duty.escalated": [
+            151
+          ],
+          "site.takeover": [],
+          "followup.queued": [
+            138,
+            142
+          ],
+          "case.handed_off": [],
+          "action.proposed": [
+            133
+          ],
+          "action.approved": [
+            135
+          ],
+          "action.auto_authorized": [
+            134
+          ],
+          "action.dispatching": [
+            136
+          ],
+          "action.executed": [
+            137
+          ],
+          "case.closed": [],
+          "experience.drafted": [],
+          "experience.published": []
+        },
+        "evidence": [
+          {
+            "seq": 130,
+            "method": "workload_status",
+            "binding": "workload",
+            "sha256": "5095b3fd6a941daf21f9903c12dc52a8cc919cd63c4ea7580ffa16c9393fe7ca",
+            "sample": {
+              "desired_replicas": 0,
+              "ready_replicas": 0
+            }
+          },
+          {
+            "seq": 131,
+            "method": "request_metrics",
+            "binding": "request-metrics",
+            "sha256": "560ce4582ffd313c4bfb70fc797810aec727ecd40126cad98f4c83c8e83e57c8",
+            "sample": {}
+          },
+          {
+            "seq": 132,
+            "method": "probe_logs",
+            "binding": "probe-logs",
+            "sha256": "7f8d86aab48fe14b16dff2cf21bb6798384ddd403bea1deb069f2e9c4b6379e4",
+            "sample": {
+              "samples": 12,
+              "http_404": 0,
+              "connection_refused": 8
+            }
+          },
+          {
+            "seq": 145,
+            "method": "verify_completion",
+            "binding": "live-completion",
+            "sha256": "1c86ade679eb3cdd75f8d4bc6906b262ca7999d5ced73bbf346865a7243a99e4",
+            "sample": {
+              "completion_id": "chatcmpl-vFrzADVWjxbdeWbQZH3bsCWzmEoDFzAC",
+              "status": 200,
+              "success": true
+            }
+          }
+        ],
+        "experience_reads": [
+          "inference-recovery-proof-6b257e1638992436-482b5da6c00b5a7e",
+          "inference-same-alarm-6b257e1638992436-f74db9b1b030923b.md",
+          "inference-signal-guide-6b257e1638992436-d74b93b5760653c9.md",
+          "inference-unavailable-6b257e1638992436-7ffbfa10a43a520e"
+        ],
+        "timeline_events": 38,
+        "report_sha256": "800361a699564b0dec4bcd3db954c8dca6318b152e5625e3a63ecb0fd16bf8b8"
+      }
+    }
+  },
+  "b": {
+    "namespace": "aidc-onboard-b-e061d0",
+    "candidate": "customer-b",
+    "installed": [
+      {
+        "name": "ops-b",
+        "transport": "stdio",
+        "reads": [
+          "workload",
+          "request-metrics",
+          "probe-logs",
+          "live-completion"
+        ]
+      },
+      {
+        "name": "pack-adx",
+        "transport": "stdio",
+        "reads": [
+          "probe-log"
+        ]
+      },
+      {
+        "name": "pack-observability",
+        "transport": "streamable-http",
+        "reads": [
+          "signal",
+          "logs"
+        ]
+      }
+    ],
+    "workers": 3,
+    "skills": 2,
+    "knowledge": 1,
+    "cases": {
+      "path": {
+        "id": "OPS-4fc44a2aef184fdc90c8bd00a0c7fedf",
+        "alarm": "InferenceRequestFailed",
+        "record_sequences": {
+          "duty.escalated": [
+            13
+          ],
+          "site.takeover": [],
+          "followup.queued": [
+            28,
+            29,
+            32
+          ],
+          "case.handed_off": [],
+          "action.proposed": [],
+          "action.approved": [],
+          "action.auto_authorized": [],
+          "action.dispatching": [],
+          "action.executed": [],
+          "case.closed": [
+            55
+          ],
+          "experience.drafted": [],
+          "experience.published": []
+        },
+        "evidence": [
+          {
+            "seq": 10,
+            "method": "workload_status",
+            "binding": "workload",
+            "sha256": "ac3d6e1624015bdd984beb7c779b733d24fb4eeb5a8bce3c6ca74f393644419f",
+            "sample": {
+              "desired_replicas": 1,
+              "ready_replicas": 1
+            }
+          },
+          {
+            "seq": 11,
+            "method": "request_metrics",
+            "binding": "request-metrics",
+            "sha256": "8db767d30dcf7dcc63e1e01961adf1f1b3c5a73e295745bc405a33f229b05e0d",
+            "sample": {}
+          },
+          {
+            "seq": 12,
+            "method": "probe_logs",
+            "binding": "probe-logs",
+            "sha256": "c70c3b6aaf7ddb3cb0b01486373a3c4fac3e4854d181dd6ca5ae9a430a6646dd",
+            "sample": {
+              "samples": 12,
+              "http_404": 12,
+              "connection_refused": 0
+            }
+          },
+          {
+            "seq": 22,
+            "method": "verify_completion",
+            "binding": "live-completion",
+            "sha256": "31d5c7c845b232bed7c4106f844eec5da93183a72774b820122bfdb63c6b2b21",
+            "sample": {
+              "success": false
+            }
+          },
+          {
+            "seq": 37,
+            "method": "verify_completion",
+            "binding": "live-completion",
+            "sha256": "f82c706212d5d13a303b2348e2ab7c3ed658f92bf318dc056c9c6dc2cd0daeea",
+            "sample": {
+              "completion_id": "chatcmpl-SHdgFdYw15uphxclmfgqyGgtGKSfiwcQ",
+              "status": 200,
+              "success": true
+            }
+          },
+          {
+            "seq": 47,
+            "method": "probe_logs",
+            "binding": "probe-logs",
+            "sha256": "cc94fb9447d2344fdc97ce810693420a844e7c39ae78166aa9e883416d10a1b0",
+            "sample": {
+              "samples": 12,
+              "http_404": 0,
+              "connection_refused": 0
+            }
+          },
+          {
+            "seq": 48,
+            "method": "workload_status",
+            "binding": "workload",
+            "sha256": "ac3d6e1624015bdd984beb7c779b733d24fb4eeb5a8bce3c6ca74f393644419f",
+            "sample": {
+              "desired_replicas": 1,
+              "ready_replicas": 1
+            }
+          },
+          {
+            "seq": 49,
+            "method": "request_metrics",
+            "binding": "request-metrics",
+            "sha256": "a16c319c314eac1c5bd4ffee4bec95d97e6cbb6e5b574d4909e4efabb99c10b7",
+            "sample": {}
+          }
+        ],
+        "experience_reads": [
+          "inference-recovery-proof-f48f480d7d76f72a-482b5da6c00b5a7e",
+          "inference-signal-guide-f48f480d7d76f72a-d74b93b5760653c9.md",
+          "inference-unavailable-f48f480d7d76f72a-7ffbfa10a43a520e"
+        ],
+        "timeline_events": 55,
+        "report_sha256": "67b027746d4e10ce11d87424c80f290f4879ec03495878f36e17a67a66c4a03f"
+      }
+    }
+  },
+  "browser": {
+    "handoff": {
+      "caseId": "OPS-942901ca34494e12aa61872066f87fa9",
+      "mode": "intervene",
+      "passed": true
+    },
+    "verified_download": {
+      "caseId": "OPS-942901ca34494e12aa61872066f87fa9",
+      "mode": "verify",
+      "passed": true
+    }
+  },
+  "gitea": {
+    "external_ticket": 7,
+    "case": "OPS-bc86735650464787920d795309763d96",
+    "feedback_comment_count": 2,
+    "same_case_followup": true
+  },
+  "replay": [
+    {
+      "id": "d64b802220e8b34d0f51db6abcb0903ff2a56650db2e3267f3b36f7bcf32e790",
+      "references": [
+        "inference-same-alarm-6b257e1638992436-f74db9b1b030923b.md"
+      ],
+      "length": 2557
+    },
+    {
+      "id": "012f7b6725fae2dfc9936020a75b308246dffca00b1b559cdcbdddb50f732dab",
+      "references": [
+        "inference-recovery-proof-6b257e1638992436-482b5da6c00b5a7e",
+        "inference-signal-guide-6b257e1638992436-d74b93b5760653c9.md",
+        "inference-unavailable-6b257e1638992436-7ffbfa10a43a520e"
+      ],
+      "length": 2230
+    }
+  ],
+  "automatic": {
+    "case": "OPS-19c7ed97548a4f329eba810bc92dd753",
+    "authorization": {
+      "id": "0c202c31443292b24ab29dba47d77d82d82e0d8756f6295e110ea55075368a93",
+      "receipt_seq": 130,
+      "scope": "aidc-onboard-a-3131cb/inference",
+      "by": "site-policy"
+    },
+    "dispatch_count": 1,
+    "verification_status": 200,
+    "completion_id": "chatcmpl-vFrzADVWjxbdeWbQZH3bsCWzmEoDFzAC"
+  },
+  "path_recovery": {
+    "a": {
+      "case": "OPS-debf1cd7717a4bf8a264042d96cbd7aa",
+      "status": 200,
+      "completion_id": "chatcmpl-T06IEcS8SrM7WBuVhkgriiCWEFXZfdpF",
+      "operator_restored_probe": true
+    },
+    "b": {
+      "case": "OPS-4fc44a2aef184fdc90c8bd00a0c7fedf",
+      "status": 200,
+      "completion_id": "chatcmpl-ytVQujC4PGegSwHATYchOhG0dsuvmANt",
+      "operator_restored_probe": true
+    }
+  },
+  "controlled_failure_regression": {
+    "credential_migration": {
+      "legacy_snapshot_migrated": true,
+      "rotated_same_profile": true,
+      "new_key_observed_in_model_requests": true,
+      "runtime_requests_with_new_key": 44,
+      "case_opened_before_migration": "OPS-368b83dcdc484f3ea268ac9aab8d14d8"
+    },
+    "command_failure": {
+      "case": "cases/OPS-368b83dcdc484f3ea268ac9aab8d14d8",
+      "id": "7fa7f6f37b3b84d6f6752176f7e4b913eeb09102a1ff7852ac77f532a43d2b09",
+      "exit_code": 3,
+      "worker_received_output": true,
+      "browser_to_terminal_seconds": 3.15,
+      "self_approval_http": 403,
+      "wrong_verification_http": 409,
+      "invalid_commands_rejected": 3,
+      "extra_pending_proposal_rejected": true,
+      "verified_action": "17abe1f8ab21cda4734cfb55d6a44a1172a2c0c4834548d4b5d31a5bacd714bd",
+      "verifier": "mate_e7ae109b0b06484d8c5e142dcb1cd5a3"
+    },
+    "restart_reconciliation": {
+      "case": "cases/OPS-425896e3ed11458ab69b9da8474827a0",
+      "id": "c4a7d1baf6b670fb952b4a47b704a6b05cb907cb812eef2eeee246a5dabd4b1f",
+      "dispatches": 1,
+      "unknown_reconciled": true
+    },
+    "diagnosis": {
+      "case": "cases/OPS-61d17ae1723c412281543f99d3d153fb",
+      "archive_http": 200,
+      "dispatched_actions": 0
+    },
+    "authorization": {
+      "case": "cases/OPS-9b00da7a6f2d4213b58d9914e209f3e2",
+      "paused_request": "req_eae0da7c6bdd4f17b60831045399d911",
+      "grant_revoked": true,
+      "continued": true,
+      "unavailable_tool_executed": false,
+      "retry_delivery": "b29f9c72340083686d163acd37449f76da670df057075c3a5f5065ed18e06554",
+      "unavailable_tool_reply": "[PERMISSION_DENIED] Denied by rule: tiered_policy:defaults.*",
+      "denial_seconds": 0.01,
+      "case_drained_seconds": 3.15,
+      "completed_tools": [
+        "delegate_task",
+        "read_case_input"
+      ]
+    }
+  },
+  "fresh_browser_timing": {
+    "name": "timed-ops",
+    "team": 3,
+    "skills": 2,
+    "knowledge": 1,
+    "connectors": 1,
+    "firstEvidenceMs": 8243,
+    "setupCompleteMs": 8545
+  },
+  "preflight_and_reinstall": {
+    "status": {
+      "alert_case": "OPS-19c7ed97548a4f329eba810bc92dd753",
+      "notification": {
+        "phase": "escalated",
+        "state": "inbox_only"
+      }
+    },
+    "missing_mcp_http": 422,
+    "tampered_preview_http": 409,
+    "local_memory_retained": true,
+    "duplicate_roles": false
+  },
+  "manual_trial": {
+    "case": "OPS-2519b507a29d46cab741c39a155c223e",
+    "scope": "aidc-onboard-a-3131cb/inference",
+    "record": 165,
+    "workload_ready": 1,
+    "actions": 0
+  },
+  "notification_restart": {
+    "scope": "HTTP site, real clock, process kill and restart, loopback webhook",
+    "cases": [
+      "OPS-59b9c02ff2ad40d6bc6731f452e037d4",
+      "OPS-655db9e92a32422db278f6d0a0ad0a7a"
+    ],
+    "timeout_seconds": 60,
+    "received": [
+      {
+        "case": "OPS-59b9c02ff2ad40d6bc6731f452e037d4",
+        "recipient": "day",
+        "phase": "paged",
+        "notice": "8bf437edabfe9e74f6cbfd7b51b2b1de3fe945b50d01de51dbbc582f99810a42"
+      },
+      {
+        "case": "OPS-655db9e92a32422db278f6d0a0ad0a7a",
+        "recipient": "day",
+        "phase": "paged",
+        "notice": "62dc8eca06cba4cb258481daeb6f0895a45df2c1f7be878a78a61ae96144d1b5"
+      },
+      {
+        "case": "OPS-655db9e92a32422db278f6d0a0ad0a7a",
+        "recipient": "backup",
+        "phase": "escalated",
+        "notice": "73b2227b03d94aadd1a537dab35b915c0bacf82c93ee25debd37ff75f5553327"
+      }
+    ],
+    "backup_inbox": "escalated",
+    "backup_claimed": true
+  },
+  "extra_live_connectors": {
+    "adx": [
+      "read_sandbox_text"
+    ],
+    "grafana_mcp_2_4_0": [
+      "query_prometheus",
+      "query_loki_logs"
+    ]
+  }
+}
