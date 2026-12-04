@@ -21,15 +21,30 @@ from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamablehttp_client
 
 
+def mcp_origins() -> list[str]:
+    raw = os.getenv("AIDC_MCP_ORIGINS", os.getenv("AIDC_PACK_MCP_ORIGINS", ""))
+    return sorted({part.strip().rstrip("/") for part in raw.split(",") if part.strip()})
+
+
+def credential_references() -> list[str]:
+    return sorted(name for name, value in os.environ.items()
+                  if value and re.fullmatch(r"AIDC_PACK_TOKEN_[A-Z0-9_]{1,48}", name))
+
+
 def approved_http_endpoint(url: str, token: str = "") -> dict:
     target = urlsplit(url)
     if (target.scheme not in {"https", "http"} or not target.hostname or target.username or target.password
             or target.query or target.fragment or not target.path or target.netloc != target.netloc.lower()):
-        raise ValueError("请填写站点许可的 MCP 服务地址")
+        raise ValueError("请填写完整 MCP 地址，例如 https://mcp.example.com/mcp，地址中不要包含凭据")
+    _ = target.port
     origin = f"{target.scheme}://{target.netloc}"
-    allowed = {part.strip().rstrip("/") for part in os.getenv("AIDC_MCP_ORIGINS", os.getenv("AIDC_PACK_MCP_ORIGINS", "")).split(",")}
-    if origin not in allowed or (target.scheme == "http" and target.hostname not in {"127.0.0.1", "localhost", "::1"}):
-        raise ValueError("MCP 主机未获站点许可，非本机地址须使用 HTTPS")
+    if target.scheme == "http" and target.hostname not in {"127.0.0.1", "localhost", "::1"}:
+        raise ValueError("远端 MCP 服务须使用 HTTPS")
+    allowed = mcp_origins()
+    if not allowed:
+        raise ValueError("站点尚未许可 MCP 来源，请由部署人设置 AIDC_MCP_ORIGINS 后重启")
+    if origin not in allowed:
+        raise ValueError("此 MCP 来源未获站点许可，请检查 AIDC_MCP_ORIGINS 的协议、主机和端口")
     connection = {"transport": "streamable-http", "url": url}
     if token:
         if not re.fullmatch(r"AIDC_PACK_TOKEN_[A-Z0-9_]{1,48}", token) or not os.getenv(token):
@@ -41,6 +56,9 @@ def approved_http_endpoint(url: str, token: str = "") -> dict:
 @asynccontextmanager
 async def connected(config):
     async with AsyncExitStack() as stack:
+        if config.get("web_read_only"):
+            # Recheck the current deployment policy before using a saved Web connection.
+            approved_http_endpoint(config["url"], config.get("header_env", {}).get("Authorization", ""))
         mode = config["transport"]
         if mode == "stdio":
             params = StdioServerParameters(command=config["command"], args=config.get("args",[]),

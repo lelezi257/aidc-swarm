@@ -1,0 +1,20 @@
+{
+  "adx": {
+    "title": "ADX 沙箱取证",
+    "methods": ["read_sandbox_text", "sandbox_info", "command_status"],
+    "provider_kind": "adx",
+    "scope_argument": "environment_id"
+  },
+  "observability": {
+    "title": "Prometheus / Grafana / Loki",
+    "methods": ["query_prometheus", "query_loki_logs", "query_prometheus_range", "query_loki"]
+  },
+  "slurm": {
+    "title": "Slurm 训练与调度",
+    "methods": ["slurm_observe", "training_observe", "training_verify"]
+  },
+  "kubernetes": {
+    "title": "Kubernetes 工作负载",
+    "methods": ["workload_status", "request_metrics", "probe_logs"]
+  }
+}

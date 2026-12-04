@@ -139,6 +139,8 @@ export function CaseConversation({entries, assignments, employeeName, origin, op
       case 'assignment_followup.queued': {
         kind='request'; role=data.sender; caption=(data.source_event?.kind==='ticket.updated'
           ?data.source_event.source+' / '+data.source_event.object+' · ':'')+'补充给 '+employeeName(data.agent)+' 的原任务';
+        const accepted=entries.some(e=>e.delivery===event.delivery&&e.kind==='host.accepted');
+        if(!accepted) caption+=' · 已排队，将在原员工可继续时送达';
         text=data.text;assignment=assignments.find(a=>a.id===data.assignment);break;
       }
       case 'followup.queued':

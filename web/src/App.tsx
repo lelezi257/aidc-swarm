@@ -78,7 +78,8 @@ function App() {
   const [inspected,setInspected] = useState<Assignment>();
   const [replyAssignment,setReplyAssignment] = useState<Assignment>();
   const tracePanel=React.useRef<HTMLHeadingElement>(null);
-  const [runs, setRuns] = useState<{request:string;event:string; occurred_at:string; execution:string; agent:string; kind:string; tool?:string; status?:string; version:string; referenced_documents?:string[]}[]>([]);
+  const [runs, setRuns] = useState<{request:string;event:string; occurred_at:string; execution:string; agent:string; kind:string; tool?:string; status?:string; reason?:string; arguments?:Record<string,string>; result_summary?:string; duration_ms?:number; retry_of?:string;
+    receipt?:{seq:number;state:string;method?:string;scope?:string}; version:string; referenced_documents?:string[]}[]>([]);
   const [input, setInput] = useState('');
   const [sent, setSent] = useState('');
   const [report, setReport] = useState('');
@@ -251,8 +252,8 @@ function App() {
     {(error||refreshError)&&<aside role="alert">{error||refreshError} {error?
       <button onClick={()=>setError('')}>关闭</button>:
       <button onClick={()=>setRevision(v=>v+1)}>立即重试</button>}</aside>}
-    {!entered ? <section className="login"><h1>进入值班工作台</h1><label>站点访问凭据<input type="password" autoComplete="off" value={key} onChange={e => setKey(e.target.value)}/></label>
-      <button disabled={pending || !key.trim()} onClick={() => act(async () => { const me=await api('me');await api('cases');setIdentity(me);setSiteRole(me.role);setEntered(true); })}>进入</button></section> :
+    {!entered ? <section className="login"><h1>进入值班工作台</h1><p>请输入站点管理员发给你的个人访问凭据。首次部署时，请从站点身份配置文件中获取管理员凭据。</p><label>站点访问凭据<input type="password" autoComplete="off" value={key} onChange={e => setKey(e.target.value)}/></label>
+      <button disabled={pending || !key.trim()} onClick={() => act(async () => { const me=await api('me').catch(e=>{if(e.status===401||e.status===403)throw new Error('凭据无效或已撤销，请向站点管理员领取当前账号的访问凭据。');throw e;});await api('cases');setIdentity(me);setSiteRole(me.role);setEntered(true); })}>进入</button></section> :
     <main className="app-shell"><Navigation open={menu} page={page==='scene'&&id?'tasks':page} go={go}/><div className="workspace" key={page==='scene'?'scene':page}>
     {['site','models','channels','initialization'].includes(page) ? <ProductSettings key={page} initial={page} api={api} token={key} select={select} manage={siteRole==='admin'}/> : (page==='scene'&&!id)?<ResourceIndex api={api} manage={siteRole==='admin'} configure={()=>go('site')} cases={list} select={select}/>:(page==='home'||page==='tasks') ? <Overview member={identity.member} api={api} select={select} tasks={page!=='home'} manage={siteRole==='admin'} navigate={go} team={team} cases={list} inbox={inbox} canEdit={siteRole!=='view'}/> : page === 'library' ? <Library key={readRoute().asset||'library'} initial={readRoute().asset} api={api} token={key} manage={siteRole==='admin'}/> : page === 'team' ? <article><h1>Agent 团队</h1>{siteRole==='admin'&&<button disabled={pending} onClick={() => act(async () => { await api('team/chief', {}); })}>启用 HyperAgent</button>}
       {team.map(w => <WorkerRole key={w.id} worker={w} manage={siteRole==='admin'} save={async(path,body)=>{
@@ -272,7 +273,8 @@ function App() {
         <div className="panel-heading"><h2>当前进展</h2><Status c={task}/></div>
         <p>{nextStep.detail}</p>
         <dl><div><dt>影响对象</dt><dd>{task.scope.join('、')||(initialScopes.length?initialScopes.join('、')+'（告警绑定）':'等待现场取证')}</dd></div>
-          <div><dt>来源</dt><dd>{source||(task.origin==='alert'?'监控告警':'人工委托')}</dd></div></dl>
+          <div><dt>当前处理方</dt><dd>{task.state.next_owner||'待确认'}</dd></div>
+          {task.state.blocked_on&&<div><dt>等待</dt><dd>{task.state.blocked_on}</dd></div>}</dl>
       </section>}
       {tab==='调查'&&<>
       {task?.interrupted_seq&&!task.closed&&<section className="notice" id="interrupted-investigation" tabIndex={-1}>
@@ -282,7 +284,16 @@ function App() {
       {task&&<details><summary>原始委托</summary><p>{task.goal}</p></details>}
       <Assignments items={assignments} ask={ask} inspect={inspectAssignment} addClue={rights?.edit&&!task?.closed?addClue:undefined}/>
       <TicketBinding key={id} api={api} caseId={id} items={assignments} edit={Boolean(rights?.edit&&!task?.closed)}/>
-      <h2 ref={tracePanel}>原始执行轨迹</h2>{inspected&&<div data-testid="aidc-worker-trace"><b>{inspected.employee_name} · {inspected.version}</b><small>{inspected.request_id}</small>{inspected.request_id&&<ExperienceTrace key={inspected.request_id} request={inspected.request_id} path={id} api={api} openEvidence={openEvidence}/>}<button onClick={()=>setInspected(undefined)}>查看全案轨迹</button>{visibleRuns.length===0&&<p>本轮尚无工具或结束事件。</p>}</div>}{visibleRuns.map(r=><details key={r.event}><summary>{employeeName(r.agent)} · {r.tool || r.kind}</summary><small><time dateTime={r.occurred_at}>{new Date(r.occurred_at).toLocaleString()}</time> · {r.execution} · {r.version} · {r.kind}</small>{r.referenced_documents?.map(ref=><code key={ref}>{ref}</code>)}</details>)}</>}
+      <h2 ref={tracePanel}>原始执行轨迹</h2>{inspected&&<div data-testid="aidc-worker-trace"><b>{inspected.employee_name} · {inspected.version}</b><small>{inspected.request_id}</small>{inspected.request_id&&<ExperienceTrace key={inspected.request_id} request={inspected.request_id} path={id} api={api} openEvidence={openEvidence}/>}<button onClick={()=>setInspected(undefined)}>查看全案轨迹</button>{visibleRuns.length===0&&<p>本轮尚无工具或结束事件。</p>}</div>}{visibleRuns.map(r=><details key={r.event}><summary>{employeeName(r.agent)} · {r.tool || r.kind} · {
+        r.kind==='tool.intent'?'开始':r.receipt?.state==='failed'?'取证失败':r.status==='succeeded'?'完成':r.status||r.kind
+      }{r.duration_ms!==undefined?' · '+r.duration_ms+' ms':''}</summary>
+      {r.arguments&&Object.keys(r.arguments).length>0&&<p>调用参数 · {Object.entries(r.arguments).map(([name,value])=>name+' = '+value).join('，')}</p>}
+      {r.result_summary&&<p>结果 · {r.result_summary}{r.receipt?.scope&&' · '+r.receipt.scope}</p>}
+      {r.reason&&<p>原因 · {r.reason}</p>}
+      {r.retry_of&&<p>重试原调用 · {r.retry_of}</p>}
+      {r.receipt?.state==='recorded'&&<button onClick={()=>openEvidence(r.receipt!.seq)}>打开现场回执 #{r.receipt.seq}</button>}
+      <small><time dateTime={r.occurred_at}>{new Date(r.occurred_at).toLocaleString()}</time> · {r.version}</small>
+      {r.referenced_documents?.map(ref=><code key={ref}>{ref}</code>)}</details>)}</>}
       {tab==='现场证据'&&<><section className="panel"><h2>现场组件</h2>{task?.scope.length?task.scope.map(k=><button key={k} onClick={()=>ask('请核对本案对象 '+k+' 的观测、时段和证据缺口。')}>{k}</button>):<p className="muted">尚无回执指明现场对象。</p>}</section><Observations entries={entries} ask={ask}/><Evidence key={id} caseId={id} token={key} entries={entries} ask={ask} selected={focusedReceipt}/></>}
       <section className="conversation-decision" hidden={tab!=='处置与复验'}>
         {task?.background_action?<p className="notice">沙箱命令仍在后台运行，原专项员工可以继续处理线索。</p>:task?.unknown_action&&<p className="notice">现场结果未知。请核查原动作编号，避免重复下发。</p>}

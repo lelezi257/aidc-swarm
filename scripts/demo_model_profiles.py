@@ -73,6 +73,7 @@ def main():
     load = command.add_parser("restore")
     load.add_argument("--tenant", required=True)
     command.add_parser("hosts")
+    command.add_parser("http-origins")
     args = parser.parse_args()
     if args.command == "save" and not args.key.exists():
         if args.bundle.exists():
@@ -85,8 +86,11 @@ def main():
         models = json.loads(cipher.decrypt(args.bundle.read_bytes()))
         if args.command == "restore":
             restore(models, args.tenant)
-        else:
+        elif args.command == "hosts":
             print(",".join(sorted({urlsplit(row["endpoint"]).hostname for row in models})))
+        else:
+            urls = [urlsplit(row["endpoint"]) for row in models]
+            print(",".join(sorted({f"http://{url.netloc}" for url in urls if url.scheme == "http"})))
 
 
 if __name__ == "__main__":

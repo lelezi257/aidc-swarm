@@ -4,7 +4,7 @@ import './station.css';
 
 type Api = (path: string, body?: unknown) => Promise<any>;
 type Connection = {name: string; preset: string; enabled: boolean; url: string; candidate: string;
-  mode: string; credential_ref: string; roles: Record<string, string>};
+  mode: string; credential_ref: string; roles: Record<string, string>; read_bindings?: unknown[]};
 type TeamRole = {name: string; specialty: string; enabled: boolean};
 type Fallback = {primary: string; backup: string; timeout_minutes: number};
 type Shift = Fallback & {starts: string; ends: string; severity: string};
@@ -18,9 +18,9 @@ type ItemResult = {state: string; detail: string};
 type Config = {template: Template; results: Record<string, ItemResult>; assets: Asset[];
   candidates: {name: string; roles: string[]; recovery: boolean}[];
   employees: {id: string; name: string}[];
-  identities: {name: string; role: string}[]; notification_recipients: string[]};
+  identities: {name: string; role: string}[]; notification_recipients: string[]; mcp_origins: string[]; credential_references: string[]};
 const labels: Record<string, string> = {adx: 'ADX', kubernetes: 'Kubernetes', prometheus: 'Prometheus',
-  loki: 'Loki', custom: '自定义 MCP'};
+  loki: 'Loki', grafana:'Grafana', slurm:'Slurm', custom: '自定义 MCP'};
 const roleLabels: Record<string, string> = {chief: '总控', investigator: '现场调查', verifier: '独立复验'};
 const stateLabels: Record<string, string> = {enabled: '已启用', failed: '配置失败', pending: '待补配置', disabled: '未启用'};
 
@@ -35,6 +35,8 @@ function ConnectionEditor({row, config, update, result, remove}: {row: Connectio
   update: (value: Connection) => void; result?: ItemResult; remove?: () => void}) {
   const candidate = config.candidates.find(c => c.name === row.candidate);
   const title = labels[row.preset];
+  const [bindingDraft,setBindingDraft]=useState(JSON.stringify(row.read_bindings||[],null,2));
+  const [bindingError,setBindingError]=useState('');
   return <section className="station-connector" aria-label={title + ' 连接器'}>
     <div className="station-row-title"><div><Cable size={16}/><b>{title}</b><small>{row.name || '新增'}</small></div>
       <label className="station-toggle"><input type="checkbox" checked={row.enabled}
@@ -57,8 +59,24 @@ function ConnectionEditor({row, config, update, result, remove}: {row: Connectio
       </details> : null}
     </> : <div className="station-fields">
       <label>MCP 服务地址<input type="url" value={row.url} onChange={e => update({...row, url: e.target.value})}/></label>
-      <label>MCP 凭据引用<input value={row.credential_ref} placeholder="无认证时留空"
-        onChange={e => update({...row, credential_ref: e.target.value})}/></label>
+      <label>MCP 凭据引用<select value={row.credential_ref} onChange={e => update({...row, credential_ref: e.target.value})}>
+        <option value="">服务无需认证</option>
+        {row.credential_ref&&!config.credential_references?.includes(row.credential_ref)&&<option value={row.credential_ref} disabled>{row.credential_ref}（未配置）</option>}
+        {config.credential_references?.map(name=><option key={name}>{name}</option>)}
+      </select></label>
+      <details><summary>发布只读取证绑定</summary>
+        <p>粘贴连接器提供的读取绑定 JSON。绑定指定员工、现场对象和工作台字段。仅显式声明只读的工具可以发布。</p>
+        <label>读取绑定 JSON<textarea rows={6} value={bindingDraft} onChange={e=>{
+          const value=e.target.value;setBindingDraft(value);
+          try {
+            const bindings=JSON.parse(value);
+            if(!Array.isArray(bindings))throw Error('需要 JSON 数组');
+            e.target.setCustomValidity('');setBindingError('');update({...row, read_bindings:bindings});
+          } catch {
+            e.target.setCustomValidity('请输入有效的读取绑定 JSON 数组');setBindingError('请输入有效的读取绑定 JSON 数组');
+          }
+        }}/></label>{bindingError&&<small role="status">{bindingError}</small>}
+      </details>
     </div>}
     <State result={result}/>{remove && <button type="button" onClick={remove}>移出模板</button>}
   </section>;
@@ -123,7 +141,7 @@ export function StationInitialization({api, manage, single = false, onSaved}: {a
   const model = current.model;
   return <article className="station-editor">
     {!single && <header className="station-heading"><LayoutTemplate size={19}/>
-      <p>在这里配置 Swarm 要连接与启用的能力。地址须能从 Swarm 服务端访问。</p></header>}
+      <p>选择模型、连接器、经验和员工，再配置接单及值班。填写后可一次保存并启用。</p></header>}
     <form onSubmit={e => {e.preventDefault(); void save();}}>
       <fieldset disabled={busy} className="station-fields-root">
         {!single && <section className="station-section"><h2><Cpu size={18}/> 模型与凭据</h2>
@@ -137,7 +155,9 @@ export function StationInitialization({api, manage, single = false, onSaved}: {a
               placeholder="留空时沿用已测试的相同配置" onChange={e => patch({model: {...model, api_key: e.target.value}})}/></label>
           </div><State result={data.results.model}/></section>}
         <section className="station-section"><h2><Cable size={18}/> MCP 连接器</h2>
-          <p>填 MCP 地址可发现工具。现场读取与恢复可以从已登记的连接选择，沿用其对象范围和授权。</p>
+          <p>直接填写 MCP 地址可连接并检查目录。部署人可预置凭据引用，值班员只需选择名称。</p>
+          {data.mcp_origins?.length?<p>站点许可来源 · {data.mcp_origins.join('、')}</p>:
+            <p>站点尚未许可手填地址。请部署人设置 <code>AIDC_MCP_ORIGINS</code>，重启后再保存。</p>}
           {single && <label>选择要修改的连接<select value={target} onChange={e => setTarget(e.target.value)}>
             <option value="">选择连接器</option>{current.connectors.map(row => <option key={row.name} value={row.name}>
               {labels[row.preset]} · {row.name}</option>)}</select></label>}
@@ -149,14 +169,14 @@ export function StationInitialization({api, manage, single = false, onSaved}: {a
           <button type="button" onClick={createConnector}>添加 MCP 连接器</button>
         </section>
         {!single && <>
-          <section className="station-section"><details><summary>Skill 与知识 <span>{current.assets.length} 份已选</span><ChevronDown size={14}/></summary>
+          <section className="station-section"><details open><summary>Skill 与知识 <span>{current.assets.length} 份已选</span><ChevronDown size={14}/></summary>
             {data.assets.map(asset => <div className="station-asset" key={asset.id}>
               <label className="station-toggle"><input type="checkbox" checked={current.assets.includes(asset.id)}
                 onChange={e => patch({assets: e.target.checked ? [...current.assets, asset.id] : current.assets.filter(a => a !== asset.id)})}/>
                 {asset.title} <small>{asset.kind === 'skill' ? 'Skill' : '知识'} · {asset.version}</small></label>
               <p>{asset.summary}</p><details><summary>查看正文</summary><pre>{asset.body}</pre></details>
             </div>)}</details><State result={data.results.assets}/></section>
-          <section className="station-section"><details><summary>HyperAgent 与专项员工<ChevronDown size={14}/></summary>
+          <section className="station-section"><details open><summary>HyperAgent 与专项员工<ChevronDown size={14}/></summary>
             {Object.entries(current.team).map(([key, row]) => <div className="station-asset" key={key}>
               <label className="station-toggle"><input type="checkbox" checked={row.enabled}
                 onChange={e => patch({team: {...current.team, [key]: {...row, enabled: e.target.checked}}})}/>启用{roleLabels[key]}</label>

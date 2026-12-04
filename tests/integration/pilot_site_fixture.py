@@ -20,7 +20,7 @@ REPO = HERE.parents[1]
 import check_duty_workbench as cdw  # noqa: E402  the implementer's scripted model and site config
 from check_experience_contrast import TestSite  # noqa: E402
 
-FAKE = SimpleNamespace(__file__=str(HERE / "pilot_mcp_fixture.py"), INFERENCE="aidc-duty-acceptance/inference")
+FAKE = SimpleNamespace(__file__=str(HERE / "pilot_mcp_fixture.py"), INFERENCE="aidc-duty-acceptance/inference", inference_lookup=True)
 OPENER = build_opener(ProxyHandler({}))
 
 

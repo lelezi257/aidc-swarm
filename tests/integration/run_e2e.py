@@ -21,7 +21,8 @@ FIELD = ("empty-station", "k8s-inference", "slurm-resume")
 DEFAULT_CASES = (*SCENARIOS, *FIELD, "adx-only", "experience-impact")
 CONTINUITY = ("gitea-continuity", "adx-live-followup", "slurm-takeover")
 REAL_WORKLOADS = "real-workloads"
-CASES = (*DEFAULT_CASES, *CONTINUITY, REAL_WORKLOADS)
+PILOT = ("approval-and-late-receipt", "manual-connection", "takeover-web", "investigation-web", "real-model-benchmark")
+CASES = (*DEFAULT_CASES, *CONTINUITY, *PILOT, REAL_WORKLOADS)
 
 
 class StepFailed(RuntimeError):
@@ -144,6 +145,8 @@ def main():
     parser.add_argument("--model-profile", type=Path, help="Private JSON path for real-model checks.")
     parser.add_argument("--with-real-workloads", action="store_true",
                         help="Add a separate K8s and Slurm workload replay using the real model.")
+    parser.add_argument("--with-pilot-readiness", action="store_true", help="Add the pilot safety, Web and real-model cases.")
+    parser.add_argument("--reviewer-profile", type=Path, help="Private JSON for the independent benchmark model.")
     parser.add_argument("--with-continuity", action="store_true", help="Add the three cross-channel and live-action drills.")
     parser.add_argument("--adx-profile", type=Path, help="Private JSON path for the ADX lab case.")
     parser.add_argument("--kube-vm", default="aidc-customer-k8s", help="Existing Lima VM for the disposable Kubernetes fixtures.")
@@ -157,6 +160,10 @@ def main():
         requested.add(REAL_WORKLOADS)
     if args.with_continuity:
         requested.update(CONTINUITY)
+    if args.with_pilot_readiness:
+        requested.update(PILOT)
+    if "real-model-benchmark" in requested and not (args.model_profile and args.reviewer_profile):
+        parser.error("--model-profile and --reviewer-profile are required for the real-model benchmark")
     if requested & {"experience-impact", REAL_WORKLOADS} and not args.model_profile:
         parser.error("--model-profile is required for experience-impact and real-workloads")
     if requested & {"adx-only", "adx-live-followup"} and not args.adx_profile:
@@ -174,15 +181,16 @@ def main():
     if args.chromium:
         env["CHROMIUM_EXECUTABLE"] = str(args.chromium.resolve(strict=True))
     started = time.monotonic()
+    version = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     rows = []
 
     def summary(*, finished=False):
-        save(output / "summary.json", {"requested": [name for name in CASES if name in requested],
+        save(output / "summary.json", {"commit": version, "requested": [name for name in CASES if name in requested],
                                      "selected": [name for name in CASES if name in selected], "results": rows,
                                      "finished": finished,
                                      "seconds": round(time.monotonic() - started, 2)})
 
-    browser_cases = {"lost_receipt", "empty-station", "k8s-inference", "slurm-resume", "adx-only", *CONTINUITY}
+    browser_cases = {"lost_receipt", "empty-station", "k8s-inference", "slurm-resume", "adx-only", *CONTINUITY, "manual-connection", "takeover-web", "investigation-web"}
     needs_browser = bool(selected & browser_cases)
     if needs_browser or not (ROOT / "aidc_swarm/api/assets/console.js").is_file():
         def prepare():
@@ -238,6 +246,22 @@ def main():
                 return [case_result(case, target, lambda: run_step(target, "scenario", command,
                                                                    environment=env, timeout=480))]
             futures.append(pool.submit(continuation))
+        for name in PILOT:
+            if name not in selected:
+                continue
+            def pilot_readiness(case=name):
+                target = output / case
+                if case == "approval-and-late-receipt":
+                    command = python("check_pilot_safety.py", "--output", target)
+                elif case == "real-model-benchmark":
+                    command = python("check_pilot_benchmark.py", "--output", target, "--model-profile",
+                                     args.model_profile.resolve(strict=True), "--reviewer-profile",
+                                     args.reviewer_profile.resolve(strict=True))
+                else:
+                    command = python("check_pilot_web.py", case, "--output", target)
+                return [case_result(case, target, lambda: run_step(target, "scenario", command,
+                                                                   environment=env, timeout=850))]
+            futures.append(pool.submit(pilot_readiness))
         for future in as_completed(futures):
             try:
                 completed = future.result()

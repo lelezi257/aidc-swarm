@@ -5,7 +5,41 @@ import time
 from aidc_swarm.actions.verification import verification_progress
 
 
-def overview(ledger, tenant, member, admin, *, editable_role=True, approval_grant=False, people=()):
+def case_state(case):
+    """Ordered decision stages shared by the queue, workbench and handoff."""
+    conditions = (
+        ("closed", "已结案", case["closed"]),
+        ("background", "沙箱后台运行", case["background_action"]),
+        ("unconfirmed", "待核查现场", case["unknown_action"]),
+        ("in_flight", "动作在途", case["unsettled"]),
+        ("handoff", "待接班", case["handoff"]),
+        ("takeover", "人工接管", case["takeover"]),
+        ("interrupted", "调查中断", case["interrupted_seq"] and not case["active"] and not case["attention"]),
+        ("expired", "提案已过期", case["expired_action"] and not case["proposals"]),
+        ("unclaimed", "待认领", not case["owner"] and case["origin"] == "alert"),
+        ("approval", "待审批", case["proposals"]),
+        ("waiting", "待确认", case["waiting"]),
+        ("verification_failed", "复验未通过", case.get("verification", {}).get("state") == "failed"),
+        ("verification_ready", "复验待核对", case.get("verification_seq")),
+        ("verification_pending", "待复验", case["has_execution"]),
+        ("investigating", "调查中", case["active"]),
+    )
+    kind, status = next(((key, title) for key, title, active in conditions if active), ("followup", "待跟进"))
+    pending_human = kind in {
+        "unconfirmed", "handoff", "takeover", "interrupted", "expired", "unclaimed",
+        "approval", "waiting", "verification_failed", "verification_ready",
+    } or bool(kind != "closed" and (case["review_due"] or case["notification_problem"] or case.get("verification_overdue")))
+    level = "mine" if pending_human and case.get("next_owner") == case["viewer"] else "attention" if pending_human else "normal"
+    return {"kind": kind, "status": status, "next_owner": case.get("next_owner"),
+            "attention_level": level, "last_decision": case["last_decision"],
+            "blocked_on": {
+                "unconfirmed": "外部动作回执", "handoff": "接班确认", "unclaimed": "值班员认领",
+                "approval": "动作审批", "waiting": "员工待办答复", "verification_failed": "新的业务复验",
+                "verification_pending": "独立复验", "verification_ready": "值班员核对复验回执",
+            }.get(kind)}
+
+
+def overview(ledger, tenant, member, admin, *, editable_role=True, approval_grant=False, people=(), case_id=None):
     identities = {p["id"]:p for p in people if p["tenant"] == tenant and p["role"] in {"admin", "edit"}}
     with ledger.transaction(write=False) as db:
         rows = db.execute("""
@@ -14,6 +48,7 @@ def overview(ledger, tenant, member, admin, *, editable_role=True, approval_gran
                 LEFT JOIN members m ON m.case_id=c.id AND m.principal=?
                 WHERE c.tenant=? AND (? OR m.level IS NOT NULL OR EXISTS(
                     SELECT 1 FROM shift_offers s WHERE s.case_id=c.id AND s.recipient=?))
+                    AND (? IS NULL OR c.id=?)
             ), activity AS (
                 SELECT e.case_id,MAX(e.seq) AS last_seq,
                     MAX(CASE WHEN e.kind='case.closed' THEN e.seq ELSE 0 END) AS closed_seq,
@@ -35,6 +70,10 @@ def overview(ledger, tenant, member, admin, *, editable_role=True, approval_gran
             )
             SELECT v.chief,v.viewer_level,
                 EXISTS(SELECT 1 FROM site_takeovers st WHERE st.case_id=v.id) AS takeover,
+                (SELECT e.kind FROM events e WHERE e.case_id=v.id AND e.kind IN
+                    ('case.closed','action.proposed','action.approved','action.executed','action.checked',
+                     'action.rejected','site.takeover','case.replanned','case.handed_off','observation.scheduled')
+                    ORDER BY e.seq DESC LIMIT 1) AS last_decision,
                 (SELECT action.id FROM site_actions action WHERE action.case_id=v.id AND action.state='unknown'
                     ORDER BY action.rowid DESC LIMIT 1) AS unknown_action,
                 (SELECT action.id FROM site_actions action JOIN background_commands b ON b.action_id=action.id
@@ -70,13 +109,13 @@ def overview(ledger, tenant, member, admin, *, editable_role=True, approval_gran
                 v.id,v.goal,v.origin,(SELECT MIN(at) FROM events WHERE case_id=v.id) AS opened,l.kind AS last_event,l.at AS updated,a.evidence_count,
                 EXISTS(SELECT 1 FROM shift_offers s WHERE s.case_id=v.id) AS handoff, COALESCE(work.active,0) AS active,COALESCE(work.waiting,0) AS waiting,
                 COALESCE(actions.pending,0) AS pending,COALESCE(actions.unsettled,0) AS unsettled,
-                a.closed_seq>a.executed_seq AS closed,a.executed_seq>0 AS has_execution,
+                a.closed_seq>0 AS closed,a.executed_seq>0 AS has_execution,
                 (SELECT principal FROM members WHERE case_id=v.id AND level='owner') AS owner,
                 (SELECT json_group_array(scope) FROM scopes WHERE case_id=v.id AND scope IS NOT NULL) AS scopes
             FROM visible v JOIN activity a ON a.case_id=v.id JOIN events l ON l.seq=a.last_seq
             LEFT JOIN actions ON actions.case_id=v.id LEFT JOIN work ON work.case_id=v.id
             ORDER BY a.last_seq DESC
-        """, (member, tenant, admin, member, time.time()))
+        """, (member, tenant, admin, member, case_id, case_id, time.time()))
         items = []
         for row in rows:
             item = dict(row)
@@ -131,5 +170,6 @@ def overview(ledger, tenant, member, admin, *, editable_role=True, approval_gran
                 else:
                     assignee = next((name for name in preferred if name in eligible), None)
                 item["next_owner"] = assignee
+            item["state"] = case_state({**item, "viewer": member})
             items.append(item)
         return items

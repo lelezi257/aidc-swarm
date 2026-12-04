@@ -102,10 +102,10 @@ class CaseLedger:
 
     @staticmethod
     def closure(db, case_id: str):
-        # Older sites allowed further actions after closure. Honor their latest transition.
-        last = db.execute("SELECT seq,kind FROM events WHERE case_id=? AND kind IN "
-                          "('case.closed','action.executed') ORDER BY seq DESC LIMIT 1", (case_id,)).fetchone()
-        return last["seq"] if last and last["kind"] == "case.closed" else None
+        # Receipts are evidence. An archived case requires a new linked task for further work.
+        last = db.execute("SELECT seq FROM events WHERE case_id=? AND kind='case.closed' "
+                          "ORDER BY seq DESC LIMIT 1", (case_id,)).fetchone()
+        return last["seq"] if last else None
 
     @classmethod
     def require_open(cls, db, case_id: str) -> None:
@@ -491,6 +491,12 @@ class CaseLedger:
                 return
             self.event(db,row["case_id"],row["id"],"host.retry",{"error":error})
 
+    @staticmethod
+    def matched_site(db, case):
+        row = db.execute("SELECT payload FROM events WHERE case_id=? AND kind='site.matched' ORDER BY seq LIMIT 1",
+                         (case,)).fetchone()
+        return json.loads(row["payload"]) if row else {}
+
     def read_intake(self, tenant: str, request_id: str, employee: str) -> dict:
         with self.transaction() as db:
             row = db.execute("SELECT c.id,c.goal,c.origin,c.chief,d.parent,d.kind AS delivery_kind FROM cases c JOIN deliveries d "
@@ -500,9 +506,8 @@ class CaseLedger:
                 raise PermissionError("No active employee delivery")
             intake = {"source":"incident intake", "case":row["id"],"origin":row["origin"],"text":row["goal"],"delivery_kind":row["delivery_kind"]}
             intake["assignment"] = row["parent"] if row["delivery_kind"] in {"assignment_followup", "command_result"} else None
-            matched = db.execute("SELECT payload FROM events WHERE case_id=? AND kind='site.matched' ORDER BY seq LIMIT 1",
-                                 (row["id"],)).fetchone()
-            if matched and (alert_data := json.loads(matched["payload"]).get("alert")):
+            intake["matched_site"] = self.matched_site(db, row["id"])
+            if alert_data := intake["matched_site"].get("alert"):
                 intake["alert_data"] = alert_data
             seq = self.closure(db, row["id"])
             if seq:
@@ -608,6 +613,18 @@ class CaseLedger:
             if not exists:
                 self.event(db,row["case_id"],delivery,"host.denied",
                            {"approval":approval,"tools":tools,"reason":"案件权限检查拒绝调用"})
+
+    def record_experience_offer(self, tenant, request, employee, documents):
+        with self.transaction() as db:
+            row = db.execute("SELECT d.id,d.case_id FROM deliveries d JOIN cases c ON c.id=d.case_id "
+                             "WHERE c.tenant=? AND d.request_id=? AND d.agent=? AND d.terminal IS NULL",
+                             (tenant, request, employee)).fetchone()
+            if row and not self.closure(db, row["case_id"]):
+                offer = {d["ref"]: {k: d[k] for k in ("eligible", "reason")} for d in documents}
+                previous = db.execute("SELECT payload FROM events WHERE delivery=? AND kind='experience.offered' "
+                                      "ORDER BY seq DESC LIMIT 1", (row["id"],)).fetchone()
+                if not previous or json.loads(previous[0]) != offer:
+                    self.event(db, row["case_id"], row["id"], "experience.offered", offer)
 
     def evidence(self, tenant: str, request_id: str, employee: str, receipt: dict, *, failed: bool = False,
                  original: tuple[str, bytes] | None = None) -> int:

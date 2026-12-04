@@ -30,6 +30,9 @@ def render_report(case: str, events: list[dict], executions: list[dict], *, atte
             if payload["id"] in actions:
                 label = "人工核查 · " + state[kind] if payload.get("receipt",{}).get("manual") else state[kind]
                 actions[payload["id"]].update(state=label,seq=seq)
+        elif kind == "action.checked":
+            if payload.get("sha256"):
+                lines.append(f"外部回执 · 原动作 `{payload['id']}` · [记录 {seq}](#event-{seq})")
         elif kind == "action.manual_review":
             status = {"executed":"确认执行", "not_executed":"确认未执行", "unknown":"仍待核查"}[payload["outcome"]]
             manual_reviews.append(f"- [记录 {seq}](#event-{seq}) · {payload['actor']} · {status} · 来源 {payload['source']} · {payload['reason']}")

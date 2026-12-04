@@ -165,6 +165,9 @@ def publish(site, provider, job, frozen_step, *, fixture=lab):
             postconditions = [field("job", job), field("observed_recovery", True)]
             reads.append({"id": "lookup", "alert_match": match, "scope": scope, "employees": [],
                           "method": "training_lookup", "arguments": {}})
+        if service == "inference" and hasattr(fixture, "inference_lookup"):
+            reads.append({"id": "lookup", "alert_match": match, "scope": scope, "employees": [],
+                          "method": "inference_lookup", "arguments": {}})
         action = {"id": "restore", "alert_match": match, "scope": scope, "employees": [inv],
                   "method": "training_requeue" if service == "training" else "inference_restore",
                   "action_id_argument": "operation", "arguments": args, "agent_proposable": True,
@@ -174,7 +177,7 @@ def publish(site, provider, job, frozen_step, *, fixture=lab):
                                "inaction": "请求继续失败或训练无进展", "rollback": "按站点记录核对并通知当班人员"},
                   "acknowledgement": [field("state", "executed")],
                   "verification": {"server": service, "binding": "verify", "employees": [verifier], "checks": postconditions}}
-        if service == "training":
+        if any(item["id"] == "lookup" for item in reads):
             action["reconciliation"] = {"read_binding": "lookup", "id_argument": "operation",
                 "id_path": path + ["operation"], "scope_path": path + ["target"], "checks": [field("state", "executed")]}
         connectors[service] = {"command": sys.executable, "transport": "stdio", "env_refs": LAB_ENV,

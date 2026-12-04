@@ -22,8 +22,6 @@ def snapshot(db, case):
             if kind!="action.unknown":
                 action.pop("background_status", None)
             action["seq"]=event["seq"]
-            if kind=="action.executed":
-                closed=False
         elif kind=="action.background_started":
             action=actions.setdefault(payload["id"],{"id":payload["id"]})
             action.update(state="unknown", background_status=payload["status"], seq=event["seq"])

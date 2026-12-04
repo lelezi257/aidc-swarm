@@ -5,7 +5,7 @@ from aidc_swarm.agents.models import ModelProfiles
 
 
 def test_site_secret_and_activation_are_scoped(tmp_path,monkeypatch):
-    monkeypatch.delenv("AIDC_MODEL_HOSTS", raising=False)
+    monkeypatch.setenv("AIDC_MODEL_HOSTS", "custom-model.example")
     monkeypatch.delenv("AIDC_MODEL",raising=False)
     models=ModelProfiles(tmp_path)
     key="opaque-fixture-for-unit-test"
@@ -25,7 +25,8 @@ def test_site_secret_and_activation_are_scoped(tmp_path,monkeypatch):
     assert models.entries(lambda:[])[ident]["model_client_config"]["api_key"]==key
 
 
-def test_rotated_key_preserves_old_employee_and_never_crosses_site_or_endpoint(tmp_path):
+def test_rotated_key_preserves_old_employee_and_never_crosses_site_or_endpoint(tmp_path, monkeypatch):
+    monkeypatch.setenv("AIDC_MODEL_HOSTS", "one.test,two.test")
     profiles=ModelProfiles(tmp_path)
     original=profiles.add("west","old","m","https://one.test/v1","key-one")
     second=profiles.new_revision("west",original,"new","m","https://one.test/v1","")

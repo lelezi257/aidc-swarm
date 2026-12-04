@@ -144,6 +144,8 @@ class Actions:
     def takeover(self, case, actor, enabled):
         with self.ledger.transaction() as db:
             existing = db.execute("SELECT actor FROM site_takeovers WHERE case_id=?", (case,)).fetchone()
+            if enabled:
+                self.ledger.require_open(db, case)
             if enabled and existing and existing[0] != actor:
                 raise PermissionError("已有其他值班人接管")
             if enabled:
@@ -162,6 +164,15 @@ class Actions:
             raise PermissionError("交班等待确认，暂停新的现场处置")
         if db.execute("SELECT 1 FROM site_takeovers WHERE case_id=?", (case,)).fetchone():
             raise PermissionError("现场已由人工接管，新的处置指令已暂停")
+
+    def require_takeover_execution(self, db, case, actor, row, config, action):
+        self.ledger.require_open(db, case)
+        if db.execute("SELECT 1 FROM shift_offers WHERE case_id=?", (case,)).fetchone():
+            raise PermissionError("交班等待确认，暂停新的现场处置")
+        if not db.execute("SELECT 1 FROM site_takeovers WHERE case_id=? AND actor=?", (case, actor)).fetchone():
+            raise PermissionError("只有当前接管人可以执行本案已发布的固定动作")
+        if row["sandbox_command"] is not None or command_action(config, action):
+            raise PermissionError("接管处置仅支持站点预先发布的固定动作")
 
     def edit(self, case, actor, enabled, session="internal"):
         with self.ledger.transaction() as db:
@@ -267,7 +278,7 @@ class Actions:
                                   {"id": ident, "reviewer": reviewer, "requester": actor})
         return ident
 
-    async def execute(self,t,case,actor,ident,recheck,session="internal", *, automatic=None):
+    async def execute(self,t,case,actor,ident,recheck,session="internal", *, automatic=None, by_takeover=False):
         with self.ledger.transaction() as db:
             row=db.execute("SELECT * FROM site_actions WHERE id=? AND case_id=?", (ident,case)).fetchone()
             if not row:
@@ -279,9 +290,12 @@ class Actions:
             config,a,digest=self.saved_plan(t,case,row)
             if digest!=(row["plan_digest"] or row["digest"]):
                 raise PermissionError("动作配置已变化，请重新生成提案")
-            self.require_auto(db, case)
-            if automatic is None:
-                self.require_edit(db, case, actor, session)
+            if by_takeover:
+                self.require_takeover_execution(db, case, actor, row, config, a)
+            else:
+                self.require_auto(db, case)
+                if automatic is None:
+                    self.require_edit(db, case, actor, session)
             if row["state"]!="proposed":
                 return {"state":row["state"],"id":ident}
             policy = evidence_policy(a)
@@ -296,7 +310,8 @@ class Actions:
                 self.ledger.event(db,case,self.ledger.key(case,"intake"),"action.auto_authorized",
                                   {"id":ident,"receipt_seq":proof,"scope":a["scope"],"by":actor})
             db.execute("UPDATE site_actions SET state='sending',approver=? WHERE id=?", (actor,ident))
-            self.ledger.event(db,case,self.ledger.key(case,"intake"),"action.approved",{"id":ident,"by":actor,"dispatch_journal":True})
+            self.ledger.event(db,case,self.ledger.key(case,"intake"),"action.approved",{"id":ident,"by":actor,"dispatch_journal":True,
+                               "via":"takeover" if by_takeover else "policy" if automatic else "approval"})
         original = None
         summary = None
         dispatched = False
@@ -315,11 +330,14 @@ class Actions:
                         db.execute("UPDATE site_actions SET state='expired' WHERE id=?", (ident,))
                         self.ledger.event(db, case, self.ledger.key(case, "intake"), "action.expired", {"id": ident})
                         return {"state": "expired", "id": ident}
-                    self.require_auto(db, case)
-                    if automatic is None:
-                        self.require_edit(db, case, actor, session)
+                    if by_takeover:
+                        self.require_takeover_execution(db, case, actor, row, config, a)
                     else:
-                        automatic(db, t, case, ident, config, a)
+                        self.require_auto(db, case)
+                        if automatic is None:
+                            self.require_edit(db, case, actor, session)
+                        else:
+                            automatic(db, t, case, ident, config, a)
                     if background:
                         now = time.time()
                         db.execute("INSERT INTO background_commands(action_id,assignment,deadline,next_check) VALUES(?,?,?,?)",
@@ -431,21 +449,17 @@ class Actions:
             if not proposal:
                 raise ValueError("缺少原审批计划")
             action = json.loads(proposal[0])
+            if outcome != "unknown":
+                raise ValueError("人工说明仅记录线索。请按原动作编号和对象取回经配置的外部回执确认结果")
             if evidence_seq is not None:
                 evidence = db.execute("SELECT payload FROM events WHERE seq=? AND case_id=? AND "
                                       "kind IN ('evidence.collected','action.checked')", (evidence_seq,case)).fetchone()
                 if not evidence or json.loads(evidence[0]).get("scope") != action["scope"]:
                     raise ValueError("证据编号须对应本案同一现场对象")
-            if outcome == "executed" and not action.get("verification", {}).get("checks"):
-                raise ValueError("原审批缺少独立验收条件，先保留待核查并联系现场负责人")
             receipt = {"id":ident,"scope":action["scope"],"actor":actor,"outcome":outcome,
                        "source":source,"reason":reason,"evidence_seq":evidence_seq,"manual":True}
             self.ledger.event(db,case,self.ledger.key(case,"intake"),"action.manual_review",receipt)
-            if outcome == "unknown":
-                return {"id":ident,"state":"unknown"}
-            db.execute("UPDATE site_actions SET state=?,receipt=? WHERE id=?", (outcome,json.dumps(receipt),ident))
-            self.record_outcome(db,case,row,action,outcome,receipt)
-            return {"id":ident,"state":outcome}
+            return {"id":ident,"state":"unknown"}
 
     def record_background_running(self, db, case: str, ident: str, scope: str, status: str) -> None:
         changed = db.execute("UPDATE background_commands SET running_reported=1 "
@@ -558,7 +572,7 @@ class Actions:
         check_access()
         with self.ledger.transaction() as db:
             state = db.execute("SELECT state FROM site_actions WHERE id=?", (ident,)).fetchone()[0]
-            if state == "unknown":
+            if state == "unknown" and not self.ledger.closure(db, case):
                 if running:
                     self.record_background_running(db, case, ident, action["scope"], running)
                 if not background_poll or state_after:

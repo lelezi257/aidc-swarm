@@ -32,6 +32,9 @@ def main() -> None:
         print(f"Created site identities at {site.identities}")
     elif args.command == "serve":
         import uvicorn
+        browser_host = "127.0.0.1" if args.host == "0.0.0.0" else args.host
+        print(f"工作台 http://{browser_host}:{args.port}/", flush=True)
+        print(f"站点身份文件 {site.identities}，首次登录使用管理员条目的凭据。", flush=True)
         uvicorn.run("aidc_swarm.api.app:create_app", factory=True, host=args.host, port=args.port, access_log=False)
     else:
         from aidc_swarm.intake.gateway import main as run_gateway

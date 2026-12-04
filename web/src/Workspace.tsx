@@ -4,7 +4,7 @@ import {Activity, BookOpen, Bot, Cable, CheckCircle2, Cpu, Fingerprint, Inbox, L
   ListChecks, LogOut, Menu, MessageSquare, Network, Plus, Settings, Shield, Workflow} from 'lucide-react';
 import type {Worker} from './WorkerRole';
 
-export type CaseSummary = {id:string; goal:string; opened:string; unstaffed?:boolean;duty_recipient?:string;review_due?:boolean;inaction?:string;reviewer?:string;handoff_to?:string; updated:string; origin:string; pending:number; waiting:boolean;
+export type CaseSummary = {id:string; state:{kind:string;status:string;next_owner:string|null;attention_level:string;last_decision:string|null;blocked_on:string|null}; goal:string; opened:string; unstaffed?:boolean;duty_recipient?:string;review_due?:boolean;inaction?:string;reviewer?:string;handoff_to?:string; updated:string; origin:string; pending:number; waiting:boolean;
   scope:string[]; evidence_count:number; active:number; handoff:boolean; unsettled:number; closed:boolean;
   has_execution:boolean; mine:boolean; owner:string|null; editable?:boolean; can_approve?:boolean; can_accept_handoff?:boolean;
   unknown_action?:string; background_action?:string; takeover?:boolean; verification_seq?:number; review_deadline?:number;
@@ -50,17 +50,9 @@ export function Navigation({page,go,open}:{page:Page;go:(p:Page)=>void;open:bool
     onClick={()=>location.reload()} data-testid="aidc-sign-out"><LogOut size={17}/>退出</button>}/>;
 
 }
-export function status(c:CaseSummary){
-  if(c.closed)return '已结案'; if(c.background_action)return '沙箱后台运行'; if(c.unknown_action)return '待核查现场'; if(c.unsettled)return '动作在途';
-  if(c.handoff)return '待接班'; if(c.takeover)return '人工接管';
-  if(c.interrupted_seq&&!c.active)return '调查中断'; if(c.verification?.state==='failed')return '复验未通过';
-  if(c.expired_action&&!c.proposals?.length)return '提案已过期';
-  if(!c.owner&&c.origin==='alert')return '待认领';
-  if(c.proposals?.length)return '待审批'; if(c.waiting)return '待确认'; if(c.verification_seq)return '复验待核对'; if(c.has_execution)return '待复验';
-  return c.active?'调查中':'待跟进';
-}
+export function status(c:CaseSummary){ return c.state.status; }
 export function Status({c}:{c:CaseSummary}){
-  const tone=c.closed?'green':c.handoff||c.unsettled||c.proposals?.length||c.waiting||c.takeover?'amber':'blue';
+  const tone=c.state.kind==='closed'?'green':c.state.attention_level==='normal'?'blue':'amber';
   return <span className={'status '+tone}><i/>{status(c)}</span>;
 }
 export function caseTitle(goal:string){

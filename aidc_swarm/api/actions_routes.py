@@ -141,6 +141,13 @@ def register(app, *, actions, case_access, executions, ledger, principal, review
 
     @app.post("/api/cases/{case_id}/actions/{action_id}/approve")
     async def approve(case_id: str,action_id: str,request: Request,person=Depends(principal)):
+        return await human_execute(case_id, action_id, request, person, by_takeover=False)
+
+    @app.post("/api/cases/{case_id}/actions/{action_id}/takeover-execute")
+    async def takeover_execute(case_id: str, action_id: str, request: Request, person=Depends(principal)):
+        return await human_execute(case_id, action_id, request, person, by_takeover=True)
+
+    async def human_execute(case_id, action_id, request, person, *, by_takeover):
         t=case_access(person,case_id,edit=True)
         def recheck():
             try:
@@ -152,7 +159,8 @@ def register(app, *, actions, case_access, executions, ledger, principal, review
                 raise PermissionError("需要生产动作批准权限")
         try:
             recheck()
-            return await actions.execute(t,case_id,person["id"],action_id,recheck,request.headers.get("X-AIDC-Scene",""))
+            return await actions.execute(t,case_id,person["id"],action_id,recheck,request.headers.get("X-AIDC-Scene",""),
+                                         by_takeover=by_takeover)
         except PermissionError as exc:
             raise HTTPException(403,str(exc)) from exc
         except KeyError as exc:

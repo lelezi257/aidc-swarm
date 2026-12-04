@@ -29,7 +29,7 @@ def check(lab, scenario, output, browser=False):
     if scenario == "lost_receipt":
         lab.set_state(inference={"restore":"lose"})
         assert lab.approve("operator",case,pid)[1]["state"] == "unknown"
-        assert lab.call("operator","POST",action+"/reconcile")[0] == 409
+        assert lab.call("operator","POST",action+"/reconcile")[1]["state"] == "unknown"
         assert lab.call("operator","PUT",root+"/members/relief?level=edit")[0] == 200
         assert lab.call("operator","PUT",root+"/members/junior?level=edit")[0] == 200
         body={"outcome":"unknown","source":"fake journal has no reply","reason":"核对原动作记录，需要现场继续确认"}
@@ -38,7 +38,9 @@ def check(lab, scenario, output, browser=False):
         assert lab.call("relief","POST",root+"/verify")[0] == 409
         source=next(x for x in lab.journal() if x["tool"]=="inference_restore")
         assert source["operation"] == pid
-        body.update(outcome="executed",source="isolated journal / "+pid,reason="现场记录的动作号和对象匹配，且副本变更已提交")
+        assert lab.call("relief","POST",action+"/manual-review",{**body,"outcome":"executed"})[0] == 409
+        assert lab.call("relief","POST",action+"/manual-review",{**body,"outcome":"not_executed"})[0] == 409
+        (lab.root / "inference-journal-online").touch()
         if browser:
             script=Path(__file__).with_name("check_pilot_resilience.cjs")
             subprocess.run(["node", str(script)], input=json.dumps({
@@ -47,12 +49,12 @@ def check(lab, scenario, output, browser=False):
             }), text=True, check=True)
             assert sum(x["tool"]=="inference_restore" for x in lab.journal()) == 1
             return
-        assert lab.call("relief","POST",action+"/manual-review",body)[1]["state"] == "executed"
-        lab.wait(lambda: lab.row(case).get("verification_seq"),60,"automatic verification after manual review")
+        assert lab.call("relief","POST",action+"/reconcile")[1]["state"] == "executed"
+        lab.wait(lambda: lab.row(case).get("verification_seq"),60,"automatic verification after reconciliation")
         lab.settle(case,60)
         assert lab.call("relief","POST",root+"/verify")[0] == 200
         report=lab.call("relief","GET",root+"/report")[1]
-        assert "人工核查 · 已取得执行回执" in report and pid in report and "复验通过" in report
+        assert "已取得执行回执" in report and "仍待核查" in report and pid in report and "复验通过" in report
         assert sum(x["tool"]=="inference_restore" for x in lab.journal()) == 1
     if scenario == "refused":
         lab.set_state(training={"requeue":"reject"})

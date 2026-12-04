@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 
-type Doc = {ref:string;kind:string;name:string;title?:string;number?:number;summary:string};
+type Doc = {ref:string;kind:string;name:string;title?:string;number?:number;summary:string;eligible?:boolean;reason?:string};
 type Step = {event:string;kind:'tool.intent'|'tool.completed';tool:string;status:string;occurred_at:string;referenced_documents:string[]};
 type Result = {version:string;knowledge_copy_available:boolean;documents:Doc[];
   reads:Step[];steps?:Step[];receipts?:{seq:number;kind:string;server?:string;binding?:string;scope?:string}[]};
@@ -22,8 +22,8 @@ export function ExperienceTrace({request,path,api,openEvidence}:{request:string;
       {value.documents.map(d=>{
         const reads=value.reads.filter(r=>r.referenced_documents.includes(d.ref));
         return <details key={d.ref}><summary>{d.kind==='skill'?'Skill':'知识'} · {d.title||d.name}{d.number?` v${d.number}`:''} · {
-          reads.length?t('有读取记录','Read recorded'):t('未见读取记录','No recorded read')}</summary>
-          <small>{d.ref}</small><p>{d.summary}</p>{reads.map(r=><small key={r.event}>{r.occurred_at} · {r.tool} · {r.event}</small>)}</details>;
+          reads.length?t('有读取记录','Read recorded'):d.eligible===false?t('未进入候选','Excluded'):t('未见读取记录','No recorded read')}</summary>
+          <small>{d.ref}</small>{d.reason&&<p>适用判断 · {d.reason}</p>}<p>{d.summary}</p>{reads.map(r=><small key={r.event}>{r.occurred_at} · {r.tool} · {r.event}</small>)}</details>;
       })}
       {value.steps?.some(step=>step.referenced_documents.length>0)&&<ol aria-label="读取与现场取证顺序">{value.steps.filter(s=>s.referenced_documents.length||/search_case_experience|read_site_evidence/.test(s.tool)).map(s=><li key={s.event}>
         {s.referenced_documents.length?s.referenced_documents.map(ref=>{const doc=value.documents.find(d=>d.ref===ref);return doc?`${doc.title||doc.name} v${doc.number||'?'}`:ref;}).join('、'):s.tool==='read_site_evidence'?'查询现场证据':'搜索经验目录'} · {s.kind==='tool.intent'?'开始':s.status==='succeeded'?'完成':s.status}

@@ -59,6 +59,9 @@ def verification_receipt(db, case, chief, *, outcomes=None):
     def last(kind):
         return next((r for r in reversed(rows) if r["kind"] == kind), None)
 
+    if last("case.closed"):
+        return None
+
     unsettled = set()
     for row in rows:
         if row["kind"] in {"action.approved", "action.unknown"}:
@@ -75,8 +78,6 @@ def verification_receipt(db, case, chief, *, outcomes=None):
     is_manual = baseline["kind"] == "case.manual_recovery_recorded"
     if any(r["kind"] == "action.failed" and r["seq"] > baseline["seq"] for r in rows):
         raise ValueError("较新的动作仍待现场核对")
-    if last("case.closed") and last("case.closed")["seq"] > baseline["seq"]:
-        return None
     if is_manual and db.execute("SELECT 1 FROM site_actions WHERE case_id=? AND state='proposed'", (case,)).fetchone():
         raise ValueError("本案另有现场提案待处理，请先核对")
     baseline_data = json.loads(baseline["payload"])

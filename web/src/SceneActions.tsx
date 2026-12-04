@@ -7,7 +7,7 @@ export function SceneActions({id,token,proposals,rights,decision,writesPaused,ma
   const [commands,setCommands]=useState<Record<string,string>>({});
   const [expected,setExpected]=useState<Record<string,string>>({});
   const [reviewAction,setReviewAction]=useState(''),[reviewSource,setReviewSource]=useState('');
-  const [reviewReason,setReviewReason]=useState(''),[reviewResult,setReviewResult]=useState('unknown');
+  const [reviewReason,setReviewReason]=useState('');
   const [diagnosis,setDiagnosis]=useState('');
   const [goal,setGoal]=useState('');
   const replanId=React.useRef<{goal:string;key:string}|undefined>(undefined);
@@ -45,8 +45,10 @@ export function SceneActions({id,token,proposals,rights,decision,writesPaused,ma
     return ['action.unknown','action.background_unconfirmed'].includes(changes.at(-1)?.kind||'');
   }
   const proposed=proposals.filter(e=>e.kind==='action.proposed').map(e=>JSON.parse(e.payload));
-  const lastTransition=proposals.filter(e=>e.kind==='case.closed'||e.kind==='action.executed').at(-1);
-  if(lastTransition?.kind==='case.closed')return <section><h2>现场处置</h2><p>本案已结案。可以在右侧追问归档证据。</p></section>;
+  const takeover=proposals.filter(e=>e.kind==='site.takeover').at(-1);
+  const currentTakeover=takeover?JSON.parse(takeover.payload):null;
+  const canTakeoverExecute=currentTakeover?.enabled&&currentTakeover.actor===rights?.member&&rights?.approve;
+  if(proposals.some(e=>e.kind==='case.closed'))return <section><h2>现场处置</h2><p>本案已结案。可以在右侧追问归档证据。</p></section>;
   async function perform(f:()=>Promise<string>){setBusy(true);try{setNote(await f());}catch(e){setNote(String(e));}finally{setBusy(false);}}
   return <section className="decision-box"><h2>处置决策</h2>
     {managePlan&&<details><summary>调整调查目标</summary>
@@ -60,7 +62,7 @@ export function SceneActions({id,token,proposals,rights,decision,writesPaused,ma
         replanId.current=undefined;setGoal('');return '已交给 HyperAgent 重新调查';
       })}>提交新调查目标</button>
     </details>}
-    {writesPaused&&<p className="notice">交班或人工接管期间暂停新增处置。仍可核查已发出动作的原回执。</p>}
+    {writesPaused&&<p className="notice">现场已暂停自动处置。仍可核查已发出动作的原回执。</p>}
     {options.filter(o=>!proposed.some(p=>p.server===o.server&&p.binding===o.binding)).map(o=><div className="option" key={o.server+o.binding}><b>{o.description}</b><small>{o.scope} · {o.server}/{o.binding}</small>
       <details><summary>影响、代价与退路</summary>{[['basis','方案依据'],['prerequisite','前提'],['benefit','预期收益'],['cost','代价'],['inaction','继续等待的影响'],['rollback','退路'],['risk','风险']].map(([k,l])=><p key={k}>{l} · {o.decision?.[k]||'站点尚未提供依据'}</p>)}</details>
       {o.command_required&&<label>拟在沙箱执行的命令<textarea maxLength={8192} value={commands[o.server+'/'+o.binding]||''} onChange={e=>setCommands({...commands,[o.server+'/'+o.binding]:e.target.value})}/></label>}
@@ -94,19 +96,24 @@ export function SceneActions({id,token,proposals,rights,decision,writesPaused,ma
           <button disabled={busy||writesPaused||!reasons[p.id]?.trim()} onClick={()=>perform(async()=>{await request('proposals?'+new URLSearchParams({server:p.server,binding:p.binding}),'POST',{reason:reasons[p.id],command:p.command_required?p.command:undefined,expected:p.expected});return '新提案已登记，须重新审批';})}>提交新提案</button></details>}
         {!terminal&&rights?.approve&&<details><summary>退回补查</summary><label>退回理由<input maxLength={2000} value={reasons[p.id]||''} onChange={e=>setReasons({...reasons,[p.id]:e.target.value})}/></label>
           <button disabled={busy||!reasons[p.id]?.trim()} onClick={()=>perform(async()=>{const r=await request('actions/'+p.id+'/reject','POST',{reason:reasons[p.id]});return stateLabels[r.state]||r.state;})}>确认退回总控</button></details>}
-        {!terminal&&rights?.approve&&!selfApproval&&<button disabled={writesPaused} onClick={()=>setReview(p.id)}>审阅并批准</button>}
-        {rights?.approve&&review===p.id&&!terminal&&<div><p>确认在本人工会话启用现场 Edit，并批准对 {p.scope} 的这一个动作？</p>
-          <button disabled={busy||writesPaused} onClick={()=>perform(async()=>{await request('scene?enabled=true','PUT');const r=await request('actions/'+p.id+'/approve','POST');setReview('');return r.command_status?'命令已进入后台，员工可以继续处理线索。':stateLabels[r.state]||r.state;})}>确认批准此动作</button><button onClick={()=>setReview('')}>取消</button></div>}
+        {!terminal&&rights?.approve&&!selfApproval&&(!writesPaused||canTakeoverExecute&&!p.command_required)&&
+          <button onClick={()=>setReview(p.id)}>{writesPaused?'审阅接管处置':'审阅并批准'}</button>}
+        {rights?.approve&&review===p.id&&!terminal&&<div>
+          <p>{writesPaused?'确认由你以接管人身份执行':'确认启用本会话的现场 Edit 并批准'}对 {p.scope} 的这一个动作？</p>
+          <button disabled={busy||writesPaused&&(!canTakeoverExecute||p.command_required)} onClick={()=>perform(async()=>{
+            if(!writesPaused)await request('scene?enabled=true','PUT');
+            const r=await request('actions/'+p.id+(writesPaused?'/takeover-execute':'/approve'),'POST');
+            setReview('');return r.command_status?'命令已进入后台，员工可以继续处理线索。':stateLabels[r.state]||r.state;
+          })}>{writesPaused?'确认执行此固定动作':'确认批准此动作'}</button><button onClick={()=>setReview('')}>取消</button></div>}
         {!terminal&&rights?.edit&&(!rights.approve||selfApproval)&&<><select aria-label="审批人" value={reviewer} onChange={e=>setReviewer(e.target.value)}><option value="">选择有资格的审批人</option>{decision?.reviewers.filter(x=>!p.command_required||x!==p.by).map(x=><option key={x}>{x}</option>)}</select>
           <button disabled={busy||!reviewer} onClick={()=>perform(async()=>{await request('review','POST',{key:p.id,text:reviewer});return '已提请 '+reviewer+' 审批';})}>提请批准</button></>}
         {needsCheck(p.id)&&<>
           <button disabled={busy||!rights?.approve} onClick={()=>act('actions/'+p.id+'/reconcile','POST')}>{reconcileLabel}</button>
-          {rights?.approve&&<button onClick={()=>{setReviewAction(p.id);setReviewResult('unknown');setReviewSource('');setReviewReason('');}}>记录人工核查</button>}
-          {reviewAction===p.id&&<div><p>请核对外部记录里的完整动作编号和现场对象。结果仍不确定时，保留待核查。</p>
-            <label>核查结果<select value={reviewResult} onChange={e=>setReviewResult(e.target.value)}><option value="unknown">仍待核查</option><option value="executed">确认执行</option><option value="not_executed">确认未执行</option></select></label>
+          {rights?.approve&&<button onClick={()=>{setReviewAction(p.id);setReviewSource('');setReviewReason('');}}>记录人工核查</button>}
+          {reviewAction===p.id&&<div><p>人工核查会留下线索。要确认执行结果，请另点「按原动作编号核查现场」取得外部回执。</p>
             <label>外部记录编号或链接<input maxLength={500} value={reviewSource} onChange={e=>setReviewSource(e.target.value)}/></label>
             <label>人工核查依据<textarea maxLength={2000} value={reviewReason} onChange={e=>setReviewReason(e.target.value)}/></label>
-            <button disabled={busy||!reviewSource.trim()||!reviewReason.trim()} onClick={()=>perform(async()=>{const result=await request('actions/'+p.id+'/manual-review','POST',{outcome:reviewResult,source:reviewSource,reason:reviewReason});setReviewAction('');return result.state==='not_executed'?'已确认未执行，可结案或重新提案':stateLabels[result.state];})}>保存人工核查</button>
+            <button disabled={busy||!reviewSource.trim()||!reviewReason.trim()} onClick={()=>perform(async()=>{const result=await request('actions/'+p.id+'/manual-review','POST',{outcome:"unknown",source:reviewSource,reason:reviewReason});setReviewAction('');return '已记录人工核查，'+stateLabels[result.state];})}>保存人工核查</button>
             <button onClick={()=>setReviewAction('')}>取消记录</button></div>}
         </>}</div>})}
     {!options.length&&!proposed.length&&<p className="muted">当前没有绑定到此案的可执行动作。</p>}

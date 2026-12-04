@@ -139,6 +139,29 @@ class ExperienceLibrary:
                 return [path.name]
         return []
 
+    @staticmethod
+    def eligibility(documents, event, bindings):
+        scopes = {item["scope"] for item in event.get("bindings", []) if item.get("scope")}
+        labels = event.get("alert", {}).get("labels", {})
+        active = set(bindings)
+        selected = []
+        for document in documents:
+            scope_tags = {tag.removeprefix("scope:") for tag in document["tags"] if tag.startswith("scope:")}
+            signal_tags = {tag.removeprefix("signal:") for tag in document["tags"] if tag.startswith("signal:")}
+            missing = set(document.get("requires", [])) - active
+            if missing:
+                reason = "本案无权使用依赖连接器 " + "、".join(sorted(missing))
+            elif scope_tags and not scopes & scope_tags:
+                reason = "与本案已授权对象不符"
+            elif signal_tags and labels.get("alertname") not in signal_tags:
+                reason = "与本案告警信号不符"
+            else:
+                reason = ""
+            selection = {"eligible": not reason, "reason": reason or
+                         ("匹配本案对象或告警信号" if scope_tags or signal_tags else "通用经验，来自本轮员工发布版本")}
+            selected.append({**document, **selection})
+        return selected
+
     def candidates(self, tenant, snapshot, office):
         """Read the frozen skill IDs and inventory the actual knowledge copy for this publication."""
         spec = snapshot.load_spec()
@@ -165,11 +188,13 @@ class ExperienceLibrary:
                 "FROM library l WHERE tenant=?) "
                 "SELECT v.*, COALESCE(json_extract(c.content,'$.title'),v.name) AS title, "
                 "COALESCE(json_extract(c.content,'$.scope'),'') AS scope, "
-                "COALESCE(json_extract(c.content,'$.tags'),'[]') AS tags "
+                "COALESCE(json_extract(c.content,'$.tags'),'[]') AS tags, "
+                "COALESCE(json_extract(c.content,'$.requires'),'[]') AS requires "
                 "FROM versions v LEFT JOIN experience_content c USING(ref)", (tenant,))
                 if d["ref"] in (skills if d["kind"] == "skill" else pages)]
         for item in selected:
             item["tags"] = json.loads(item["tags"])
+            item["requires"] = json.loads(item["requires"])
         return {"documents": selected, "knowledge_copy_available": available}
 
     def select(self,tenant,refs):

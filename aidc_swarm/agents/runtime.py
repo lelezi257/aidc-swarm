@@ -96,8 +96,10 @@ class ReadCaseInput(Tool):
                 raise PermissionError("Invalid receipt reference for this delivery")
             return await asyncio.to_thread(self.ledger.read_shared_receipt, execution.namespace_id,
                                           execution.request_id, execution.agent_id, seq)
-        return await asyncio.to_thread(self.ledger.read_intake, execution.namespace_id,
-                                      execution.request_id, execution.agent_id)
+        intake = await asyncio.to_thread(self.ledger.read_intake, execution.namespace_id,
+                                         execution.request_id, execution.agent_id)
+        intake.pop("matched_site", None)
+        return intake
 
     async def stream(self, inputs, **kwargs):
         yield await self.invoke(inputs, **kwargs)
@@ -117,8 +119,9 @@ class ReadSiteEvidence(Tool):
         try:
             if inputs["binding"] not in self.bindings.get(inputs["server"], ()):
                 raise KeyError("Outside the offered bindings")
-            return await collect(self.ledger,self.execution,inputs["server"],inputs["binding"],
-                                 expected_signature=self.bindings[inputs["server"]][inputs["binding"]])
+            result = await collect(self.ledger,self.execution,inputs["server"],inputs["binding"],
+                                   expected_signature=self.bindings[inputs["server"]][inputs["binding"]])
+            return {"receipt_seq": result.pop("receipt_seq"), **result}
         except KeyError:
             return {"status":"invalid choice","available":self.bindings}
         except Exception as exc:
@@ -199,13 +202,16 @@ async def prepare_case_tools(spec, context, record, *, ledger: CaseLedger, libra
                 issued["aidc.mcp.read"] = "read_site_evidence"
         office = service.workspaces.path(record.namespace_id, record.agent_id)
         catalog = library.candidates(record.namespace_id, snapshot, office)
+        eligible = library.eligibility(catalog["documents"], intake["matched_site"],
+                                       context.extras.get("aidc.mcp.bindings", {}))
+        if eligible:
+            ledger.record_experience_offer(record.namespace_id, record.request_id, record.agent_id, eligible)
         documents = {d["ref"]: {key: d[key] for key in ("kind", "name", "title", "summary", "scope", "tags")}
-                     for d in catalog["documents"]}
+                     for d in eligible if d["eligible"]}
         if documents:
             context.extras["aidc.documents"] = (documents, library, ledger)
             issued["aidc.case.experience"] = "read_case_experience"
-            if len(documents) > 12:
-                issued["aidc.case.search_experience"] = "search_case_experience"
+            issued["aidc.case.search_experience"] = "search_case_experience"
         procedures = {} if read_only_followup else site_action_options(actions, record.namespace_id, case, record.agent_id)
         if procedures:
             context.extras["aidc.site.actions"] = (ledger, actions, procedures)

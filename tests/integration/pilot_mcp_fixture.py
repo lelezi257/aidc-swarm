@@ -77,11 +77,23 @@ def inference_restore(operation: str) -> dict:
         raise RuntimeError("scale request rejected by the cluster")
     state["inference"]["replicas"] = 1
     save(state)
+    receipt = {"operation": operation, "target": INFERENCE, "state": "executed"}
+    (ROOT / "inference-write.json").write_text(json.dumps(receipt))
     if mode == "lose":
         os._exit(0)
     if mode == "hang":
         time.sleep(float(state["inference"].get("hang_seconds", 90)))
-    return {"operation": operation, "target": INFERENCE, "state": "executed"}
+    return receipt
+
+
+@app.tool()
+def inference_lookup(operation: str) -> dict:
+    log(tool="inference_lookup", operation=operation)
+    journal = ROOT / "inference-write.json"
+    if not (ROOT / "inference-journal-online").exists() or not journal.exists():
+        return {"state": "missing"}
+    receipt = json.loads(journal.read_text())
+    return receipt if receipt["operation"] == operation else {"state": "missing"}
 
 
 def training(job, state):
@@ -96,6 +108,11 @@ def training(job, state):
 @app.tool()
 def training_observe(job: int) -> dict:
     log(tool="training_observe", job=job)
+    if (ROOT / "hold-observe").exists() and not (ROOT / "release-observe").exists():
+        (ROOT / "observe-started").touch()
+        deadline = time.monotonic() + 28
+        while time.monotonic() < deadline and not (ROOT / "release-observe").exists():
+            time.sleep(0.05)
     return training(job, load())
 
 
@@ -142,6 +159,15 @@ def training_lookup(operation: str) -> dict:
     for line in journal.read_text().splitlines() if journal.exists() else ():
         receipt = json.loads(line)
         if receipt["operation"] == operation:
+            if (ROOT / "hold-first-lookup").exists():
+                try:
+                    (ROOT / "lookup-started").touch(exist_ok=False)
+                except FileExistsError:
+                    pass
+                else:
+                    deadline = time.monotonic() + 28
+                    while not (ROOT / "release-lookup").exists() and time.monotonic() < deadline:
+                        time.sleep(0.05)
             return receipt
     return {"state": "missing"}
 

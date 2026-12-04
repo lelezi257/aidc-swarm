@@ -9,6 +9,8 @@ export AIDC_DATA_DIR="${AIDC_DATA_DIR:-/tmp/aidc-station-acceptance/review-site}
 if [ -f "$bundle" ]; then
   model_hosts=$("$demo_python" -m scripts.demo_model_profiles --bundle "$bundle" --key "$key" hosts)
   export AIDC_MODEL_HOSTS="${AIDC_MODEL_HOSTS:+$AIDC_MODEL_HOSTS,}$model_hosts"
+  model_http_origins=$("$demo_python" -m scripts.demo_model_profiles --bundle "$bundle" --key "$key" http-origins)
+  export AIDC_MODEL_HTTP_ORIGINS="${AIDC_MODEL_HTTP_ORIGINS:+$AIDC_MODEL_HTTP_ORIGINS,}$model_http_origins"
   "$demo_python" -m scripts.demo_model_profiles --bundle "$bundle" --key "$key" restore --tenant review
 fi
 export AIDC_REVIEW_LOGIN_PREFILL=1

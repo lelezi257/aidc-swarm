@@ -17,7 +17,10 @@ from aidc_swarm.site.connectors import approved_http_endpoint
 PACK_ROOT = Path(__file__).parent
 KUBERNETES = "kubernetes-inference"
 SAFE_NAME = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
-KUBE_METHODS = {"workload_status", "request_metrics", "probe_logs", "verify_completion"}
+
+
+def methods(pack):
+    return {entry["method"] for entry in pack["connector"]["reads"]}
 
 
 def manifest():
@@ -34,17 +37,18 @@ def draft(tenant, pack, *, name, candidate, url, token, namespace, service, aler
         raise ValueError("接入名称须为小写字母、数字或连字符")
     if bool(candidate) == bool(url):
         raise ValueError("请选择一个候选连接或填写 MCP 地址")
+    spec = pack["connector"]
     existing = provider_catalog.deployed_catalog(tenant)
     if candidate:
         config = deepcopy(existing.get(candidate))
-        if not config or not any(r.get("method") == "workload_status" for r in config.get("reads", [])):
+        if not config or not any(r.get("method") == spec["primary_read"] for r in config.get("reads", [])):
             raise ValueError("该候选连接缺少工作负载查询")
-        scope = next(r["scope"] for r in config["reads"] if r["method"] == "workload_status")
-        config["reads"] = [r for r in config["reads"] if r.get("method") in KUBE_METHODS and r.get("scope") == scope]
+        scope = next(r["scope"] for r in config["reads"] if r["method"] == spec["primary_read"])
+        config["reads"] = [r for r in config["reads"] if r.get("method") in methods(pack) and r.get("scope") == scope]
         valid_actions = [r for r in config.get("actions", []) if r.get("scope") == scope and
-                         r.get("method") == "restore_replica" and
+                         r.get("method") == spec["recovery"] and
                          any(read["id"] == r.get("verification", {}).get("binding") and
-                             read["method"] == "verify_completion" for read in config["reads"])]
+                             read["method"] == spec["verification"] for read in config["reads"])]
         if enable_actions and not valid_actions:
             raise ValueError("该接入缺少已登记的恢复动作或独立复验")
         config["actions"] = valid_actions if enable_actions else []
@@ -62,20 +66,17 @@ def draft(tenant, pack, *, name, candidate, url, token, namespace, service, aler
                     verification["server"] = name
         if not enable_actions:
             for row in config["reads"]:
-                if row["method"] == "verify_completion":
+                if row["method"] == spec["verification"]:
                     row.pop("after_action", None)
     else:
-        if not SAFE_NAME.fullmatch(namespace) or not SAFE_NAME.fullmatch(service):
-            raise ValueError("填写 Kubernetes 命名空间和服务名")
+        parameters = [namespace, service]
+        if any(not SAFE_NAME.fullmatch(value) for value in parameters):
+            raise ValueError("请填写能力包需要的两个作用域参数")
         config = approved_http_endpoint(url, token)
-        scope = f"{namespace}/{service}"
-        alert = {"source": alert_source, "labels": {"namespace": namespace, "service": service, "alertname": alert_name}}
-        config["reads"] = [
-            {"id": label, "method": method, "employee_slots": [role], "scope": scope, "alert_match": alert}
-            for label, method, role in (("workload", "workload_status", "investigator"),
-                ("request-metrics", "request_metrics", "investigator"), ("probe-logs", "probe_logs", "investigator"),
-                ("live-completion", "verify_completion", "verifier"))
-        ]
+        scope = "/".join(parameters)
+        alert = {"source": alert_source, "labels": {
+            **dict(zip(spec["scope_parameters"], parameters)), "alertname": alert_name}}
+        config["reads"] = [{**read, "scope": scope, "alert_match": alert} for read in spec["reads"]]
         if enable_actions:
             raise ValueError("请通过经部署人员审核的候选连接启用固定恢复动作")
     slots = provider_catalog.employee_slots(config)
@@ -129,10 +130,7 @@ def install(tenant, actor, name, pack, config, selection, library, service, pers
         return assignments
 
 
-PRESETS = {
-    "adx": {"title": "ADX 沙箱取证", "methods": {"read_sandbox_text", "sandbox_info", "command_status"}},
-    "observability": {"title": "Prometheus / Grafana / Loki", "methods": {"query_prometheus", "query_loki_logs"}},
-}
+PRESETS = json.loads((PACK_ROOT / "presets" / "connectors.json").read_text())
 
 
 def preset(tenant, kind, name, candidate, employee):
@@ -142,6 +140,8 @@ def preset(tenant, kind, name, candidate, employee):
     provisioned = provider_catalog.deployed_catalog(tenant).get(candidate)
     if not template or not provisioned:
         raise ValueError("请选择本站预登记的连接")
+    if template.get("provider_kind") and provisioned.get("provider_kind") != template["provider_kind"]:
+        raise ValueError("候选连接的类型与预设声明不符")
     config = deepcopy(provisioned)
     config["actions"] = []
     config["reads"] = [r for r in config.get("reads", []) if r["method"] in template["methods"]]
@@ -152,7 +152,7 @@ def preset(tenant, kind, name, candidate, employee):
         if not entry.get("scope") or entry.get("after_action") or entry.get("cases"):
             raise ValueError("该预设需要固定资源且可独立读取的绑定")
         entry["employees"] = [employee]
-        if kind == "adx" and (config.get("provider_kind") != "adx"
-                or entry.get("arguments", {}).get("environment_id") != entry["scope"]):
-            raise ValueError("ADX 连接未固定沙箱身份")
+        argument = template.get("scope_argument")
+        if argument and entry.get("arguments", {}).get(argument) != entry["scope"]:
+            raise ValueError("候选连接未锁定预设要求的现场对象")
     return config

@@ -20,13 +20,15 @@ from aidc_swarm.agents.identity import CHIEF, PERSONA
 from aidc_swarm.host.models import ColleagueSettings, PersistentAgentError
 from aidc_swarm.intake.duty import Fallback, Shift, notification_routes
 from aidc_swarm.site import binding_rules, provider_catalog, starter_assets
-from aidc_swarm.site.connectors import approved_http_endpoint, discover_config
+from aidc_swarm.site.connectors import approved_http_endpoint, credential_references, discover_config, mcp_origins
 
 PRESETS = {
     "adx": ("ADX", "http://127.0.0.1:8080/mcp"),
     "kubernetes": ("Kubernetes", "http://127.0.0.1:8081/mcp"),
     "prometheus": ("Prometheus", "http://127.0.0.1:8082/mcp"),
     "loki": ("Loki", "http://127.0.0.1:8083/mcp"),
+    "grafana": ("Grafana", "http://127.0.0.1:8084/mcp"),
+    "slurm": ("Slurm", "http://127.0.0.1:8085/mcp"),
 }
 NAME = r"^[a-z0-9][a-z0-9-]{0,62}$"
 
@@ -52,14 +54,41 @@ class ModelConfig(Config):
     _endpoint_safe = field_validator("endpoint")(forbid_inline_credentials)
 
 
+class ReadBinding(Config):
+    id: str = Field(pattern=NAME, max_length=63)
+    method: str = Field(pattern=r"^[a-zA-Z0-9_.-]{1,100}$")
+    scope: str = Field(min_length=1, max_length=250)
+    role: str = Field(default="investigator", min_length=1, max_length=100)
+    arguments: dict = Field(default_factory=dict, max_length=30)
+    alert_match: dict[str, str | dict[str, str]] | None = None
+    workspace: dict[str, str | dict[str, list[str | int]]] | None = None
+
+    @model_validator(mode="after")
+    def validate_binding(self):
+        if self.alert_match:
+            source = self.alert_match.get("source")
+            labels = self.alert_match.get("labels")
+            if (set(self.alert_match) != {"source", "labels"} or not isinstance(source, str)
+                    or not source or not isinstance(labels, dict) or not labels or not all(labels.values())):
+                raise ValueError("告警绑定须包含告警来源及非空标签")
+        if self.workspace:
+            fields = self.workspace.get("fields")
+            if (self.workspace.get("kind") not in ("resource", "observation")
+                    or not isinstance(fields, dict) or not fields or
+                    not all(isinstance(path, list) and path for path in fields.values())):
+                raise ValueError("工作台映射须指定资源或观测类型及回执字段路径")
+        return self
+
+
 class Connection(Config):
     name: str = Field(min_length=1, max_length=63, pattern=NAME)
-    preset: str = Field(default="custom", pattern=r"^(adx|kubernetes|prometheus|loki|custom)$")
+    preset: str = Field(default="custom", pattern="^(?:" + "|".join((*PRESETS, "custom")) + ")$")
     enabled: bool = False
     url: str = Field(default="", max_length=600)
     credential_ref: str = Field(default="", max_length=64, pattern=r"^(|AIDC_PACK_TOKEN_[A-Z0-9_]{1,48})$")
     candidate: str = Field(default="", max_length=150)
     roles: dict[str, str] = Field(default_factory=dict, max_length=20)
+    read_bindings: list[ReadBinding] = Field(default_factory=list, max_length=20)
     mode: Literal["read", "recovery"] = "read"
 
     _url_safe = field_validator("url")(forbid_inline_credentials)
@@ -195,6 +224,8 @@ class StationInitialization:
                             "recovery": bool(config.get("actions"))}
                            for name, config in deployed.items() if config.get("launch_policy") != "disabled"],
             "assets": list(starter_assets.documents().values()),
+            "mcp_origins": mcp_origins(),
+            "credential_references": credential_references(),
             "employees": [{"id": w.agent_id, "name": w.name} for w in self.service.list_colleagues(tenant)
                           if w.enabled and w.current_version and w.source_template_id != CHIEF],
             "identities": [{"name": p["id"], "role": p["role"]} for p in self.members() if p["tenant"] == tenant],
@@ -359,6 +390,13 @@ class StationInitialization:
                 config = prepare_candidate(tenant, row)
             else:
                 config = approved_http_endpoint(row.url, row.credential_ref)
+                if len({binding.id for binding in row.read_bindings}) != len(row.read_bindings):
+                    raise ValueError("同一连接器的读取绑定名称须唯一")
+                config["reads"] = []
+                for binding in row.read_bindings:
+                    data = binding.model_dump(exclude={"role"}, exclude_none=True)
+                    data["employees"] = [roster.get(binding.role, binding.role)]
+                    config["reads"].append(data)
             published = {w.agent_id for w in self.service.list_colleagues(tenant)
                          if w.enabled and w.current_version and w.source_template_id != CHIEF}
             assignments = {}
@@ -371,13 +409,29 @@ class StationInitialization:
             scoped = provider_catalog.resolve_assignments(config, assignments)
             tools = await discover_config(config)
             validate_tools(config, tools)
+            if not row.candidate:
+                for binding in config["reads"]:
+                    if binding["employees"][0] not in published:
+                        return result("pending", f"请为 {binding['id']} 选择已发布的专项员工")
+                    if (tools[binding["method"]].get("annotations") or {}).get("readOnlyHint") is not True:
+                        raise ValueError(f"工具 {binding['method']} 需要由 MCP 服务显式声明只读")
+                config["web_read_only"] = True
+                scoped = config
             provider_catalog.station_connection(self.path, tenant, row.name, actor, config, assignments)
             await self.health.sample(tenant, row.name, scoped, tools=tools)
-            return result("enabled", f"已发现 {len(tools)} 个 MCP 工具")
+            inventory = next((item for item in self.health.workspace(tenant) if item["name"] == row.name), {})
+            observed = sum(item["state"] == "verified" for item in inventory.get("readings", []))
+            return result("enabled", f"已发现 {len(tools)} 个 MCP 工具 · 已取得 {observed} 条工作台回执")
         except ValueError as exc:
             return result("failed", str(exc))
         except Exception as exc:
-            return result("failed", f"MCP 连接失败（{type(exc).__name__}），请检查地址和服务")
+            def unauthorized(error):
+                if isinstance(error, BaseExceptionGroup):
+                    return any(unauthorized(member) for member in error.exceptions)
+                return getattr(getattr(error, "response", None), "status_code", None) in {401, 403}
+            if unauthorized(exc):
+                return result("failed", "MCP 服务拒绝认证，请检查凭据引用和该凭据的访问权限")
+            return result("failed", "MCP 服务暂时无法连接或未完成握手，请确认 Swarm 服务端能访问该地址")
 
     def check_ingress(self, tenant, ingress):
         if not ingress.enabled:

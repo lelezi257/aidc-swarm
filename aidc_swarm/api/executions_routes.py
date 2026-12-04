@@ -1,11 +1,38 @@
 from __future__ import annotations
 import json
-from datetime import timezone
+import re
+from datetime import datetime, timezone
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse, Response
 from aidc_swarm.cases.report import render_report
 from aidc_swarm.actions.verification import verification_progress
 from aidc_swarm.host.execution_repository import ExecutionRepository
+
+
+_DISPLAY_FIELDS = {
+    "read_site_evidence": ("server", "binding"),
+    "read_case_experience": ("ref", "attachment"),
+    "delegate_task": ("employee_id", "agent_id"),
+    "propose_site_action": ("server", "binding"),
+}
+
+
+def trace_parameters(tool, summary):
+    if not summary or tool not in _DISPLAY_FIELDS:
+        return {}
+    try:
+        values = json.loads(summary)
+    except (ValueError, TypeError):
+        return {}
+    if not isinstance(values, dict):
+        return {}
+    return {key: values[key] for key in _DISPLAY_FIELDS[tool] if isinstance(values.get(key), str)
+            and re.fullmatch(r"[a-zA-Z0-9_.:/#-]{1,160}", values[key])}
+
+
+def trace_receipt(summary):
+    match = re.search(r'"receipt_seq"\s*:\s*(\d+)', summary or "")
+    return int(match.group(1)) if match else None
 
 
 def register(app, *, case_access, db, employees, ledger, library, principal, service):
@@ -15,6 +42,11 @@ def register(app, *, case_access, db, employees, ledger, library, principal, ser
         repo = ExecutionRepository(db)
         assets = {a["ref"]: a["kind"] for a in library.index(t)}
         versions = {}
+        with ledger.transaction(write=False) as store:
+            receipts = {row["seq"]: (row["request_id"], row["kind"], json.loads(row["payload"]))
+                        for row in store.execute("""
+                        SELECT e.seq,e.kind,e.payload,d.request_id FROM events e JOIN deliveries d ON d.id=e.delivery
+                        WHERE e.case_id=? AND e.kind IN ('evidence.collected','evidence.failed')""", (case_id,))}
         result = []
         for request_id in ledger.request_ids(t,case_id):
             state = repo.get_request(t,request_id)
@@ -32,14 +64,50 @@ def register(app, *, case_access, db, employees, ledger, library, principal, ser
                             saved = employees.get_version(t, *key)
                             versions[key] = saved[0] if saved else None
                         refs = library.references(payload["tool_name"], payload.get("args_summary"), assets, versions[key])
+                    tool = payload.get("tool_name")
+                    args = trace_parameters(tool, payload.get("args_summary"))
+                    seq = trace_receipt(payload.get("result_summary")) if tool == "read_site_evidence" else None
+                    receipt = receipts.get(seq)
+                    evidence = None
+                    if receipt and receipt[0] == request_id:
+                        _, receipt_kind, body = receipt
+                        evidence = {key: body[key] for key in ("scope", "method", "reason", "evidence_gap", "sha256") if key in body}
+                        evidence.update(seq=seq, state="failed" if receipt_kind == "evidence.failed" else "recorded")
                     result.append({"request":request_id,"execution":run.execution_id,"event":event.event_id,
                                    "agent":state.record.agent_id,"version":state.record.config_version,
                                    "occurred_at":event.occurred_at.astimezone(timezone.utc).isoformat(timespec="microseconds"),
                                    "local_seq":event.local_seq,
                                    "kind":kind,"tool":payload.get("tool_name"),"call":payload.get("tool_call_id"),
                                    "referenced_documents":refs,
-                                   "status":payload.get("status") or payload.get("reason")})
-        return sorted(result,key=lambda r:(r["occurred_at"],r["execution"],r["local_seq"]))
+                                   "status":payload.get("status"),
+                                   "reason":evidence.get("reason") if evidence else
+                                   (payload.get("reason") or "").partition(":")[0] or None,
+                                   "arguments":args, "receipt":evidence,
+                                   "operation":payload.get("operation_id"),
+                                   "result_summary":("已记录现场回执" if evidence["state"] == "recorded" else "现场取证失败")
+                                   if evidence else ("已读取发布版本" if refs and payload.get("status") == "succeeded" else None)})
+        result.sort(key=lambda r:(r["occurred_at"],r["execution"],r["local_seq"]))
+        intents = {}
+        operations = {}
+        for row in result:
+            key = (row["request"], row["execution"], row["call"])
+            if row["kind"] == "tool.intent":
+                intents[key] = row
+                if row["operation"] and row["call"]:
+                    operation = (row["request"], row["operation"])
+                    previous = operations.get(operation)
+                    if previous and previous != row["call"]:
+                        row["retry_of"] = previous
+                    operations[operation] = row["call"]
+            elif row["kind"] == "tool.completed" and key in intents:
+                start = intents[key]
+                row["duration_ms"] = round((datetime.fromisoformat(row["occurred_at"])
+                                             - datetime.fromisoformat(start["occurred_at"])).total_seconds() * 1000, 2)
+                if start.get("retry_of"):
+                    row["retry_of"] = start["retry_of"]
+        for row in result:
+            row.pop("operation")
+        return result
 
     @app.get("/api/cases/{case_id}/experience/{request_id}")
     def experience_trace(case_id: str, request_id: str, person=Depends(principal)):
@@ -56,6 +124,14 @@ def register(app, *, case_access, db, employees, ledger, library, principal, ser
         reads = [r for r in steps if r["kind"] == "tool.completed"
                  and r["status"] == "succeeded" and r["referenced_documents"]]
         with ledger.transaction(write=False) as store:
+            offer = store.execute("""
+                SELECT e.payload FROM events e JOIN deliveries d ON d.id=e.delivery
+                WHERE e.case_id=? AND d.request_id=? AND e.kind='experience.offered' ORDER BY e.seq DESC LIMIT 1
+            """, (case_id, request_id)).fetchone()
+            if offer:
+                decisions = json.loads(offer[0])
+                available["documents"] = [{**document, **decisions.get(document["ref"], {})}
+                                          for document in available["documents"]]
             receipts = []
             for row in store.execute("""
                 SELECT e.seq,e.kind,e.payload FROM events e JOIN deliveries d ON d.id=e.delivery

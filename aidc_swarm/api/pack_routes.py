@@ -43,11 +43,12 @@ def register(app, *, intake, ledger, library, members, principal, roles, selecti
     def list_packs(t=Depends(roles("admin"))):
         pack = packs.manifest()
         candidates = provider_catalog.deployed_catalog(t)
+        primary_read = pack["connector"]["primary_read"]
         return {
             **{k: pack[k] for k in ("name", "version", "title", "local_roles")},
             "candidates": [{"name": name, "scope": next((r.get("scope") for r in config.get("reads", [])
-                                                        if r.get("method") == "workload_status"), "")}
-                           for name, config in candidates.items() if any(r.get("method") == "workload_status"
+                                                        if r.get("method") == primary_read), "")}
+                           for name, config in candidates.items() if any(r.get("method") == primary_read
                                for r in config.get("reads", []))],
             "sources": [m["id"] for m in members() if m["tenant"] == t and m["role"] == "alert"],
             "installed": sorted(set(provider_catalog.candidates(binding_rules.database(), t)) - set(candidates)),
@@ -70,20 +71,21 @@ def register(app, *, intake, ledger, library, members, principal, roles, selecti
         try:
             pack = packs.manifest()
             config = make_draft(t, pack, body)
-            await check_draft(config, body)
-            check = next(r for r in config["reads"] if r["method"] == "workload_status")
+            await check_draft(config, body, pack)
+            spec = pack["connector"]
+            check = next(r for r in config["reads"] if r["method"] == spec["primary_read"])
             async with asyncio.timeout(20), connected(config) as session:
                 reply = await session.call_tool(check["method"], arguments=check.get("arguments", {}))
                 if reply.isError or not reply.content:
                     raise ValueError("工具可发现，读取工作负载失败。请核对服务账号、现场对象和权限")
                 value = reply.structuredContent or json.loads(reply.content[0].text)
-            if (not isinstance(value, dict) or f"{value.get('namespace')}/{value.get('workload')}" != check["scope"]):
+            if (not isinstance(value, dict) or "/".join(str(value.get(field)) for field in spec["scope_fields"]) != check["scope"]):
                 raise ValueError("连接器实际返回的命名空间或工作负载与授权范围不符")
             return {"approved": sign(t, approval(pack, config, body.name)), "scope": check["scope"],
                     "readiness": {"workload": "verified", "alert": "awaiting_test_alert", "notification": "awaiting_route_test"},
-                    "workload": {key: value.get(key) for key in ("namespace", "workload", "desired_replicas", "ready_replicas")},
+                    "workload": {key: value.get(key) for key in spec["receipt_fields"]},
                     "documents": [{"title": d["title"], "kind": d["kind"]} for d in pack["documents"]],
-                    "missing": sorted(packs.KUBE_METHODS - {r["method"] for r in config["reads"]}),
+                    "missing": sorted(packs.methods(pack) - {r["method"] for r in config["reads"]}),
                     "operations": [{"name": r["id"], "method": r["method"], "kind": kind}
                                    for kind in ("reads", "actions") for r in config.get(kind, [])]}
         except ValueError as exc:
@@ -91,12 +93,12 @@ def register(app, *, intake, ledger, library, members, principal, roles, selecti
         except Exception as exc:
             raise HTTPException(502, "现场连接检查失败 " + type(exc).__name__) from exc
 
-    async def check_draft(config, body):
+    async def check_draft(config, body, pack):
         tools = await discover_config(config)
         if body.url:
             # Remote read-only targets can start with workload evidence. Missing
             # optional tools will be shown before publication.
-            config["reads"] = [r for r in config["reads"] if r["method"] == "workload_status" or r["method"] in tools]
+            config["reads"] = [r for r in config["reads"] if r["method"] == pack["connector"]["primary_read"] or r["method"] in tools]
         await inspect(config, tools=tools)
 
     def make_draft(tenant, pack, body):
@@ -126,7 +128,7 @@ def register(app, *, intake, ledger, library, members, principal, roles, selecti
             pack = packs.manifest()
             config = make_draft(t, pack, body)
             selection(t)
-            await check_draft(config, body)
+            await check_draft(config, body, pack)
             confirm(t, body.approved, approval(pack, config, body.name))
             result = await asyncio.to_thread(packs.install, t, person["id"], body.name, pack, config,
                                              selection, library, service, worker_persona)

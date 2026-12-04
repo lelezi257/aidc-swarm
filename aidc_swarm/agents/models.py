@@ -41,6 +41,21 @@ class ModelProfiles:
         url = urlsplit(endpoint)
         if url.scheme not in {"http","https"} or not url.hostname or url.username or url.password or url.query or url.fragment:
             raise ValueError("模型端点须是无凭据的 HTTP(S) 服务地址")
+        _ = url.port
+        if url.hostname in {"localhost", "127.0.0.1", "::1"}:
+            return
+        configured = os.getenv("AIDC_MODEL_HOSTS", "api.deepseek.com").split(",")
+        allowed = {value.strip().lower().rstrip("/") for value in configured if value.strip()}
+        origin = f"{url.scheme}://{url.netloc.lower()}"
+        if url.scheme != "https":
+            isolated = {value.strip().lower().rstrip("/")
+                        for value in os.getenv("AIDC_MODEL_HTTP_ORIGINS", "").split(",") if value.strip()}
+            if origin not in isolated:
+                raise ValueError("远端模型须使用 HTTPS。隔离实验可由部署人单独许可原址")
+
+        if url.hostname not in allowed and origin not in allowed:
+            raise ValueError("模型端点未获站点许可，请检查 AIDC_MODEL_HOSTS")
+
 
     def add(self, tenant, label, model, endpoint, key):
         self.validate_endpoint(endpoint)
@@ -103,9 +118,10 @@ class ModelProfiles:
     def activate(self,tenant,ident):
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            row=db.execute("SELECT probe FROM profiles WHERE tenant=? AND id=?",(tenant,ident)).fetchone()
+            row=db.execute("SELECT probe,endpoint FROM profiles WHERE tenant=? AND id=?",(tenant,ident)).fetchone()
             if not row or row["probe"]!="tool_call_ok":
                 raise ValueError("请先通过工具调用测试")
+            self.validate_endpoint(row["endpoint"])
             db.execute("UPDATE profiles SET status='active' WHERE id=?", (ident,))
             db.execute("INSERT INTO defaults VALUES(?,?) ON CONFLICT(tenant) DO UPDATE SET profile=excluded.profile",
                        (tenant,ident))
@@ -117,10 +133,11 @@ class ModelProfiles:
                 if not row:
                     return None
                 ident=row["profile"]
-            row=db.execute("SELECT model FROM profiles WHERE tenant=? AND id=? AND status='active'",
+            row=db.execute("SELECT model,endpoint FROM profiles WHERE tenant=? AND id=? AND status='active'",
                            (tenant,ident)).fetchone()
             if not row:
                 raise ValueError("此站点没有该启用的模型")
+            self.validate_endpoint(row["endpoint"])
             return f"{row['model']}#{ident}"
 
     def entries(self,bootstrap):
@@ -130,6 +147,10 @@ class ModelProfiles:
                 while len(entries)<=row["id"]:
                     entries.append({})
                 if row["status"]=="active":
+                    try:
+                        self.validate_endpoint(row["endpoint"])
+                    except ValueError:
+                        continue
                     entries[row["id"]]={"model_client_config":{"client_provider":"OpenAI","model_name":row["model"],
                         "api_base":row["endpoint"],"api_key":self.cipher.decrypt(row["credential"]).decode()}}
         return entries
