@@ -305,6 +305,7 @@ def create_app() -> FastAPI:
         owner = editable and membership["owner"] == person["id"]
         return {"member": person["id"], "owner": membership["owner"], "edit": editable, "manage": owner,
                 "awaiting_member": membership["awaiting_member"], "offer_seq": membership["offer_seq"],
+                "can_accept_handoff": role in {"admin", "edit"} and membership["awaiting_member"] == person["id"],
                 "claim": editable and membership["owner"] is None,
                 "takeover": role == "admin" or owner,
                 "approve": editable and "approve" in person.get("grants", [])}

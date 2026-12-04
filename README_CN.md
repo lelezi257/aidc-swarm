@@ -10,7 +10,6 @@
 (cd web && npm ci && npm run build)
 uv sync --frozen --extra test
 export AIDC_DATA_DIR="$HOME/.local/share/aidc-swarm"
-export AIDC_MODEL_HOSTS="your-model-host"
 uv run aidc-swarm init --tenant west
 uv run aidc-swarm serve --port 18858
 ```

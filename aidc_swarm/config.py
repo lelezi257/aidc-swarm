@@ -33,10 +33,6 @@ def deployment_path(name: str) -> Path | None:
     return Path(value) if value else None
 
 
-def model_hosts() -> set[str]:
-    return {host.strip().lower() for host in os.getenv("AIDC_MODEL_HOSTS","").split(",") if host.strip()}
-
-
 def initial_model_name() -> str | None:
     return os.getenv("AIDC_MODEL") or None
 

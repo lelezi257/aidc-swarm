@@ -3,7 +3,7 @@ import os
 import sqlite3
 from pathlib import Path
 from urllib.parse import urlsplit
-from aidc_swarm.config import deployment_path, model_hosts
+from aidc_swarm.config import deployment_path
 
 from cryptography.fernet import Fernet
 from openai import AsyncOpenAI
@@ -41,9 +41,7 @@ class ModelProfiles:
         url = urlsplit(endpoint)
         if url.scheme not in {"http","https"} or not url.hostname or url.username or url.password or url.query or url.fragment:
             raise ValueError("模型端点须是无凭据的 HTTP(S) 服务地址")
-        allowed = model_hosts()
-        if url.hostname not in allowed:
-            raise ValueError("此模型主机尚未加入部署的 AIDC_MODEL_HOSTS 白名单")
+
     def add(self, tenant, label, model, endpoint, key):
         self.validate_endpoint(endpoint)
         if not key.strip() or not model.strip() or not label.strip():

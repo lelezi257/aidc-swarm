@@ -63,13 +63,13 @@ class CaseLedger:
                 db.execute("ALTER TABLE cases ADD COLUMN chief_version TEXT")
 
     @contextmanager
-    def transaction(self):
+    def transaction(self, *, write=True):
         db = sqlite3.connect(self.path, timeout=15)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
         try:
             with db:
-                db.execute("BEGIN IMMEDIATE")
+                db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
                 yield db
         finally:
             db.close()
@@ -338,12 +338,12 @@ class CaseLedger:
 
     def read_intake(self, tenant: str, request_id: str, employee: str) -> dict:
         with self.transaction() as db:
-            row = db.execute("SELECT c.id,c.goal,c.origin,c.chief,d.id AS delivery FROM cases c JOIN deliveries d "
+            row = db.execute("SELECT c.id,c.goal,c.origin,c.chief,d.kind AS delivery_kind FROM cases c JOIN deliveries d "
                              "ON c.id=d.case_id WHERE c.tenant=? AND d.request_id=? AND d.agent=? AND d.terminal IS NULL",
                              (tenant,request_id,employee)).fetchone()
             if not row:
                 raise PermissionError("No active employee delivery")
-            intake = {"source":"incident intake", "case":row["id"],"origin":row["origin"],"text":row["goal"]}
+            intake = {"source":"incident intake", "case":row["id"],"origin":row["origin"],"text":row["goal"],"delivery_kind":row["delivery_kind"]}
             matched = db.execute("SELECT payload FROM events WHERE case_id=? AND kind='site.matched' ORDER BY seq LIMIT 1",
                                  (row["id"],)).fetchone()
             if matched and (alert_data := json.loads(matched["payload"]).get("alert")):
@@ -380,6 +380,25 @@ class CaseLedger:
                     intake["action_receipts"] = receipts[-5:]
             intake["decision_state"] = decision_snapshot(db,row["id"])
             return intake
+
+    def read_shared_receipt(self, tenant: str, request_id: str, employee: str, receipt_seq: int) -> dict:
+        """Return just the member-visible observation from a coordinator's active follow-up."""
+        with self.transaction(write=False) as db:
+            row = db.execute("""
+                SELECT e.payload FROM deliveries d JOIN cases c ON c.id=d.case_id
+                JOIN events e ON e.case_id=c.id
+                WHERE c.tenant=? AND d.request_id=? AND d.agent=? AND c.chief=d.agent
+                  AND d.kind='followup' AND d.terminal IS NULL AND e.seq=? AND e.kind='evidence.collected'
+            """, (tenant, request_id, employee, receipt_seq)).fetchone()
+        if not row:
+            raise PermissionError("该编号不是本轮可读取的现场回执")
+        payload = json.loads(row["payload"])
+        fields = {key: payload[key] for key in ("server", "method", "scope", "observation", "evidence_gap",
+                                                "restricted_original", "sha256") if key in payload}
+        result = json.dumps(payload.get("result"), ensure_ascii=False)
+        value = ({"result": payload.get("result")} if len(result) <= 12000 else
+                 {"result_preview": result[:12000], "truncated": True})
+        return {"receipt_seq": receipt_seq, **fields, **value}
 
     def assignments(self, tenant: str, case_id: str) -> list[dict]:
         with self.transaction() as db:

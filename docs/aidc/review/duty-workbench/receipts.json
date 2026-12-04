@@ -1,0 +1,617 @@
+{
+  "baseline": {
+    "object": "aidc-duty-acceptance/inference",
+    "replicas": 1,
+    "available": 1,
+    "status": 200,
+    "completion_id": "chatcmpl-mS4KuxhpCHBaY5Zf1KYCxzWRWESBzGu8",
+    "success": true,
+    "text": " a canvas of colors,",
+    "sampled_at": 1796346837.0536838
+  },
+  "inference_failure": {
+    "object": "aidc-duty-acceptance/inference",
+    "replicas": 0,
+    "available": 0,
+    "success": false,
+    "detail": "<urlopen error [Errno 111] Connection refused>",
+    "sampled_at": 1796346841.2545183
+  },
+  "training_frozen": {
+    "job": 1,
+    "status": "RUNNING",
+    "restarts": 0,
+    "step": 1,
+    "resumed_from": 0,
+    "sampled_at": 1796346838.876255
+  },
+  "training_writes": [
+    {
+      "operation": "0c42c1869b655a7a192434338a6fb9a6662c318301b2e009252f7a8b3d0ce93d",
+      "target": "slurm/job/1",
+      "state": "executed",
+      "checkpoint": 1,
+      "method": "slurm_requeue"
+    }
+  ],
+  "training_lookups": [
+    {
+      "lookup": "0c42c1869b655a7a192434338a6fb9a6662c318301b2e009252f7a8b3d0ce93d"
+    }
+  ],
+  "cases": {
+    "inference": {
+      "case": "OPS-8c0ec72005424029ba6c6654f09eed25",
+      "dispatches": 1,
+      "receipts": [
+        {
+          "seq": 12,
+          "binding": "observe",
+          "value": {
+            "object": "aidc-duty-acceptance/inference",
+            "replicas": 0,
+            "available": 0,
+            "success": false,
+            "detail": "<urlopen error [Errno 111] Connection refused>",
+            "sampled_at": 1796346847.0840828
+          }
+        },
+        {
+          "seq": 45,
+          "binding": "verify",
+          "value": {
+            "object": "aidc-duty-acceptance/inference",
+            "status": 200,
+            "completion_id": "chatcmpl-KMJJPrGQr99VpoTKQI4843M4K8dGEYob",
+            "success": true,
+            "text": " a canvas of colors,",
+            "sampled_at": 1796346860.7088974
+          }
+        }
+      ],
+      "signoff": {
+        "action": "d5900a2584192711caca20ff46208515c45f2c02773de233ee4dc333028292a2",
+        "receipt_seq": 45,
+        "employee": "mate_d59565d621684627ad92c529ddb70f2a",
+        "scope": "aidc-duty-acceptance/inference",
+        "digest": "868436d609844659447cf8c7355637d36633fddf435db6a662f9cd8247f36ada",
+        "accepted_by": "relief"
+      },
+      "handoff": {
+        "from": "operator",
+        "to": "relief",
+        "actor": "relief",
+        "offer_seq": 38
+      },
+      "attachments": [
+        {
+          "name": "verification.md",
+          "sha256": "826e06a0e3f2dbdeb48c84ba21907f9665ab35e7ab49c4ef21960ad546e53640"
+        }
+      ],
+      "events": [
+        {
+          "seq": 1,
+          "kind": "intake.queued"
+        },
+        {
+          "seq": 2,
+          "kind": "site.matched"
+        },
+        {
+          "seq": 3,
+          "kind": "duty.paged"
+        },
+        {
+          "seq": 4,
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 5,
+          "kind": "delegation.queued"
+        },
+        {
+          "seq": 6,
+          "kind": "duty.transport"
+        },
+        {
+          "seq": 7,
+          "kind": "host.ended"
+        },
+        {
+          "seq": 8,
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 12,
+          "kind": "evidence.collected"
+        },
+        {
+          "seq": 14,
+          "kind": "action.proposed"
+        },
+        {
+          "seq": 17,
+          "kind": "host.ended"
+        },
+        {
+          "seq": 18,
+          "kind": "report.queued"
+        },
+        {
+          "seq": 22,
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 26,
+          "kind": "host.ended"
+        },
+        {
+          "seq": 27,
+          "kind": "case.claimed"
+        },
+        {
+          "seq": 30,
+          "kind": "access.changed"
+        },
+        {
+          "seq": 31,
+          "kind": "followup.queued"
+        },
+        {
+          "seq": 32,
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 33,
+          "kind": "host.ended"
+        },
+        {
+          "seq": 34,
+          "kind": "scene.mode"
+        },
+        {
+          "seq": 35,
+          "kind": "action.approved"
+        },
+        {
+          "seq": 36,
+          "kind": "action.dispatching"
+        },
+        {
+          "seq": 37,
+          "kind": "action.executed"
+        },
+        {
+          "seq": 38,
+          "kind": "case.handoff_offered"
+        },
+        {
+          "seq": 39,
+          "kind": "case.handed_off"
+        },
+        {
+          "seq": 40,
+          "kind": "followup.queued"
+        },
+        {
+          "seq": 41,
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 42,
+          "kind": "delegation.queued"
+        },
+        {
+          "seq": 43,
+          "kind": "host.ended"
+        },
+        {
+          "seq": 44,
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 45,
+          "kind": "evidence.collected"
+        },
+        {
+          "seq": 46,
+          "kind": "report.attached"
+        },
+        {
+          "seq": 47,
+          "kind": "host.ended"
+        },
+        {
+          "seq": 48,
+          "kind": "report.queued"
+        },
+        {
+          "seq": 49,
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 50,
+          "kind": "host.ended"
+        },
+        {
+          "seq": 51,
+          "kind": "case.closed"
+        },
+        {
+          "seq": 52,
+          "kind": "followup.queued"
+        },
+        {
+          "seq": 53,
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 54,
+          "kind": "host.ended"
+        }
+      ],
+      "tools": [
+        {
+          "agent": "mate_3113cb78970444c28436d8b97082f36f",
+          "tool": "delegate_task",
+          "referenced_documents": []
+        },
+        {
+          "agent": "mate_302b220597d24804a7fd53e45b338073",
+          "tool": "read_case_experience",
+          "referenced_documents": [
+            "read-the-case-c874bc29e99f2e67-923e0907a9003123"
+          ]
+        },
+        {
+          "agent": "mate_302b220597d24804a7fd53e45b338073",
+          "tool": "read_case_experience",
+          "referenced_documents": [
+            "verify-business-recovery-c874bc29e99f2e67-17464ae237e597af.md"
+          ]
+        },
+        {
+          "agent": "mate_302b220597d24804a7fd53e45b338073",
+          "tool": "read_site_evidence",
+          "referenced_documents": []
+        },
+        {
+          "agent": "mate_302b220597d24804a7fd53e45b338073",
+          "tool": "request_site_action",
+          "referenced_documents": []
+        },
+        {
+          "agent": "mate_3113cb78970444c28436d8b97082f36f",
+          "tool": "read_case_input",
+          "referenced_documents": []
+        },
+        {
+          "agent": "mate_3113cb78970444c28436d8b97082f36f",
+          "tool": "delegate_task",
+          "referenced_documents": []
+        },
+        {
+          "agent": "mate_d59565d621684627ad92c529ddb70f2a",
+          "tool": "read_case_experience",
+          "referenced_documents": [
+            "read-the-case-c874bc29e99f2e67-923e0907a9003123"
+          ]
+        },
+        {
+          "agent": "mate_d59565d621684627ad92c529ddb70f2a",
+          "tool": "read_case_experience",
+          "referenced_documents": [
+            "verify-business-recovery-c874bc29e99f2e67-17464ae237e597af.md"
+          ]
+        },
+        {
+          "agent": "mate_d59565d621684627ad92c529ddb70f2a",
+          "tool": "read_site_evidence",
+          "referenced_documents": []
+        },
+        {
+          "agent": "mate_d59565d621684627ad92c529ddb70f2a",
+          "tool": "deliver_case_attachment",
+          "referenced_documents": []
+        },
+        {
+          "agent": "mate_3113cb78970444c28436d8b97082f36f",
+          "tool": "read_case_input",
+          "referenced_documents": []
+        }
+      ]
+    },
+    "training": {
+      "case": "OPS-3a3fb0663278418c90598d0e7a5fdbfd",
+      "dispatches": 1,
+      "receipts": [
+        {
+          "seq": 21,
+          "binding": "observe",
+          "value": {
+            "job": 1,
+            "status": "RUNNING",
+            "restarts": 0,
+            "step": 1,
+            "resumed_from": 0,
+            "sampled_at": 1796346848.123592
+          }
+        },
+        {
+          "seq": 73,
+          "binding": "verify",
+          "value": {
+            "job": 1,
+            "status": "RUNNING",
+            "restarts": 1,
+            "step": 3,
+            "resumed_from": 1,
+            "sampled_at": 1796346882.143498,
+            "observed_recovery": true
+          }
+        }
+      ],
+      "signoff": {
+        "action": "0c42c1869b655a7a192434338a6fb9a6662c318301b2e009252f7a8b3d0ce93d",
+        "receipt_seq": 73,
+        "employee": "mate_e7ecdb709396448f8c2168471824ef10",
+        "scope": "slurm/job/1",
+        "digest": "cfff8c4ab1e4dedd7bb3133c7a25d38f3afdac945b93a5794199b7da19be7178",
+        "accepted_by": "relief"
+      },
+      "handoff": {
+        "from": "operator",
+        "to": "relief",
+        "actor": "relief",
+        "offer_seq": 64
+      },
+      "attachments": [
+        {
+          "name": "verification.md",
+          "sha256": "c40e52bc6b60b50d16bd8a966147a5487dce03a1d4d44e2b67c1770f8de2173e"
+        }
+      ],
+      "events": [
+        {
+          "seq": 9,
+          "kind": "intake.queued"
+        },
+        {
+          "seq": 10,
+          "kind": "site.matched"
+        },
+        {
+          "seq": 11,
+          "kind": "duty.paged"
+        },
+        {
+          "seq": 13,
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 15,
+          "kind": "delegation.queued"
+        },
+        {
+          "seq": 16,
+          "kind": "duty.transport"
+        },
+        {
+          "seq": 19,
+          "kind": "host.ended"
+        },
+        {
+          "seq": 20,
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 21,
+          "kind": "evidence.collected"
+        },
+        {
+          "seq": 23,
+          "kind": "action.proposed"
+        },
+        {
+          "seq": 24,
+          "kind": "host.ended"
+        },
+        {
+          "seq": 25,
+          "kind": "report.queued"
+        },
+        {
+          "seq": 28,
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 29,
+          "kind": "host.ended"
+        },
+        {
+          "seq": 55,
+          "kind": "case.claimed"
+        },
+        {
+          "seq": 56,
+          "kind": "access.changed"
+        },
+        {
+          "seq": 57,
+          "kind": "followup.queued"
+        },
+        {
+          "seq": 58,
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 59,
+          "kind": "host.ended"
+        },
+        {
+          "seq": 60,
+          "kind": "scene.mode"
+        },
+        {
+          "seq": 61,
+          "kind": "action.approved"
+        },
+        {
+          "seq": 62,
+          "kind": "action.dispatching"
+        },
+        {
+          "seq": 63,
+          "kind": "action.unknown"
+        },
+        {
+          "seq": 64,
+          "kind": "case.handoff_offered"
+        },
+        {
+          "seq": 65,
+          "kind": "case.handed_off"
+        },
+        {
+          "seq": 66,
+          "kind": "action.checked"
+        },
+        {
+          "seq": 67,
+          "kind": "action.executed"
+        },
+        {
+          "seq": 68,
+          "kind": "followup.queued"
+        },
+        {
+          "seq": 69,
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 70,
+          "kind": "delegation.queued"
+        },
+        {
+          "seq": 71,
+          "kind": "host.ended"
+        },
+        {
+          "seq": 72,
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 73,
+          "kind": "evidence.collected"
+        },
+        {
+          "seq": 74,
+          "kind": "report.attached"
+        },
+        {
+          "seq": 75,
+          "kind": "host.ended"
+        },
+        {
+          "seq": 76,
+          "kind": "report.queued"
+        },
+        {
+          "seq": 77,
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 78,
+          "kind": "host.ended"
+        },
+        {
+          "seq": 79,
+          "kind": "case.closed"
+        },
+        {
+          "seq": 80,
+          "kind": "followup.queued"
+        },
+        {
+          "seq": 81,
+          "kind": "host.accepted"
+        },
+        {
+          "seq": 82,
+          "kind": "host.ended"
+        }
+      ],
+      "tools": [
+        {
+          "agent": "mate_3113cb78970444c28436d8b97082f36f",
+          "tool": "delegate_task",
+          "referenced_documents": []
+        },
+        {
+          "agent": "mate_d272013235fe45f4b8eeb898599d7f7c",
+          "tool": "read_case_experience",
+          "referenced_documents": [
+            "read-the-case-c874bc29e99f2e67-923e0907a9003123"
+          ]
+        },
+        {
+          "agent": "mate_d272013235fe45f4b8eeb898599d7f7c",
+          "tool": "read_case_experience",
+          "referenced_documents": [
+            "verify-business-recovery-c874bc29e99f2e67-17464ae237e597af.md"
+          ]
+        },
+        {
+          "agent": "mate_d272013235fe45f4b8eeb898599d7f7c",
+          "tool": "read_site_evidence",
+          "referenced_documents": []
+        },
+        {
+          "agent": "mate_d272013235fe45f4b8eeb898599d7f7c",
+          "tool": "request_site_action",
+          "referenced_documents": []
+        },
+        {
+          "agent": "mate_3113cb78970444c28436d8b97082f36f",
+          "tool": "read_case_input",
+          "referenced_documents": []
+        },
+        {
+          "agent": "mate_3113cb78970444c28436d8b97082f36f",
+          "tool": "delegate_task",
+          "referenced_documents": []
+        },
+        {
+          "agent": "mate_e7ecdb709396448f8c2168471824ef10",
+          "tool": "read_case_experience",
+          "referenced_documents": [
+            "read-the-case-c874bc29e99f2e67-923e0907a9003123"
+          ]
+        },
+        {
+          "agent": "mate_e7ecdb709396448f8c2168471824ef10",
+          "tool": "read_case_experience",
+          "referenced_documents": [
+            "verify-business-recovery-c874bc29e99f2e67-17464ae237e597af.md"
+          ]
+        },
+        {
+          "agent": "mate_e7ecdb709396448f8c2168471824ef10",
+          "tool": "read_site_evidence",
+          "referenced_documents": []
+        },
+        {
+          "agent": "mate_e7ecdb709396448f8c2168471824ef10",
+          "tool": "deliver_case_attachment",
+          "referenced_documents": []
+        },
+        {
+          "agent": "mate_3113cb78970444c28436d8b97082f36f",
+          "tool": "read_case_input",
+          "referenced_documents": []
+        }
+      ]
+    }
+  }
+}

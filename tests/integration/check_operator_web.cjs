@@ -17,14 +17,15 @@ async function run() {
     await page.getByTestId('aidc-nav-tasks').click();
     await page.getByRole('searchbox').fill(AIDC_WEB_OPEN_CASE);
     await page.locator('.case-row').click();
-    await page.getByRole('button',{name:'本案现场',exact:true}).click();
+    await page.getByRole('button',{name:'现场证据',exact:true}).click();
     await page.getByText('追问这条证据', { exact: true }).first().click();
     const prompt = page.locator('.dialog textarea');
     const draft = await prompt.inputValue();
     assert(draft.includes('回执'));
-    await page.getByRole('button', { name: '任务与派工', exact: true }).click();
+    await page.getByRole('button', { name: '调查', exact: true }).click();
     await page.getByRole('button', { name: '查看本次员工轨迹' }).first().click();
     await page.getByTestId('aidc-worker-trace').waitFor();
+    await page.locator(".case-switcher > summary").click();
     await page.locator('.queue-item[data-variant="' + AIDC_WEB_VERIFIED_CASE + '"]').click();
     assert.equal(await prompt.inputValue(), '');
     await page.getByRole('button', { name: '交班与报告' }).click();

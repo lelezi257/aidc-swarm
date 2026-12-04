@@ -18,7 +18,7 @@ const {chromium} = require('playwright');
     await page.locator('.case-row').click();
     if (args.command || args.scope || args.close || args.diagnosis) {
       const panel = page.locator('.conversation-decision');
-      await panel.locator(':scope > summary').click();
+      await page.getByRole('button',{name:'处置与复验',exact:true}).click();
       if (args.diagnosis) {
         await panel.getByText('按无现场动作结案').click();
         await panel.getByLabel('诊断结论与依据').fill(args.diagnosis);

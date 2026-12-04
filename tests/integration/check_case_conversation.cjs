@@ -53,7 +53,7 @@ async function run(){
     const approval=thread.locator('[data-event="action.approved"]').first();
     await approval.getByRole('button',{name:/查看记录/}).click();
     await page.locator('#event-'+await approval.getAttribute('data-seq')+'[open]').waitFor();
-    await page.getByRole('button',{name:'任务与派工',exact:true}).click();
+    await page.getByRole('button',{name:'调查',exact:true}).click();
     await thread.evaluate(el=>el.scrollTop=0);
     const replies=thread.locator('[data-event="host.ended"]');
     assert.equal(await replies.locator('details').count(),0,'Replies must open as normal conversation text');

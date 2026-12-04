@@ -1,10 +1,10 @@
-import {CaseOutcome} from './CaseOutcome';
 import {CaseReplay} from './CaseReplay';
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './console.css';
-import {BookOpen,MessageSquare,Workflow,ArrowUp} from 'lucide-react';
-import {Brand,Topbar,Navigation,CaseQueue,CaseSummary,Page,Stats,readRoute,caseTitle,Status} from './Workspace';
+import './duty-workbench.css';
+import {Workflow,ArrowUp} from 'lucide-react';
+import {Brand,Topbar,Navigation,CaseQueue,CaseSummary,Page,readRoute,caseTitle,Status,status} from './Workspace';
 import { ExperienceTrace } from './ExperienceTrace';
 import { Assignment, Assignments } from './Assignments';
 import { Overview } from './Overview';
@@ -15,8 +15,8 @@ import { CaseDuty, CaseRights } from './CaseDuty';
 import { Evidence } from './Evidence';
 import {CaseConversation, type CaseEvent} from './CaseConversation';
 import { SceneActions } from './SceneActions';
+import { caseNextStep, caseTabs, CaseNextStep, type CaseTab, type NextStep } from './CaseNextStep';
 
-type Task = { id: string; goal: string; origin: string };
 import {CaseReport,ReportFiles} from "./CaseReport";
 import {ReportLessons} from "./ReportLessons";
 import {ResourceIndex,Observations} from './Resources';
@@ -57,8 +57,11 @@ function App() {
   const messageIntent=React.useRef<{caseId:string;text:string;key:string}|undefined>(undefined);
   const [page,setPage]=useState<Page>(()=>readRoute().page);
   const [identity,setIdentity]=useState({member:'',tenant:''}),[menu,setMenu]=useState(false);
-  const [tab,setTab]=useState('任务与派工'),[inbox,setInbox]=useState<any[]>([]);
-  const drafts=React.useRef(new Map<string,{input:string;tab:string}>());
+  const [tab,setTab]=useState<CaseTab>('调查'),[inbox,setInbox]=useState<any[]>([]);
+  const drafts=React.useRef(new Map<string,{input:string;tab:CaseTab}>());
+  const [focusTarget,setFocusTarget] = useState<string>();
+  const [focusedReceipt,setFocusedReceipt] = useState<{seq:number}>();
+  const [suggestedDraft,setSuggestedDraft] = useState<string>();
   const chatHistory=React.useRef<HTMLDivElement>(null);
   const pinLatest=React.useRef(false);
   const [decision,setDecision]=useState<any>();
@@ -137,11 +140,12 @@ function App() {
     pinLatest.current=false;setRefreshError('');setError('');
     const saved=drafts.current.get(next||'new');
     activeCase.current=next;setSent('');setRights(undefined);messageIntent.current=undefined;setInspected(undefined);
+    setFocusTarget(undefined);setFocusedReceipt(undefined);setSuggestedDraft(undefined);
     setAssignments([]);setReport('');setDecision(undefined);setEntries([]);setRuns([]);setId(next);setMenu(false);
-    setInput(saved?.input||'');setTab(saved?.tab||'任务与派工');setPage(dest);
+    setInput(saved?.input||'');setTab(saved?.tab||'调查');setPage(dest);
     if(push)history.pushState(null,'',next?'#case/'+next:'#'+dest);
   }
-  function select(next:string){route(next?'scene':'new',next);}
+  function select(next:string,step?:NextStep){route(next?'scene':'new',next);if(step)followStep(step);}
   function go(dest:Page){route(dest);}
   useEffect(()=>{function back(){const target=readRoute();route(target.page,target.id,false);}
     window.addEventListener('popstate',back);return()=>window.removeEventListener('popstate',back);},[id,input,tab]);
@@ -152,6 +156,34 @@ function App() {
     finally { setPending(false); }
   }
   function ask(question:string) { setInput(question);chatInput.current?.focus(); }
+  function moveTo(tab:CaseTab,target?:string) {
+    setTab(tab);
+    if(target){
+      const current=document.getElementById(target);
+      if(current&&current.closest('[hidden]')===null)focusRecord(current);
+      else setFocusTarget(target);
+    }
+  }
+  function focusRecord(record:HTMLElement) {
+    if(record instanceof HTMLDetailsElement)record.open=true;
+    record.scrollIntoView({block:'nearest'});
+    record.focus({preventScroll:true});
+  }
+  React.useLayoutEffect(()=>{
+    if(!focusTarget || !rights)return;
+    const record=document.getElementById(focusTarget);
+    if(record){focusRecord(record);setFocusTarget(undefined);}
+  },[focusTarget,rights,tab,entries.length,focusedReceipt]);
+  function openEvidence(seq:number) {
+    setFocusedReceipt({seq});
+    moveTo('现场证据','evidence-'+seq);
+  }
+  function followStep(step:NextStep) {
+    if(step.tab==='交班与报告')moveTo(step.tab,step.target||'case-duty');
+    else if(step.action)moveTo(step.tab,'proposal-'+step.action);
+    else moveTo(step.tab,step.receipt?'case-verification':undefined);
+    if(step.draft){if(input.trim())setSuggestedDraft(step.draft);else ask(step.draft);}
+  }
   const roster=React.useMemo<Record<string,{name:string}>>(()=>{
     const intake=entries.find(e=>e.kind==='intake.queued');
     if(!intake)return {};
@@ -161,17 +193,22 @@ function App() {
   const visibleRuns=inspected ? runs.filter(r=>r.request===inspected.request_id) : runs;
   React.useLayoutEffect(()=>{const node=chatHistory.current;if(node&&pinLatest.current)node.scrollTop=node.scrollHeight;},[entries.length,id]);
   const task = list.find(t => t.id === id);
+  const nextStep=task && rights && caseNextStep(task,identity.member);
+  const match=entries.find(e=>e.kind==='site.matched');
+  const matchData=match?JSON.parse(match.payload):undefined;
+  const source=matchData?.source;
+  const initialScopes=[...new Set<string>((matchData?.bindings||[]).map((binding:{scope:string})=>binding.scope))];
+  const handoffSummary=task?[
+    '工单 '+task.id+' · '+status(task),
+    task.scope.length?'涉及对象 '+task.scope.join('、'):'',
+    task.verification_seq?'独立复验回执 #'+task.verification_seq:'',
+    task.unknown_action?'原动作 '+task.unknown_action+' 待核查，避免重发。':'',
+    nextStep?'后续 '+nextStep.detail:''
+  ].filter(Boolean).join('\n'):'';
   function openChat(){if(page==='scene'&&id||page==='new'){chatInput.current?.focus();return;}go('new');}
   function inspectAssignment(item:Assignment) {
-    setInspected(item);setTab('任务与派工');
+    setInspected(item);setTab('调查');
     requestAnimationFrame(()=>tracePanel.current?.scrollIntoView({block:'nearest'}));
-  }
-  function openRecord(seq:number){
-    setTab('交班与报告');
-    requestAnimationFrame(()=>{
-      const record=document.getElementById('event-'+seq) as HTMLDetailsElement|null;
-      if(record){record.open=true;record.scrollIntoView({block:'center'});record.focus({preventScroll:true});}
-    });
   }
   function openReport(){setTab('交班与报告');void showReport();}
   function showReport() {
@@ -186,7 +223,7 @@ function App() {
       }
     });
   }
-  function dutyPanel(){setTab('交班与报告');requestAnimationFrame(()=>{const el=document.querySelector<HTMLDetailsElement>('.case-work details.duty-card');if(el)el.open=true;});}
+  function dutyPanel(){moveTo('交班与报告','case-duty');}
   return <>{entered?<Topbar user={identity.member} tenant={identity.tenant} role={siteRole} page={page==='scene'&&id?'tasks':page} toggle={()=>setMenu(!menu)} ask={openChat} takeover={id?dutyPanel:undefined}/>:<header className="topbar"><Brand/></header>}
     {(error||refreshError)&&<aside role="alert">{error||refreshError} {error?
       <button onClick={()=>setError('')}>关闭</button>:
@@ -203,20 +240,34 @@ function App() {
     <div className="field-grid"><div className="page-head"><div><small>运维自愈 {id&&' / '+id.slice(0,12)}</small><h1 title={task?.goal}>{task?caseTitle(task.goal):id?'正在读取工单':'发起运维任务'}</h1>
       <p>{id?(task?.origin==='alert'?'监控告警':'人工委托')+' · 负责人 '+(rights?.owner||'待认领')+' · HyperAgent 总控':'提交目标、调查范围和需要核实的结果。'}</p></div>
       {rights&&<span className="identity">我的任务权限 · {rights.edit?'Edit 可协作':'View 只读'}</span>}</div>
-    <CaseQueue rows={list} id={id} select={select} create={()=>go('new')}/>
-    <article className="case-work">{id?<><CaseOutcome task={task} entries={entries} owner={rights?.owner} openRecord={openRecord} openReport={openReport}/>
-      <div className="case-filters">{['本案现场','任务与派工','交班与报告'].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>setTab(t)}>{t}</button>)}</div>
+    {id&&<details className="case-switcher"><summary>切换工单 · {list.length}</summary>
+      <CaseQueue rows={list} id={id} select={select} create={()=>go('new')}/>
+    </details>}
+    <article className="case-work">{id?<>      <nav className="case-filters case-tabs" aria-label="本案工作区">{caseTabs.map(t=><button key={t} aria-pressed={tab===t} onClick={()=>{setFocusTarget(undefined);setTab(t);}}>{t}</button>)}</nav>
       {rights?.awaiting_member&&<div className="notice">等待 {rights.awaiting_member} 确认接班 <button onClick={dutyPanel}>查看交班单</button></div>}
-      {tab==='本案现场'&&<><Stats values={[[ '证据来源',new Set(entries.filter(e=>e.kind==='evidence.collected').map(e=>JSON.parse(e.payload).server)).size],['观测对象',task?.scope.length||0],['工具回执',task?.evidence_count||0],['子委派',assignments.length]]}/>
-      {task&&<details><summary>原始委托</summary><p>{task.goal}</p></details>}<div className="phase-strip">{[['发现',task?.origin==='alert'?'告警受理':'人工提交'],['定界',task?.scope.length?'有现场记录':'等待取证'],['定位',assignments.length?assignments.length+' 次专项调查':'等待派工'],['恢复',task?.closed?'已结案':task?.has_execution?'动作已执行，待复验':'尚未确认恢复']].map(([a,b])=><div key={a}><b>{a}</b><small>{b}</small></div>)}</div>
-<section className="panel"><h2>现场组件</h2>{task?.scope.length?task.scope.map(k=><button key={k} onClick={()=>ask('请核对本案对象 '+k+' 的观测、时段和证据缺口。')}>{k}</button>):<p className="muted">尚无回执指明现场对象。</p>}</section><Observations entries={entries} ask={ask}/><Evidence key={id} caseId={id} token={key} entries={entries} ask={ask}/></>}
-      {tab==='任务与派工'&&<><Assignments items={assignments} ask={ask} inspect={inspectAssignment}/>
-      <h2 ref={tracePanel}>原始执行轨迹</h2>{inspected&&<div data-testid="aidc-worker-trace"><b>{inspected.employee_name} · {inspected.version}</b><small>{inspected.request_id}</small>{inspected.request_id&&<ExperienceTrace key={inspected.request_id} request={inspected.request_id} path={id} api={api}/>}<button onClick={()=>setInspected(undefined)}>查看全案轨迹</button>{entries.filter(entry=>entry.delivery===inspected.id&&entry.kind==='evidence.collected').map(entry=>{
-        const receipt=JSON.parse(entry.payload);return <button key={entry.seq} onClick={()=>openRecord(entry.seq)}>现场回执 · {receipt.binding} · #{entry.seq}</button>;
-      })}{visibleRuns.length===0&&<p>本轮尚无工具或结束事件。</p>}</div>}{visibleRuns.map(r=><details key={r.event}><summary>{employeeName(r.agent)} · {r.tool || r.kind}{r.status&&' · '+r.status}</summary><small><time dateTime={r.occurred_at}>{new Date(r.occurred_at).toLocaleString()}</time> · {r.execution} · {r.version} · {r.kind}</small>{r.referenced_documents?.map(ref=><code key={ref}>{ref}</code>)}</details>)}
-      </>}{tab==='交班与报告'&&<><CaseDuty rights={rights} key={id+'-duty'} id={id} token={key} alert={task?.origin==='alert'} entries={entries}/>
+      {task&&nextStep&&<section className="panel case-progress">
+        <div className="panel-heading"><h2>当前进展</h2><Status c={task}/></div>
+        <p>{nextStep.detail}</p>
+        <dl><div><dt>影响对象</dt><dd>{task.scope.join('、')||(initialScopes.length?initialScopes.join('、')+'（告警绑定）':'等待现场取证')}</dd></div>
+          <div><dt>来源</dt><dd>{source||(task.origin==='alert'?'监控告警':'人工委托')}</dd></div></dl>
+      </section>}
+      {tab==='调查'&&<>
+      {task&&<details><summary>原始委托</summary><p>{task.goal}</p></details>}
+      <Assignments items={assignments} ask={ask} inspect={inspectAssignment}/>
+      <h2 ref={tracePanel}>原始执行轨迹</h2>{inspected&&<div data-testid="aidc-worker-trace"><b>{inspected.employee_name} · {inspected.version}</b><small>{inspected.request_id}</small>{inspected.request_id&&<ExperienceTrace key={inspected.request_id} request={inspected.request_id} path={id} api={api}/>}<button onClick={()=>setInspected(undefined)}>查看全案轨迹</button>{visibleRuns.length===0&&<p>本轮尚无工具或结束事件。</p>}</div>}{visibleRuns.map(r=><details key={r.event}><summary>{employeeName(r.agent)} · {r.tool || r.kind}</summary><small><time dateTime={r.occurred_at}>{new Date(r.occurred_at).toLocaleString()}</time> · {r.execution} · {r.version} · {r.kind}</small>{r.referenced_documents?.map(ref=><code key={ref}>{ref}</code>)}</details>)}</>}
+      {tab==='现场证据'&&<><section className="panel"><h2>现场组件</h2>{task?.scope.length?task.scope.map(k=><button key={k} onClick={()=>ask('请核对本案对象 '+k+' 的观测、时段和证据缺口。')}>{k}</button>):<p className="muted">尚无回执指明现场对象。</p>}</section><Observations entries={entries} ask={ask}/><Evidence key={id} caseId={id} token={key} entries={entries} ask={ask} selected={focusedReceipt}/></>}
+      <section className="conversation-decision" hidden={tab!=='处置与复验'}>
+        {task?.unknown_action&&<p className="notice">现场结果未知。请核查原动作编号，避免重复下发。</p>}
+        {task?.verification_seq&&<div id="case-verification" tabIndex={-1} className="notice">
+          <span>独立复验已回报</span><button onClick={()=>openEvidence(task.verification_seq!)}>核对复验回执 #{task.verification_seq}</button>
+        </div>}
+        {task?.closed?<><p>本案已结案。可以检查已审动作的原始记录。</p>
+          <button onClick={()=>moveTo('交班与报告','case-report')}>查看归档与验证报告</button></>:
+          <SceneActions key={id} decision={decision} writesPaused={Boolean(task?.takeover||task?.handoff)} employeeName={employeeName} rights={rights} id={id} token={key} proposals={entries}/>}
+      </section>
+      {tab==='交班与报告'&&<><CaseDuty handoffSummary={handoffSummary} rights={rights} key={id+'-duty'} id={id} token={key} alert={task?.origin==='alert'} entries={entries}/>
       <Related key={id+'-related'} id={id} token={key} edit={Boolean(rights?.edit)} select={select}/>
-      <button onClick={showReport}>查看工单报告</button>
+      <button id="case-report" onClick={showReport}>查看工单报告</button>
       {report&&<section className="case-report" ref={reportPanel} tabIndex={-1} aria-labelledby="report-heading"><h2 id="report-heading">工单报告</h2><button onClick={()=>setReport('')}>收起报告</button><CaseReport body={report} eventIds={new Set(entries.map(entry=>entry.seq))}/><ReportFiles id={id} token={key} files={entries.filter(e=>e.kind==="report.attached")}/></section>}
       <button onClick={()=>act(async()=>{const r=await fetch('/api/cases/'+id+'/report',{headers:{Authorization:'Bearer '+key}});if(!r.ok) throw Error('报告无权读取');const url=URL.createObjectURL(await r.blob());const a=document.createElement('a');a.href=url;a.download=id+'.md';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);})}>下载工单报告</button><>{task?.closed&&<CaseReplay key={id+'-replay'} api={api} id={id} edit={Boolean(rights?.edit)} admin={siteRole==='admin'}/>}</><ReportLessons key={id} id={id} entries={entries} edit={Boolean(rights?.edit)} admin={siteRole==='admin'} api={api}/><h2>执行时间线</h2>
       {entries.map(e=><details key={e.seq} id={'event-'+e.seq} tabIndex={-1}><summary>{labels[e.kind] || e.kind} <small>{e.at} UTC</small></summary>
@@ -228,20 +279,19 @@ function App() {
       }}>
         {id?<CaseConversation entries={entries} assignments={assignments} employeeName={employeeName}
           origin={task?.origin} inspect={inspectAssignment}
-          openRecord={openRecord}
-          review={key=>{const panel=document.querySelector<HTMLDetailsElement>('.conversation-decision');
-            if(panel){panel.open=true;document.getElementById('proposal-'+key)?.scrollIntoView({block:'nearest'});}}}
+          openRecord={seq=>moveTo('交班与报告','event-'+seq)}
+          openEvidence={openEvidence}
+          review={action=>moveTo('处置与复验','proposal-'+action)}
           openReport={openReport}/>:
           <p className="conversation-empty">把要办的事发给 HyperAgent，派工和回报会出现在这里。</p>}
       </div>
-      {id&&!task?.closed&&<details key={id} className="conversation-decision"><summary>
-        {task?.unsettled?'现场动作待核查 · 禁止重发':task?.pending?'有处置提案待审阅':'查看处置与观察选项'}</summary>
-        <SceneActions decision={decision} rights={rights} id={id} token={key} proposals={entries}/></details>}
       <footer className="chat-composer">
+        {nextStep&&<CaseNextStep step={nextStep} follow={followStep}/>}
+        {suggestedDraft&&<div className="notice"><span>输入框已有草稿。</span><button onClick={()=>{ask(input+'\n'+suggestedDraft);setSuggestedDraft(undefined);}}>追加推荐追问</button><button onClick={()=>setSuggestedDraft(undefined)}>关闭</button></div>}
         <div className="composer-bar"><label htmlFor="case-message">{id?(task?.closed?'向总控追问归档证据':'继续与总控对话'):'交给总控'}</label>
           {id&&<details className="conversation-shortcuts"><summary>快捷追问</summary><div className="prompts">
             {['看判断依据','还有哪项待查？','整理交班摘要'].map(q=><button key={q} onClick={e=>{
-              e.currentTarget.closest('details')?.removeAttribute('open');ask(q);
+              e.currentTarget.closest('details')?.removeAttribute('open');if(input.trim())setSuggestedDraft(q);else ask(q);
             }}>{q}</button>)}</div></details>}</div>
         {sent&&<small role="status">{entries.some(e=>e.delivery===sent&&e.kind==='host.ended')?'总控已完成处理':
           entries.some(e=>e.delivery===sent&&e.kind==='host.accepted')?'总控已受理补充':'补充已提交，等待总控受理'}</small>}

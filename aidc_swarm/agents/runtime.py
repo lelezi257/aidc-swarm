@@ -46,16 +46,28 @@ class DelegateTask(Tool):
 
 
 class ReadCaseInput(Tool):
-    def __init__(self, ledger, execution):
-        super().__init__(ToolCard(id="aidc-input", name="read_case_input",
-            description="Read the original incident. For a closed case, read its archived verification and shared receipt. Read-only.",
-            input_params={"type":"object","properties":{},"additionalProperties":False}))
+    def __init__(self, ledger, execution, *, followup=False):
+        description = "Read the original incident, or its archived verification and shared receipt if it is closed."
+        properties = {}
+        if followup:
+            description += " For a question about one evidence receipt, use its exact receipt_seq to read its shared fields."
+            properties["receipt_seq"] = {"type": "integer", "minimum": 1}
+        super().__init__(ToolCard(id="aidc-input", name="read_case_input", description=description + " Read-only.",
+            input_params={"type": "object", "properties": properties, "additionalProperties": False}))
         self.ledger = ledger
         self.execution = execution
+        self.followup = followup
 
     async def invoke(self, inputs, **kwargs):
-        return await asyncio.to_thread(self.ledger.read_intake, self.execution.namespace_id,
-                                      self.execution.request_id, self.execution.agent_id)
+        execution = self.execution
+        seq = (inputs or {}).get("receipt_seq")
+        if seq is not None:
+            if not self.followup or type(seq) is not int or not 0 < seq <= 2**63 - 1:
+                raise PermissionError("Invalid receipt reference for this delivery")
+            return await asyncio.to_thread(self.ledger.read_shared_receipt, execution.namespace_id,
+                                          execution.request_id, execution.agent_id, seq)
+        return await asyncio.to_thread(self.ledger.read_intake, execution.namespace_id,
+                                      execution.request_id, execution.agent_id)
 
     async def stream(self, inputs, **kwargs):
         yield await self.invoke(inputs, **kwargs)
@@ -96,7 +108,8 @@ register_tool_provider("aidc.mcp.read",site_evidence_tool)
 def build_input(params, context):
     if params or PROVIDER not in context.extras:
         raise PermissionError("No incident runtime binding")
-    return ReadCaseInput(context.extras[PROVIDER], context.execution)
+    return ReadCaseInput(context.extras[PROVIDER], context.execution,
+                         followup=bool(context.extras.get("aidc.case.receipt_followup")))
 
 
 register_tool_provider("aidc.case.input", build_input)
@@ -122,6 +135,9 @@ async def prepare_case_tools(spec, context, record, *, ledger: CaseLedger, libra
     case = intake["case"]
     snapshot = service.snapshot(record.namespace_id, record.agent_id, record.config_version)
     issued = {}
+    if chief and intake["delivery_kind"] == "followup":
+        context.extras["aidc.case.receipt_followup"] = True
+        issued["aidc.case.input"] = "read_case_input"
     if "archive" in intake:
         issued["aidc.case.input"] = "read_case_input"
     else:

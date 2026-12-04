@@ -29,96 +29,104 @@ def matches(receipt, checks):
     return True
 
 
+def verification_receipt(db, case, chief):
+    """Find a receipt the normal sign-off endpoint would accept."""
+    rows = list(
+        db.execute(
+            "SELECT e.*,d.agent FROM events e JOIN deliveries d ON d.id=e.delivery "
+            "WHERE e.case_id=? AND (e.kind LIKE 'action.%' OR e.kind IN ("
+            "'case.closed','case.manual_recovery_recorded','evidence.collected','evidence.failed')) ORDER BY seq",
+            (case,),
+        )
+    )
+
+    def last(kind):
+        return next((r for r in reversed(rows) if r["kind"] == kind), None)
+
+    unsettled = set()
+    for row in rows:
+        if row["kind"] in {"action.approved", "action.unknown"}:
+            unsettled.add(json.loads(row["payload"])["id"])
+        elif row["kind"] in {"action.executed", "action.denied", "action.failed", "action.expired"}:
+            unsettled.discard(json.loads(row["payload"])["id"])
+    if unsettled:
+        raise ValueError("仍有现场动作在途或结果未知，须先逐项核查")
+    action = last("action.executed")
+    manual = last("case.manual_recovery_recorded")
+    if not action and not manual:
+        raise ValueError("请先记录现场人工处置或执行经批准的动作")
+    baseline = action if action and (not manual or action["seq"] > manual["seq"]) else manual
+    is_manual = baseline["kind"] == "case.manual_recovery_recorded"
+    if any(r["kind"] in {"action.approved", "action.unknown", "action.failed"}
+           and r["seq"] > baseline["seq"] for r in rows):
+        raise ValueError("较新的动作仍待现场核对")
+    if last("case.closed") and last("case.closed")["seq"] > baseline["seq"]:
+        return None
+    if is_manual and db.execute("SELECT 1 FROM site_actions WHERE case_id=? AND state='proposed'", (case,)).fetchone():
+        raise ValueError("本案另有现场提案待处理，请先核对")
+    baseline_data = json.loads(baseline["payload"])
+    action_id = baseline_data.get("id")
+    proposal = baseline_data if is_manual else next(
+        (json.loads(r["payload"]) for r in rows if r["kind"] == "action.proposed"
+         and json.loads(r["payload"])["id"] == action_id), {})
+    required = proposal.get("verification", {})
+    if proposal.get("command_required") and not proposal.get("expected"):
+        raise ValueError("此自拟命令缺少随审批冻结的预期结果")
+    attempts = []
+    for row in rows:
+        if row["seq"] <= baseline["seq"] or row["kind"] not in {"evidence.collected", "evidence.failed"}:
+            continue
+        receipt = json.loads(row["payload"])
+        started = receipt.get("read_started_after_seq")
+        if started is None and row["kind"] == "evidence.failed":
+            # Receipts from older connectors record only when the failure arrived.
+            started = row["seq"]
+        if (
+            started is None
+            or started < baseline["seq"]
+            or row["agent"] == proposal.get("by")
+            or row["agent"] == chief
+            or row["agent"] not in required.get("employees", [])
+            or receipt.get("server") != required.get("server")
+            or receipt.get("binding") != required.get("binding")
+            or receipt.get("scope") != proposal.get("scope")
+            or (is_manual and receipt.get("binding_signature") != required.get("signature"))
+        ):
+            continue
+        attempts.append((started, row["seq"], row["kind"], row["agent"], receipt))
+    if not attempts:
+        raise ValueError("尚无符合提案验收条件的独立复验回执")
+    _, seq, kind, employee, receipt = max(attempts, key=lambda item: (item[0], item[1]))
+    if kind == "evidence.failed":
+        raise ValueError(f"最新一次独立复验未取得现场回执（#{seq}）。请在原工单重新取证后结案。")
+    if receipt.get("evidence_gap") or not receipt.get("sha256"):
+        raise ValueError(f"最新一次独立复验存在证据缺口（#{seq}）。请按本案范围补采。")
+    value = receipt.get("result")
+    if receipt.get("restricted_original"):
+        stored = db.execute("SELECT content FROM evidence_originals WHERE seq=?", (seq,)).fetchone()
+        value = json.loads(stored["content"]) if stored else None
+    if not matches(value, required.get("checks", [])):
+        raise ValueError(f"最新一次独立复验未通过本案验收条件（#{seq}）。")
+    return {
+        **({"mode": "manual", "manual_record": baseline["seq"]} if is_manual else {"action": action_id}),
+        "receipt_seq": seq,
+        "employee": employee,
+        "scope": receipt["scope"],
+        "digest": receipt["sha256"],
+    }
+
+
 def verify(ledger, tenant, case, actor, *, host_reads=()):
     with ledger.transaction() as db:
         case_row = db.execute(
-            "SELECT chief FROM cases WHERE id=? AND tenant=?", (case, tenant)
+            "SELECT chief FROM cases WHERE id=? AND tenant=?", (case, tenant),
         ).fetchone()
         if not case_row:
             raise KeyError("Unknown case")
-        rows = list(
-            db.execute(
-                "SELECT e.*,d.agent FROM events e JOIN deliveries d ON d.id=e.delivery "
-                "WHERE e.case_id=? ORDER BY seq",
-                (case,),
-            )
-        )
-
-        def last(kind):
-            return next((r for r in reversed(rows) if r["kind"] == kind), None)
-
-        unsettled = set()
-        for row in rows:
-            if row["kind"] in {"action.approved", "action.unknown"}:
-                unsettled.add(json.loads(row["payload"])["id"])
-            elif row["kind"] in {"action.executed", "action.denied", "action.failed", "action.expired"}:
-                unsettled.discard(json.loads(row["payload"])["id"])
-        if unsettled:
-            raise ValueError("仍有现场动作在途或结果未知，须先逐项核查")
-        action = last("action.executed")
-        manual = last("case.manual_recovery_recorded")
-        if not action and not manual:
-            raise ValueError("请先记录现场人工处置或执行经批准的动作")
-        baseline = action if action and (not manual or action["seq"] > manual["seq"]) else manual
-        is_manual = baseline["kind"] == "case.manual_recovery_recorded"
-        if any(r["kind"] in {"action.approved", "action.unknown", "action.failed"}
-               and r["seq"] > baseline["seq"] for r in rows):
-            raise ValueError("较新的动作仍待现场核对")
-        if last("case.closed") and last("case.closed")["seq"] > baseline["seq"]:
+        proof = verification_receipt(db, case, case_row["chief"])
+        if proof is None:
             return {"state": "closed"}
-        if is_manual and db.execute("SELECT 1 FROM site_actions WHERE case_id=? AND state='proposed'", (case,)).fetchone():
-            raise ValueError("本案另有现场提案待处理，请先核对")
-        baseline_data = json.loads(baseline["payload"])
-        action_id = baseline_data.get("id")
-        proposal = baseline_data if is_manual else next(
-            (json.loads(r["payload"]) for r in rows if r["kind"] == "action.proposed"
-             and json.loads(r["payload"])["id"] == action_id), {})
-        required = proposal.get("verification", {})
-        if proposal.get("command_required") and not proposal.get("expected"):
-            raise ValueError("此自拟命令缺少随审批冻结的预期结果")
-        attempts = []
-        for row in rows:
-            if row["seq"] <= baseline["seq"] or row["kind"] not in {"evidence.collected", "evidence.failed"}:
-                continue
-            receipt = json.loads(row["payload"])
-            started = receipt.get("read_started_after_seq")
-            if started is None and row["kind"] == "evidence.failed":
-                # Receipts from older connectors record only when the failure arrived.
-                started = row["seq"]
-            if (
-                started is None
-                or started < baseline["seq"]
-                or row["agent"] == proposal.get("by")
-                or row["agent"] == case_row["chief"]
-                or row["agent"] not in required.get("employees", [])
-                or receipt.get("server") != required.get("server")
-                or receipt.get("binding") != required.get("binding")
-                or receipt.get("scope") != proposal.get("scope")
-                or (is_manual and receipt.get("binding_signature") != required.get("signature"))
-            ):
-                continue
-            attempts.append((started, row["seq"], row["kind"], row["agent"], receipt))
-        if not attempts:
-            raise ValueError("尚无符合提案验收条件的独立复验回执")
-        _, seq, kind, employee, receipt = max(attempts, key=lambda item: (item[0], item[1]))
-        if kind == "evidence.failed":
-            raise ValueError(f"最新一次独立复验未取得现场回执（#{seq}）。请在原工单重新取证后结案。")
-        if receipt.get("evidence_gap"):
-            raise ValueError(f"最新一次独立复验存在证据缺口（#{seq}）。请按本案范围补采。")
-        value = receipt.get("result")
-        if receipt.get("restricted_original"):
-            stored = db.execute("SELECT content FROM evidence_originals WHERE seq=?", (seq,)).fetchone()
-            value = json.loads(stored["content"]) if stored else None
-        if not matches(value, required.get("checks", [])):
-            raise ValueError(f"最新一次独立复验未通过本案验收条件（#{seq}）。")
-        proof = {
-            **({"mode": "manual", "manual_record": baseline["seq"]} if is_manual else {"action": action_id}),
-            "receipt_seq": seq,
-            "employee": employee,
-            "scope": receipt["scope"],
-            "digest": receipt["sha256"],
-            "accepted_by": actor,
-        }
+        proof["accepted_by"] = actor
         closing_seq = ledger.event(db, case, ledger.key(case, "intake"), "case.closed", proof)
         events = db.execute("SELECT * FROM events WHERE case_id=? AND seq<=? ORDER BY seq",
                             (case, closing_seq)).fetchall()

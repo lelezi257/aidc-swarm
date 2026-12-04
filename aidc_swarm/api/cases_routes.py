@@ -10,7 +10,9 @@ def register(app, *, case_access, ledger, principal, roles):
 
     @app.get("/api/overview")
     def overview(t=Depends(roles("admin","edit","view")),person=Depends(principal)):
-        return shift_overview(ledger, t, person["id"], person["role"] == "admin")
+        return shift_overview(ledger, t, person["id"], person["role"] == "admin",
+                              editable_role=person["role"] == "edit",
+                              approval_grant="approve" in person.get("grants", []))
 
     @app.get("/api/cases/{case_id}")
     def history(case_id: str, person=Depends(principal)):
