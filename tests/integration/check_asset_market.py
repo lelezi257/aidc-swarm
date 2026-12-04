@@ -90,7 +90,7 @@ def check(site, settings, checkout, *, browser_trace: Path | None = None, timeou
         "specialty": "Inspect actual lab storage and report current measurements. Read the incident first, search assigned procedures "
                      "related to the actual symptom, follow the applicable procedure and report once evidence is sufficient."})["id"]
     path = f"team/{employee}/experience"
-    first = site.run(employee, GOAL, timeout)
+    first = site.run(employee, GOAL, timeout, bindings=("storage",))
     current = site.api("GET", path)
     expect_error(site,"POST",f"experience/assets/{v1['id']}/transition", {"operation": "archive","revision":v1["revision"]},409)
     _, docs = import_batch(site, upload("SKILL.md", SKILL+"\nRecord the ratio as a percentage to one decimal place.\n"), action="version")
@@ -100,7 +100,7 @@ def check(site, settings, checkout, *, browser_trace: Path | None = None, timeou
     assert company["usages"][0]["refs"] == [v1["latest"]]
     updated = site.api("PUT", path+f"?revision={current['revision']}",
                        [v2["latest"], knowledge["latest"], *unrelated])
-    second = site.run(employee, GOAL, timeout)
+    second = site.run(employee, GOAL, timeout, bindings=("storage",))
     assert current["version"] != updated["version"]
     before = {v1["latest"], knowledge["latest"]}
     after = {v2["latest"], knowledge["latest"]}
@@ -109,12 +109,13 @@ def check(site, settings, checkout, *, browser_trace: Path | None = None, timeou
     assert not set(unrelated).intersection(model_selected)
     assert all(any(e["tool"] == "search_case_experience" and e["status"] == "succeeded" for e in row["tool_events"])
                for row in (first, second))
-    assert [p["binding"] for p in first["probes"]] == [p["binding"] for p in second["probes"]] == ["storage"]
-    assert all(row["probes"][0]["measurement"]["free_bytes"] > 0 and not row["pending"] for row in (first, second))
+    assert all({p["binding"] for p in row["probes"]} == {"storage"} for row in (first, second))
+    assert all(not row["pending"] and all(p["measurement"]["free_bytes"] > 0 for p in row["probes"])
+               for row in (first, second))
     assert [turn["version"] for turn in first["workers"]] == [current["version"]]
     assert [turn["version"] for turn in second["workers"]] == [updated["version"]]
     closed = f"cases/{first['case']}"
-    site.api("POST", closed+"/close-diagnosis", {"reason":"现成读取已核实；实验未涉及现场处置"})
+    site.api("POST", closed+"/close-diagnosis", {"reason":"现场读取已核实；实验未涉及现场处置"})
     draft = site.api("POST", closed+"/experience-drafts", {"kind":"memory","name":"lab-volume-report-lesson",
         "title":"低容量告警复盘","summary":"留存容量比例与证据","scope":"隔离容量演练","source":"unused",
         "body":"调查结论须附当前实际读数与验证时间。"})["draft"]

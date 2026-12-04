@@ -23,7 +23,7 @@ const {chromium} = require('playwright');
       await page.getByRole('button',{name:/查看这次派工轨迹|查看本次员工轨迹/}).first().click();
       const trace=page.getByTestId('aidc-experience-trace');
       await trace.getByRole('list',{name:'读取与现场取证顺序'}).getByText(/Lab volume free space/).first().waitFor();
-      await trace.getByText('查询现场证据 · 成功',{exact:false}).waitFor();
+      await trace.getByText('查询现场证据 · 成功',{exact:false}).first().waitFor();
       if (config.screenshot) await page.screenshot({path:config.screenshot,fullPage:true});
       return;
     }

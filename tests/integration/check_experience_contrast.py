@@ -52,18 +52,18 @@ class TestSite:
             "kind": kind, "name": name, "summary": summary, "body": body, "source": "controlled G4 incident",
         })["ref"]
 
-    def case(self, worker: str, goal: str) -> str:
+    def case(self, worker: str, goal: str, *, bindings=("process", "business", "storage")) -> str:
         revision = self.api("GET", "site/dispatch")["revision"]
         paused = self.api("PUT", "site/dispatch", {"revision": revision, "paused": True, "active_limit": 0})
         case = self.api("POST", "cases", {"key": uuid4().hex, "text": goal})["id"]
-        bindings = [
+        reads = [
             {"id": name, "scope": "g4-test-target", "method": name + "_probe", "arguments": {},
              "employees": [worker], "cases": [case]}
-            for name in ("process", "business", "storage")
+            for name in bindings
         ]
         config = {"g4": {"probes": {
             "transport": "stdio", "command": sys.executable,
-            "args": [str(Path(__file__).with_name("experience_probe.py").resolve())], "reads": bindings,
+            "args": [str(Path(__file__).with_name("experience_probe.py").resolve())], "reads": reads,
         }}}
         temporary = self.manifest.with_suffix(".tmp")
         temporary.write_text(json.dumps(config))
@@ -71,8 +71,8 @@ class TestSite:
         self.api("PUT", "site/dispatch", {"revision": paused["revision"], "paused": False, "active_limit": 0})
         return case
 
-    def run(self, worker: str, goal: str, timeout: int) -> dict:
-        case = self.case(worker, goal)
+    def run(self, worker: str, goal: str, timeout: int, *, bindings=("process", "business", "storage")) -> dict:
+        case = self.case(worker, goal, bindings=bindings)
         print(f"Started {case}", file=sys.stderr, flush=True)
         path = "cases/" + case
         deadline = time.monotonic() + timeout
