@@ -117,14 +117,20 @@ def main():
     namespace = state["namespace"]
     if state["context"] != args.context or not re.fullmatch(r"aidc-station-[0-9a-f]{10}", namespace):
         raise SystemExit("上下文或命名空间与专用实验记录不符")
+    api_server = state.get("api_server")
+    if api_server:
+        if not re.fullmatch(r"https://127\.0\.0\.1:[1-9][0-9]{0,4}", api_server):
+            raise SystemExit("实验 API 转发须使用本机 HTTPS 地址")
+        base.extend(("--server", api_server))
     kube = [*base, "-n", namespace]
     if args.action == "up":
         start(args, base, kube, state)
         return
-    check_owner(run([*base, "get", "namespace", namespace, "-o", "json"]), state)
+    check_owner(run([*base, "--request-timeout=8s", "get", "namespace", namespace, "-o", "json"]), state)
     if args.action == "status":
-        print(run([*kube, "get", "deployment", "inference", "inference-probe"]), end="")
-        print(run([*kube, "get", "--raw", f"/api/v1/namespaces/{namespace}/services/inference-probe/proxy/verify"]))
+        read = [*kube, "--request-timeout=8s"]
+        print(run([*read, "get", "deployment", "inference", "inference-probe"]), end="")
+        print(run([*read, "get", "--raw", f"/api/v1/namespaces/{namespace}/services/inference-probe/proxy/verify"]))
     elif args.action == "stop-replica":
         print(run([*kube, "scale", "deployment/inference", "--current-replicas=1", "--replicas=0"]), end="")
     else:
@@ -134,4 +140,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except subprocess.CalledProcessError as exc:
+        raise SystemExit(f"现场命令失败（退出码 {exc.returncode}），请查看上方 Kubernetes 的错误信息。") from None
+    except subprocess.TimeoutExpired:
+        raise SystemExit("现场命令超时，请检查本机到实验集群的连接。") from None
