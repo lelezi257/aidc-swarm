@@ -57,7 +57,8 @@ class TestSite:
         paused = self.api("PUT", "site/dispatch", {"revision": revision, "paused": True, "active_limit": 0})
         case = self.api("POST", "cases", {"key": uuid4().hex, "text": goal})["id"]
         reads = [
-            {"id": name, "scope": "g4-test-target", "method": name + "_probe", "arguments": {},
+            {"id": name, "scope": "g4-test-target",
+             "method": "business_probe" if name.startswith("route-") else name + "_probe", "arguments": {},
              "employees": [worker], "cases": [case]}
             for name in bindings
         ]
@@ -117,7 +118,7 @@ class TestSite:
 
 
 @contextmanager
-def local_site(model: str, endpoint: str, *, api_key: str = "loopback-only", checkout=None, environment=None):
+def local_site(model: str | None, endpoint: str | None, *, api_key: str = "loopback-only", checkout=None, environment=None):
     with tempfile.TemporaryDirectory(prefix="aidc-g4-site-") as path:
         root = Path(path)
         token = secrets.token_urlsafe(32)
@@ -129,10 +130,12 @@ def local_site(model: str, endpoint: str, *, api_key: str = "loopback-only", che
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
-        env = {k: v for k, v in os.environ.items() if k in {"PATH", "LANG", "LC_ALL", "TMPDIR", "SYSTEMROOT"}}
-        env.update(HOME=path, JIUWENSWARM_DATA_DIR=path, AIDC_IDENTITIES_FILE=str(identities),
-                   AIDC_CONNECTORS_FILE=str(manifest), AIDC_MODEL=model, AIDC_MODEL_URL=endpoint,
-                   AIDC_MODEL_KEY=api_key, NO_PROXY="127.0.0.1,localhost")
+        env = {k: v for k, v in os.environ.items() if k in {"HOME", "PATH", "LANG", "LC_ALL", "TMPDIR", "SYSTEMROOT"}}
+        env.update(JIUWENSWARM_HOME=path, JIUWENSWARM_WORKSPACE=path, AIDC_DATA_DIR=path,
+                   AIDC_IDENTITIES_FILE=str(identities),
+                   AIDC_CONNECTORS_FILE=str(manifest), NO_PROXY="127.0.0.1,localhost")
+        if model is not None and endpoint is not None:
+            env.update(AIDC_MODEL=model, AIDC_MODEL_URL=endpoint, AIDC_MODEL_KEY=api_key)
         env.update(environment or {})
         site = TestSite(f"http://127.0.0.1:{port}/api/", token, manifest)
         with (root / "site.log").open("wb") as log:
@@ -157,7 +160,8 @@ def local_site(model: str, endpoint: str, *, api_key: str = "loopback-only", che
                 proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "aidc_swarm.api.app:create_app",
                                          "--factory", "--host", "127.0.0.1", "--port", str(port), "--no-access-log"],
                                         cwd=source, env=env, stdout=log, stderr=log)
-                for _ in range(150):
+                deadline = time.monotonic() + 75
+                while time.monotonic() < deadline:
                     try:
                         site.api("GET", "me")
                         return proc.pid

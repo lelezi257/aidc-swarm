@@ -6,19 +6,23 @@ from pathlib import Path
 import secrets
 import sqlite3
 import subprocess
-import sys
+import tempfile
 import time
 
+from pilot_site_fixture import Lab, VERIFY_DRAFT, to_proposal
 
-def check(lab, scenario, proposal, verify_draft, browser=False):
-    case, plan = proposal(lab, "training" if scenario in {"refused", "cross_case", "handoff"} else "inference")
+SCENARIOS = ("lost_receipt", "refused", "cross_case", "stale", "expiry", "handoff", "restart", "outage")
+
+
+def check(lab, scenario, output, browser=False):
+    case, plan = to_proposal(lab, "training" if scenario in {"refused", "cross_case", "handoff"} else "inference")
     root = f"cases/{case}"
     pid = plan["id"]
     action = f"{root}/actions/{pid}"
     if scenario == "cross_case":
         assert lab.approve("operator",case,pid)[1]["state"] == "unknown"
         lab.set_state(training={"step":1,"frozen":True})
-        other, next_plan = proposal(lab,"training")
+        other, next_plan = to_proposal(lab, "training")
         result = lab.approve("operator",other,next_plan["id"])
         assert result[0] == 403 and "现场对象" in result[1]["detail"], result
         assert sum(x["tool"]=="training_requeue" for x in lab.journal()) == 1
@@ -39,7 +43,7 @@ def check(lab, scenario, proposal, verify_draft, browser=False):
             script=Path(__file__).with_name("check_pilot_resilience.cjs")
             subprocess.run(["node", str(script)], input=json.dumps({
                 "url":lab.base, "credential":lab.tokens["relief"], "caseId":case, "actionId":pid,
-                "source":body["source"], "reason":body["reason"], "output":str(lab.root),
+                "source":body["source"], "reason":body["reason"], "output":str(output),
             }), text=True, check=True)
             assert sum(x["tool"]=="inference_restore" for x in lab.journal()) == 1
             return
@@ -69,7 +73,7 @@ def check(lab, scenario, proposal, verify_draft, browser=False):
         assert lab.approve("operator",case,pid)[1]["state"] == "executed"
         lab.wait(lambda: lab.row(case).get("verification_seq"),60,"automatic first verification")
         lab.settle(case,60)
-        assert lab.say("operator",case,verify_draft)[0] == 200
+        assert lab.say("operator",case,VERIFY_DRAFT)[0] == 200
         lab.wait(lambda: lab.row(case).get("verification",{}).get("state")=="failed",60,"latest failed")
         assert not lab.row(case).get("verification_seq")
         assert lab.call("operator","POST",root+"/verify")[0] == 409
@@ -129,28 +133,40 @@ def recover(lab, scenario):
     return case
 
 
+def run(scenario: str, output: Path, browser: bool = False) -> None:
+    output.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="aidc-pilot-site-") as temp:
+        lab = Lab(Path(temp))
+        try:
+            print("Starting isolated Swarm and seeding the fault", flush=True)
+            lab.start()
+            lab.setup(extra_members=[("junior", "edit", [])])
+            if scenario == "refused":
+                lab.edit_manifest(lambda config: config["training"]["actions"][0]["reconciliation"].update(
+                    not_executed_checks=[{"path": ["content", 0, "text", "$json", "state"], "equals": "not_executed"}]))
+            if scenario in {"restart", "outage"}:
+                recover(lab, scenario)
+            else:
+                check(lab, scenario, output, browser)
+        finally:
+            try:
+                if lab.proc is not None and lab.proc.poll() is None:
+                    (output / "events.json").write_text(json.dumps(lab.snapshot(), ensure_ascii=False, indent=2))
+            except (OSError, RuntimeError, ValueError) as exc:
+                print(f"Could not export the timeline: {exc}", flush=True)
+            finally:
+                lab.close()
+            for name in ("site.log", "model-requests.jsonl", "lab-journal.jsonl"):
+                if (lab.root / name).exists():
+                    (output / name).write_bytes((lab.root / name).read_bytes())
+    print(scenario, "PASS", flush=True)
+
+
 if __name__ == "__main__":
-    parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--fixtures",type=Path,required=True)
-    parser.add_argument("--output",type=Path,required=True)
-    parser.add_argument("--browser",action="store_true",help="Use the ordinary relief user's Web controls for lost_receipt.")
-    parser.add_argument("scenario",choices=["lost_receipt","refused","cross_case","stale","expiry","handoff","restart","outage"])
-    args=parser.parse_args()
-    os.environ["AIDC_SNAPSHOT"] = str(Path(__file__).resolve().parents[2])
-    sys.path.insert(0,str(args.fixtures.resolve()))
-    from iso import Lab, VERIFY_DRAFT
-    from drills import to_proposal
-    lab=Lab(args.output)
-    lab.start()
-    try:
-        lab.setup(extra_members=[("junior","edit",[])])
-        if args.scenario == "refused":
-            lab.edit_manifest(lambda config:config["training"]["actions"][0]["reconciliation"].update(
-              not_executed_checks=[{"path":["content",0,"text","$json","state"],"equals":"not_executed"}]))
-        if args.scenario in {"restart","outage"}:
-            recover(lab,args.scenario)
-        else:
-            check(lab,args.scenario,to_proposal,VERIFY_DRAFT,args.browser)
-        print(args.scenario,"PASS",flush=True)
-    finally:
-        lab.stop()
+    os.umask(0o077)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--browser", action="store_true", help="Use the relief user's Web controls for lost_receipt.")
+    parser.add_argument("scenario", choices=SCENARIOS)
+    args = parser.parse_args()
+    run(args.scenario, args.output, args.browser)

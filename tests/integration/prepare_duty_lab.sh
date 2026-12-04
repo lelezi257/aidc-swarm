@@ -2,29 +2,39 @@
 # Provision only the duty test namespace and a disposable Slurm container.
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
-namespace=aidc-duty-acceptance
-slurm=aidc-duty-slurm-run
+namespace=${AIDC_E2E_NAMESPACE:-aidc-duty-acceptance}
+slurm=${AIDC_E2E_SLURM:-aidc-duty-slurm-run}
 label_key=org.openjiuwen.aidc.lab
-label_value=duty-workbench
+label_value=${AIDC_E2E_OWNER:-duty-workbench}
+case "$namespace:$slurm:$label_value" in
+    *[!a-z0-9:-]*) printf '%s\n' 'Invalid lab resource identifiers' >&2; exit 2 ;;
+esac
 
-remote() { limactl shell aidc-customer-k8s -- "$@"; }
-kube() { remote sudo k3s kubectl -n "$namespace" "$@"; }
+remote() { limactl shell "${AIDC_E2E_KUBE_VM:-aidc-customer-k8s}" -- "$@"; }
+kube() { remote sudo k3s kubectl --request-timeout=30s -n "$namespace" "$@"; }
 
 case "${1:-}" in
     down)
+        result=0
         if test "$(docker inspect -f '{{index .Config.Labels "org.openjiuwen.aidc.lab"}}' "$slurm" 2>/dev/null || true)" = "$label_value"; then
-            docker rm -f "$slurm" >&2
+            docker rm -f "$slurm" >&2 || result=1
         fi
-        if test "$(kube get namespace "$namespace" -o jsonpath='{.metadata.labels.org\.openjiuwen\.aidc\.lab}' --ignore-not-found)" = "$label_value"; then
-            kube delete namespace "$namespace" >&2
+        owner=$(kube get namespace "$namespace" -o jsonpath='{.metadata.labels.org\.openjiuwen\.aidc\.lab}' --ignore-not-found) || exit 1
+        if test "$owner" = "$label_value"; then
+            kube delete namespace "$namespace" --wait=false >&2 || exit 1
+            kube wait --request-timeout=0 --for=delete "namespace/$namespace" --timeout=150s >&2 || {
+                [ -z "$(kube get namespace "$namespace" -o name --ignore-not-found)" ] || result=1
+            }
         fi
-        exit ;;
+        remaining=$(kube get namespace "$namespace" -o name --ignore-not-found) || exit 1
+        [ -z "$remaining" ] && ! docker container inspect "$slurm" >/dev/null 2>&1 || result=1
+        exit "$result" ;;
     up) ;;
     *) printf '%s\n' 'usage: prepare_duty_lab.sh up|down' >&2; exit 2 ;;
 esac
 
-if docker container inspect "$slurm" >/dev/null 2>&1 ||
-   [ -n "$(kube get namespace "$namespace" --ignore-not-found -o name)" ]; then
+existing=$(kube get namespace "$namespace" --ignore-not-found -o name)
+if docker container inspect "$slurm" >/dev/null 2>&1 || [ -n "$existing" ]; then
     printf '%s\n' '实验资源已存在。请使用空白环境，或清理本脚本创建的上一轮资源。' >&2
     exit 1
 fi
@@ -39,7 +49,7 @@ printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: %s\n  labels: {%s: %
 example="$root/examples/k8s-inference-site"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-sed 's/aidc-inference/aidc-duty-acceptance/g; s/for: 20s/for: 5s/' "$example/inference.rules.yml" >"$tmp/inference.rules.yml"
+sed "s/aidc-inference/$namespace/g; s/for: 20s/for: 5s/" "$example/inference.rules.yml" >"$tmp/inference.rules.yml"
 sed '/^alerting:/,/^scrape_configs:/{ /^scrape_configs:/!d; }' "$example/prometheus.yml" >"$tmp/prometheus.yml"
 kube create configmap inference-probe --from-file=probe.py=/dev/stdin <"$example/probe.py" >&2
 python3 - "$tmp" <<'PY' | kube apply -f - >&2

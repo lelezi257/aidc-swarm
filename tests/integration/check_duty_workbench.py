@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from http.server import ThreadingHTTPServer
 import json
+import os
 import re
 from pathlib import Path
 import secrets
@@ -71,7 +72,7 @@ class DutyModel(Handler):
         text = str(messages[last_user]["content"])
         receipts = " ".join(str(row.get("content")) for row in messages[last_user + 1:] if row["role"] == "tool")
         if (match := re.search(r"第 (\d+) 条回执", text)) and "receipt_seq" in receipts:
-            scope = re.search(r"aidc-duty-acceptance/inference|slurm/job/\d+", receipts)
+            scope = re.search(r"aidc-duty-[a-z0-9-]+/inference|slurm/job/\d+", receipts)
             return f"证据解释：已读取回执 #{match[1]}，涉及对象 {scope[0] if scope else '待核对'}。"
         if "解释归档证据" in text and "shared_receipt" in receipts:
             return "归档证据解释：已读取签收时保存的独立复验回执。"
@@ -119,11 +120,22 @@ receivers:
         lab.command("docker", "rm", "-f", name)
 
 
-def publish(site, provider, job, frozen_step):
+LAB_DEFAULTS = {"AIDC_E2E_NAMESPACE": "aidc-duty-acceptance", "AIDC_E2E_SLURM": "aidc-duty-slurm-run",
+                "AIDC_E2E_KUBE_VM": "aidc-customer-k8s"}
+LAB_ENV = ("LIMA_HOME", "DOCKER_HOST", *LAB_DEFAULTS)
+
+
+def lab_environment():
+    return {"LIMA_HOME": os.environ.get("LIMA_HOME", str(Path.home() / ".lima")),
+            "DOCKER_HOST": os.environ.get("DOCKER_HOST", f"unix://{Path.home()}/.docker/run/docker.sock"),
+            **{name: os.environ.get(name, default) for name, default in LAB_DEFAULTS.items()}}
+
+
+def publish(site, provider, job, frozen_step, *, fixture=lab):
     path = ["content", 0, "text", "$json"]
     field = lambda key, value: {"path": path + [key], "equals": value}
     connectors = {}
-    for service, scope, alert in [("inference", lab.INFERENCE, "InferenceRequestFailed"),
+    for service, scope, alert in [("inference", fixture.INFERENCE, "InferenceRequestFailed"),
                                    ("training", f"slurm/job/{job}", "TrainingCheckpointStalled")]:
         match = {"source": "duty-monitor", "labels": {"alertname": alert, "resource": scope}}
         inv, verifier = provider.investigators[service], provider.verifiers[service]
@@ -149,8 +161,8 @@ def publish(site, provider, job, frozen_step):
         if service == "training":
             action["reconciliation"] = {"read_binding": "lookup", "id_argument": "operation",
                 "id_path": path + ["operation"], "scope_path": path + ["target"], "checks": [field("state", "executed")]}
-        connectors[service] = {"command": sys.executable, "transport": "stdio", "env_refs": ["LIMA_HOME", "DOCKER_HOST"],
-            "args": [str(Path(lab.__file__)), str(site.manifest.parent)], "reads": reads, "actions": [action]}
+        connectors[service] = {"command": sys.executable, "transport": "stdio", "env_refs": LAB_ENV,
+            "args": [str(Path(fixture.__file__)), str(site.manifest.parent)], "reads": reads, "actions": [action]}
     site.manifest.write_text(json.dumps({"g4": connectors}))
 
 
@@ -187,25 +199,26 @@ def setup_site(site, provider):
 
 
 def run(job, artifacts):
+    artifacts.mkdir(mode=0o700, parents=True, exist_ok=True)
     with ThreadingHTTPServer(("127.0.0.1", 0), DutyModel) as provider:
         serve = threading.Thread(target=provider.serve_forever, daemon=True)
         serve.start()
         try:
             with local_site("wiretest", f"http://127.0.0.1:{provider.server_port}/v1",
-                            environment={"LIMA_HOME": str(Path.home() / ".lima"),
-                                         "DOCKER_HOST": f"unix://{Path.home()}/.docker/run/docker.sock"}) as site:
+                            environment=lab_environment()) as site:
                 try:
                     return live(site, provider, job, artifacts)
-                except Exception:
-                    events = [{**row, "events": site.api("GET", "cases/" + row["id"])}
-                              for row in site.api("GET", "overview")]
-                    (artifacts / "failed-events.json").write_text(json.dumps(events, ensure_ascii=False, indent=2))
-                    log = (site.manifest.parent / "site.log").read_text()
-                    hints = [row for row in log.splitlines() if any(key in row for key in (
-                        "permission denied", "not found", "Command '['", "host key", "stdio_client",
-                    ))]
-                    (artifacts / "lab-errors.log").write_text("\n".join(hints))
+                except Exception as exc:
+                    try:
+                        events = [{**row, "events": site.api("GET", "cases/" + row["id"]),
+                                   "executions": site.api("GET", "cases/" + row["id"] + "/executions")}
+                                  for row in site.api("GET", "overview")]
+                        (artifacts / "failed-events.json").write_text(json.dumps(events, ensure_ascii=False, indent=2))
+                    except (OSError, ValueError) as diagnostic_error:
+                        exc.add_note(f"Could not export case evidence: {diagnostic_error}")
                     raise
+                finally:
+                    (artifacts / "site.log").write_bytes((site.manifest.parent / "site.log").read_bytes())
         finally:
             provider.shutdown()
             serve.join()

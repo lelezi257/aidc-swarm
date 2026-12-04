@@ -28,3 +28,5 @@ uv run aidc-swarm serve --port 18858
 [本轮独立版验收与高保真对照](docs/aidc/review/standalone/README.md)
 
 [值班工作台设计与本次两案验收](docs/aidc/duty-workbench.md)
+
+[一键端到端回归、环境准备和失败证据](docs/aidc/e2e-regression.md)

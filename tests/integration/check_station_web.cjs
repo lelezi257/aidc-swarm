@@ -4,11 +4,12 @@ const {chromium} = require('playwright');
 
 async function check() {
   const input = JSON.parse(fs.readFileSync(0, 'utf8'));
-  const {site, token, model, endpoint, key, candidate, source, sandbox, output, mode} = input;
+  const {site, token, model, endpoint, key, candidate, source, sandbox, output, mode, deadEndpoint} = input;
   assert.equal(new URL(site).hostname, '127.0.0.1');
   const browser = await chromium.launch({executablePath: process.env.CHROMIUM_EXECUTABLE || undefined});
+  const page = await browser.newPage({viewport: {width: 1460, height: 1000}});
+  let stage = '打开空站的初始化页';
   try {
-    const page = await browser.newPage({viewport: {width: 1460, height: 1000}});
     page.setDefaultTimeout(65000);
     await page.goto(site + '#initialization');
     await page.getByLabel('站点访问凭据').fill(token);
@@ -56,6 +57,7 @@ async function check() {
     if (mode !== 'resume') {
     for (const name of ['team', 'cases', 'connectors', 'library']) assert.deepEqual(await read(name), [], name);
     assert.deepEqual((await read('site/workspace')).connectors, []);
+    assert.deepEqual((await read('models')).profiles, []);
     assert.equal(await page.getByLabel('模型 ID').inputValue(), 'deepseek-chat');
     assert.equal(await page.getByLabel('模型 API Key').inputValue(), '');
     }
@@ -80,19 +82,25 @@ async function check() {
       await page.getByLabel('升级时限（分钟）').fill('1');
     }
     if (sandbox) {
-      await connection.getByLabel('MCP 服务地址', {exact: true}).fill('http://127.0.0.1:18874/closed');
+      stage = '提交不可达的 ADX 地址';
+      await connection.getByLabel('MCP 服务地址', {exact: true}).fill(deadEndpoint || 'http://127.0.0.1:18874/closed');
       const failed = await save();
       assert.equal(failed.results['mcp:adx'].state, 'failed');
       assert.equal((await read('site/workspace')).connectors.length, 0);
       assert.equal(await connection.getByText('配置失败').count(), 1);
     }
     await connection.getByLabel('预登记现场连接').selectOption(candidate);
-    if (!sandbox) await connection.getByLabel('连接用途', {exact: false}).selectOption('recovery');
+    if (!sandbox && mode !== 'read-only') await connection.getByLabel('连接用途', {exact: false}).selectOption('recovery');
+    stage = '启用模板并重复应用以验证幂等';
     const configured = await save();
     assert.equal(configured.results['mcp:' + name].state, 'enabled');
     assert.equal(configured.results.model.state, sandbox ? 'disabled' : 'enabled');
     assert.equal(configured.template.model.api_key, '');
     const first = await read('team');
+    if (!sandbox) {
+      assert.equal(first.length, 3);
+      assert.equal(first.filter(employee => employee.chief).length, 1);
+    }
     const repeat = await save();
     assert.equal(repeat.results['mcp:' + name].state, 'enabled');
     assert.deepEqual((await read('team')).map(row => row.id), first.map(row => row.id));
@@ -100,6 +108,7 @@ async function check() {
     assert.equal((await read('library')).length, 9);
     if (!sandbox) assert.equal((await read('duty/shifts')).shifts.length, 1);
     if (output) await page.screenshot({path: output + '/template.png', fullPage: true});
+    stage = '核对工具发现和现场读取';
     await page.getByTestId('aidc-nav-scene').click();
     const inventory = page.getByTestId('site-workspace');
     const published = inventory.getByTestId('connector-' + name);
@@ -115,6 +124,7 @@ async function check() {
       assert.equal(workspace.alert.enabled, false);
       assert.ok(workspace.connectors[0].readings.some(r => r.fields['沙箱 ID'] === sandbox));
       assert.equal(await inventory.getByText('工作负载', {exact: true}).count(), 0);
+      stage = '单项禁用再重新启用 ADX';
       await inventory.getByRole('button', {name: '配置连接器'}).click();
       const editor = page.locator('.station-editor');
       await editor.getByLabel('选择要修改的连接').selectOption('adx');
@@ -131,6 +141,10 @@ async function check() {
       assetCounts: {skills: (await read('library')).filter(a => a.kind === 'skill').length,
         knowledge: (await read('library')).filter(a => a.kind === 'memory').length},
       employeeCount: first.length, reappliedWithoutDuplicates: true, singleEdit: !!sandbox, failedThenRetried: !!sandbox}));
+  } catch (error) {
+    console.error('Failed stage:', stage);
+    if (output) await page.screenshot({path: output + '/failure.png', fullPage: true}).catch(() => {});
+    throw error;
   } finally {
     await browser.close();
   }

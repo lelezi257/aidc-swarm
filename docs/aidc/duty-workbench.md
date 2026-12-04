@@ -79,11 +79,11 @@ sh tests/integration/prepare_duty_lab.sh down
 | 复验曾通过，最近一次重新检查却失败 | 工单显示待检查、通过或未通过。最新一次失败时撤销结案资格，报告列出每次独立复验及判断。 | `stale` |
 | 交班资格被收回、交班超时或处置方案过期 | 首页重新计算当前处理方。「交班与报告」显示交班失效原因；「处置与复验」保留已过期提案，重新核查后才能提交新提案。 | `handoff`、`expiry` |
 
-使用独立评审附带的 `iso.py`、`drills.py` 和模拟 MCP 重现这些异常。测试进程会从当前仓库启动临时站点。固定模型输出用于稳定触发故障，另有真实模型脚本验证派工、取证和是否应申请恢复。
+使用仓内的测试夹具重现这些异常。测试进程会从当前仓库启动临时站点。固定模型输出用于稳定触发故障，另有真实模型脚本验证派工、取证和是否应申请恢复。[一键回归入口和排查证据](e2e-regression.md)还覆盖空站、只接 ADX 和经验改变操作。
 
 ```sh
-uv run --extra test python tests/integration/check_pilot_resilience.py --fixtures "$review_scripts" --output "$(mktemp -d)" restart
-uv run --extra test python tests/integration/check_pilot_resilience.py --fixtures "$review_scripts" --output "$(mktemp -d)" --browser lost_receipt
+./scripts/test-e2e.sh --case restart
+./scripts/test-e2e.sh --case lost_receipt
 uv run --extra test python tests/integration/check_pilot_diagnosis.py "$private_model_profile" "$(mktemp -d)"
 ```
 

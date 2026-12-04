@@ -6,8 +6,8 @@ const { chromium } = require('playwright');
 async function main() {
   const data = JSON.parse(fs.readFileSync(0, 'utf8'));
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
+  const page = await browser.newPage({ viewport: { width: 1144, height: 802 } });
   try {
-    const page = await browser.newPage({ viewport: { width: 1144, height: 802 } });
     const button = (name) => page.getByRole('button', { name, exact: true });
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
@@ -35,6 +35,9 @@ async function main() {
     await page.screenshot({ path: path.join(data.output, 'signed-report.png') });
     assert.deepEqual(errors, []);
     console.log('ordinary relief operator: Web manual review, auto-verification and archived report PASS');
+  } catch (error) {
+    await page.screenshot({path: path.join(data.output, 'failure.png'), fullPage: true}).catch(() => {});
+    throw error;
   } finally {
     await browser.close();
   }

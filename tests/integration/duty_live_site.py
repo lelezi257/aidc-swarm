@@ -8,9 +8,10 @@ import sys
 import time
 
 from mcp.server.fastmcp import FastMCP
+from mcp.types import ToolAnnotations
 
-NAMESPACE = "aidc-duty-acceptance"
-SLURM = "aidc-duty-slurm-run"
+NAMESPACE = os.getenv("AIDC_E2E_NAMESPACE", "aidc-duty-acceptance")
+SLURM = os.getenv("AIDC_E2E_SLURM", "aidc-duty-slurm-run")
 INFERENCE = NAMESPACE + "/inference"
 app = FastMCP("Duty workbench lab")
 
@@ -21,7 +22,7 @@ def command(*args):
 
 def kube(*args, admin=False):
     scope = () if admin else ("--as", f"system:serviceaccount:{NAMESPACE}:aidc-connector")
-    return command("limactl", "shell", "aidc-customer-k8s", "--", "sudo", "k3s", "kubectl",
+    return command("limactl", "shell", os.getenv("AIDC_E2E_KUBE_VM", "aidc-customer-k8s"), "--", "sudo", "k3s", "kubectl",
                    "-n", NAMESPACE, *scope, *args)
 
 
@@ -53,6 +54,14 @@ def inference_observe() -> dict:
     return {"object": INFERENCE, "replicas": deployment["spec"]["replicas"],
             "available": deployment.get("status", {}).get("availableReplicas", 0),
             **proxy("inference-probe", "verify")}
+
+
+@app.tool(annotations=ToolAnnotations(readOnlyHint=True))
+def workload_status() -> dict:
+    """Read replica readiness for the isolated inference deployment."""
+    value = json.loads(kube("get", "deployment", "inference", "-o", "json"))
+    return {"namespace": NAMESPACE, "workload": "inference", "desired_replicas": value["spec"]["replicas"],
+            "ready_replicas": value["status"].get("readyReplicas", 0)}
 
 
 @app.tool()

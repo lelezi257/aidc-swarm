@@ -111,7 +111,7 @@ async function run() {
       await ask(oncall);
       await dialog.getByText(new RegExp('证据解释：已读取回执 #' + sequence)).waitFor();
       assert.match(await dialog.getByText(/证据解释/).last().innerText(),
-        service === 'training' ? /slurm\/job\// : /aidc-duty-acceptance\/inference/);
+        service === 'training' ? /slurm\/job\// : /aidc-duty-[a-z0-9-]+\/inference/);
       await screenshot(oncall, service + '-evidence');
       notify(service + ': HyperAgent dispatched, worker and evidence links work, follow-up returned.');
 
