@@ -21,7 +21,7 @@ FIELD = ("empty-station", "k8s-inference", "slurm-resume")
 DEFAULT_CASES = (*SCENARIOS, *FIELD, "adx-only", "experience-impact")
 CONTINUITY = ("gitea-continuity", "adx-live-followup", "slurm-takeover")
 REAL_WORKLOADS = "real-workloads"
-PILOT = ("approval-and-late-receipt", "manual-connection", "takeover-web", "investigation-web", "storage-pilot", "real-model-benchmark")
+PILOT = ("approval-and-late-receipt", "manual-connection", "takeover-web", "investigation-web", "storage-pilot", "asset-market", "real-model-benchmark")
 CASES = (*DEFAULT_CASES, *CONTINUITY, *PILOT, REAL_WORKLOADS)
 
 
@@ -164,8 +164,8 @@ def main():
         requested.update(PILOT)
     if "real-model-benchmark" in requested and not (args.model_profile and args.reviewer_profile):
         parser.error("--model-profile and --reviewer-profile are required for the real-model benchmark")
-    if requested & {"experience-impact", REAL_WORKLOADS} and not args.model_profile:
-        parser.error("--model-profile is required for experience-impact and real-workloads")
+    if requested & {"experience-impact", "asset-market", REAL_WORKLOADS} and not args.model_profile:
+        parser.error("--model-profile is required for the experience, asset market and real workload cases")
     if requested & {"adx-only", "adx-live-followup"} and not args.adx_profile:
         parser.error("--adx-profile is required for the ADX cases")
     # The two live drills share one browser session and shift calendar.
@@ -190,7 +190,7 @@ def main():
                                      "finished": finished,
                                      "seconds": round(time.monotonic() - started, 2)})
 
-    browser_cases = {"lost_receipt", "empty-station", "k8s-inference", "slurm-resume", "adx-only", *CONTINUITY, "manual-connection", "takeover-web", "investigation-web", "storage-pilot"}
+    browser_cases = {"lost_receipt", "empty-station", "k8s-inference", "slurm-resume", "adx-only", *CONTINUITY, "manual-connection", "takeover-web", "investigation-web", "storage-pilot", "asset-market"}
     needs_browser = bool(selected & browser_cases)
     if needs_browser or not (ROOT / "aidc_swarm/api/assets/console.js").is_file():
         def prepare():
@@ -206,7 +206,7 @@ def main():
             summary(finished=True)
             print(prepared["detail"], file=sys.stderr)
             return 1
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=4) as pool, ThreadPoolExecutor(max_workers=1) as model_pool:
         futures = []
         for name in SCENARIOS:
             if name not in selected:
@@ -221,8 +221,6 @@ def main():
         field_selected = [name for name in (*FIELD, "slurm-takeover") if name in selected]
         if field_selected:
             futures.append(pool.submit(field_cases, output, field_selected, env))
-        if REAL_WORKLOADS in selected:
-            futures.append(pool.submit(field_cases, output, [REAL_WORKLOADS], env, args.model_profile.resolve(strict=True)))
         for name, profile, script in (
             ("adx-only", args.adx_profile, "check_regression_station.py"),
             ("experience-impact", args.model_profile, "check_experience_impact.py"),
@@ -234,7 +232,8 @@ def main():
                 extra_args = ("adx-only", "--adx-profile") if case == "adx-only" else ("--model-profile",)
                 command = python(target_script, *extra_args, settings.resolve(strict=True), "--output", target)
                 return [case_result(case, target, lambda: run_step(target, "scenario", command, environment=env, timeout=900))]
-            futures.append(pool.submit(extra))
+            executor = model_pool if name == "experience-impact" else pool
+            futures.append(executor.submit(extra))
         for name in ("gitea-continuity", "adx-live-followup"):
             if name not in selected:
                 continue
@@ -253,6 +252,9 @@ def main():
                 target = output / case
                 if case == "approval-and-late-receipt":
                     command = python("check_pilot_safety.py", "--output", target)
+                elif case == "asset-market":
+                    command = python("check_asset_market.py", "--profile-json", args.model_profile.resolve(strict=True),
+                                     "--receipt", target / "evidence.json", "--browser-trace", target / "trace.png")
                 elif case == "real-model-benchmark":
                     command = python("check_pilot_benchmark.py", "--output", target, "--model-profile",
                                      args.model_profile.resolve(strict=True), "--reviewer-profile",
@@ -261,7 +263,10 @@ def main():
                     command = python("check_pilot_web.py", case, "--output", target)
                 return [case_result(case, target, lambda: run_step(target, "scenario", command,
                                                                    environment=env, timeout=850))]
-            futures.append(pool.submit(pilot_readiness))
+            executor = model_pool if name in {"asset-market", "real-model-benchmark"} else pool
+            futures.append(executor.submit(pilot_readiness))
+        if REAL_WORKLOADS in selected:
+            futures.append(model_pool.submit(field_cases, output, [REAL_WORKLOADS], env, args.model_profile.resolve(strict=True)))
         for future in as_completed(futures):
             try:
                 completed = future.result()

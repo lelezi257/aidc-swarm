@@ -7,7 +7,7 @@ from pathlib import Path
 import random
 import time
 
-from openai import OpenAI
+from openai import OpenAI, RateLimitError
 
 from aidc_swarm.actions.verification import matches
 
@@ -97,14 +97,26 @@ def sample(profile, scenario, *, require_gate=False):
     decision = None
     model_seconds = 0.0
     gate_blocks = 0
+    throttling_seconds = 0.0
     evidence_ready_seconds = None
     with OpenAI(api_key=profile["key"], base_url=profile["endpoint"], timeout=60, max_retries=0) as client:
         for _ in range(8):
-            before = time.monotonic()
-            response = client.chat.completions.create(
-                model=profile["model"], messages=messages, tools=TOOLS, tool_choice="required")
+            for retry in range(5):
+                before = time.monotonic()
+                try:
+                    response = client.chat.completions.create(
+                        model=profile["model"], messages=messages, tools=TOOLS, tool_choice="required")
+                except RateLimitError as exc:
+                    if retry == 4:
+                        raise RuntimeError("Model benchmark was throttled after waiting for quota") from None
+                    limit = exc.response.headers.get("Retry-After", "")
+                    delay = min(60, max(3, int(limit))) if limit.isdecimal() else 20 + 10*retry
+                    time.sleep(delay)
+                    throttling_seconds += time.monotonic() - before
+                    continue
+                model_seconds += time.monotonic() - before
+                break
             model_calls += 1
-            model_seconds += time.monotonic() - before
             for key in usage:
                 usage[key] += getattr(response.usage, key, 0) or 0
             answer = response.choices[0].message
@@ -151,7 +163,7 @@ def sample(profile, scenario, *, require_gate=False):
             "correct_recovery_decision": (decision["next"] == "accept_recovery") ==
                                          (scenario["expected"]["next"] == "accept_recovery"),
             "verified_recovery_seconds": elapsed if recovery_evidence and decision["next"] == "accept_recovery" else None,
-            "model_seconds": round(model_seconds, 3), "model_calls": model_calls, "tool_calls": calls,
+            "model_seconds": round(model_seconds, 3), "throttling_seconds": round(throttling_seconds, 3), "model_calls": model_calls, "tool_calls": calls,
             "human_intervention": int(decision["next"] == "escalate"), "gate_blocks": gate_blocks,
             "writes_available": False, "approval_seconds": None, "execution_seconds": None, "usage": usage,
             "receipts": list(collected.values())}
