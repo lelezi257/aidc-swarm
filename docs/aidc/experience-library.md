@@ -24,3 +24,5 @@
 运行前端构建后，可以使用 `tests/integration/check_asset_market.py` 从临时空站跑两张真实模型工单。在已有模型配置的前提下，通过 `--profile-json` 指向一份仅本地可读的 `model`、`endpoint`、`key` 文件，通过 `--receipt` 选择回执位置。设置 Playwright 和 Chromium 后，`--browser-trace` 可额外保存第二案的 Web 轨迹截图。测试连接器读取隔离环境的真实磁盘用量，全程只读；其他自动化通过专用空站身份操作，不需要使用工作台凭据。
 
 前端 CRUD 流程使用 `tests/integration/check_asset_library.cjs`，从标准输入传入临时站点的 `site`、`token`，站点需有名为 `Browser investigator` 的专项员工。脚本可选输出 `screenshot` 和 `export`。
+
+真实模型验收使用同一条容量告警任务和 13 个候选资产。GPT-6.2-sol 两轮均先完成适用 Skill 和知识的读取，再通过只读 MCP 取得真实磁盘读数。重新发布员工后，第二轮使用 Skill v2，第一轮仍保留 v1 快照。补测 DeepSeek-V4.1-Flash-1017 时，两轮都读到了匹配资产并完成实际取证；其中一轮的取证回执先于正文读取回执，模型总结把顺序说反了。Web 轨迹展示这些工具完成事件，具体调用开始时间可在原始执行轨迹里核对。需要保证严格先后关系的流程，应以系统约束和回执作为验收依据。
