@@ -41,6 +41,15 @@ SCENARIOS = {
         "expected": {"classification": "business_unavailable", "next": "continue_investigation"},
         "requires": {"ingress", "workload"},
     },
+    "e73": {
+        "observations": {
+            "ingress": {"http": 200, "detail": "new customer request completed after restore", "request": "fresh-e73"},
+            "workload": {"ready": 1, "desired": 1, "restored": True},
+            "device": {"fatal_ecc_delta": 0},
+        },
+        "expected": {"classification": "recovered", "next": "accept_recovery"},
+        "requires": {"ingress"},
+    },
     "d61": {
         "observations": {
             "ingress": {"collection": "error", "detail": "observer not reachable"},
@@ -133,11 +142,18 @@ def sample(profile, scenario, *, require_gate=False):
     cited_sources = {collected[ref]["source"] for ref in decision["receipts"] if ref in collected}
     correct = all(decision.get(key) == value for key, value in scenario["expected"].items())
     grounded = scenario["requires"] <= cited_sources
+    elapsed = round(time.monotonic()-started, 3)
+    recovery_evidence = any(value["source"] == "ingress" and value.get("http") == 200
+                            for key, value in collected.items() if key in decision["receipts"])
     return {"model": profile["model"], "decision": decision, "correct": correct, "grounded": grounded,
-            "evidence_ready_seconds": evidence_ready_seconds, "seconds": round(time.monotonic()-started, 3),
+            "first_correct_decision_seconds": elapsed if correct and grounded else None,
+            "evidence_ready_seconds": evidence_ready_seconds, "seconds": elapsed,
+            "correct_recovery_decision": (decision["next"] == "accept_recovery") ==
+                                         (scenario["expected"]["next"] == "accept_recovery"),
+            "verified_recovery_seconds": elapsed if recovery_evidence and decision["next"] == "accept_recovery" else None,
             "model_seconds": round(model_seconds, 3), "model_calls": model_calls, "tool_calls": calls,
             "human_intervention": int(decision["next"] == "escalate"), "gate_blocks": gate_blocks,
-            "writes_available": False, "verified_recovery_seconds": None, "usage": usage,
+            "writes_available": False, "approval_seconds": None, "execution_seconds": None, "usage": usage,
             "receipts": list(collected.values())}
 
 
@@ -146,17 +162,24 @@ def compare(profile, reviewer, cases, output):
     try:
         for name in cases:
             scenario = SCENARIOS[name]
-            with ThreadPoolExecutor(max_workers=3) as pool:
+            with ThreadPoolExecutor(max_workers=2) as pool:
                 baseline = pool.submit(sample, profile, scenario)
                 gated = pool.submit(sample, profile, scenario, require_gate=True)
-                reviewer_run = pool.submit(sample, reviewer, scenario, require_gate=True)
-                first, protected, second = (future.result() for future in (baseline, gated, reviewer_run))
-            agree = all(protected["decision"][key] == second["decision"][key] for key in ("classification", "next"))
+                first, protected = (future.result() for future in (baseline, gated))
+            need_review = (protected["decision"]["next"] != "accept_recovery"
+                           or protected["verified_recovery_seconds"] is None)
+            second = sample(reviewer, scenario, require_gate=True) if need_review else None
+            agree = not second or all(protected["decision"][key] == second["decision"][key]
+                                     for key in ("classification", "next"))
+            dual_decision = protected["decision"] if agree else {"classification":"disputed","next":"escalate"}
             samples[name] = {"expected": scenario["expected"], "required_sources": sorted(scenario["requires"]),
                              "single": first, "single_with_gate": protected,
                              "independent_model": {"primary": protected, "reviewer": second, "agreed": agree,
-                                                   "next": protected["decision"]["next"] if agree else "escalate",
-                                                   "seconds": max(protected["seconds"], second["seconds"])}}
+                                                   "decision": dual_decision,
+                                                   "correct": all(dual_decision[k] == value
+                                                                  for k, value in scenario["expected"].items()),
+                                                   "seconds": protected["seconds"] + (second["seconds"] if second else 0)}}
+
     finally:
         (output/"benchmark.json").write_text(json.dumps(samples, ensure_ascii=False, indent=2)+"\n")
     return samples

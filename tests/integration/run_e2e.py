@@ -21,7 +21,7 @@ FIELD = ("empty-station", "k8s-inference", "slurm-resume")
 DEFAULT_CASES = (*SCENARIOS, *FIELD, "adx-only", "experience-impact")
 CONTINUITY = ("gitea-continuity", "adx-live-followup", "slurm-takeover")
 REAL_WORKLOADS = "real-workloads"
-PILOT = ("approval-and-late-receipt", "manual-connection", "takeover-web", "investigation-web", "real-model-benchmark")
+PILOT = ("approval-and-late-receipt", "manual-connection", "takeover-web", "investigation-web", "storage-pilot", "real-model-benchmark")
 CASES = (*DEFAULT_CASES, *CONTINUITY, *PILOT, REAL_WORKLOADS)
 
 
@@ -190,7 +190,7 @@ def main():
                                      "finished": finished,
                                      "seconds": round(time.monotonic() - started, 2)})
 
-    browser_cases = {"lost_receipt", "empty-station", "k8s-inference", "slurm-resume", "adx-only", *CONTINUITY, "manual-connection", "takeover-web", "investigation-web"}
+    browser_cases = {"lost_receipt", "empty-station", "k8s-inference", "slurm-resume", "adx-only", *CONTINUITY, "manual-connection", "takeover-web", "investigation-web", "storage-pilot"}
     needs_browser = bool(selected & browser_cases)
     if needs_browser or not (ROOT / "aidc_swarm/api/assets/console.js").is_file():
         def prepare():

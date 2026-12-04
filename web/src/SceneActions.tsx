@@ -1,6 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import type {CaseRights} from './CaseDuty';
-type Option={server:string;binding:string;command_required?:boolean;executable?:boolean;unavailable_reason?:string;description:string;scope:string;decision?:Record<string,string>};
+type Option={server:string;binding:string;takeover_eligible?:boolean;command_required?:boolean;executable?:boolean;unavailable_reason?:string;description:string;scope:string;decision?:Record<string,string>};
 type Props={writesPaused:boolean;managePlan:boolean;decision?:{reviewers:string[];observation?:{deadline:number;condition:string;due:boolean};unknown_action_ids:string[];verification?:{state:string;message?:string;seq?:number}};rights?:CaseRights;id:string; token:string; employeeName:(id:string)=>string; proposals:{seq:number;kind:string;payload:string}[]};
 export function SceneActions({id,token,proposals,rights,decision,writesPaused,managePlan,employeeName}:Props){
   const [review,setReview]=useState(''),[reviewer,setReviewer]=useState(''),[when,setWhen]=useState(''),[condition,setCondition]=useState('');
@@ -68,7 +68,7 @@ export function SceneActions({id,token,proposals,rights,decision,writesPaused,ma
       {o.command_required&&<label>拟在沙箱执行的命令<textarea maxLength={8192} value={commands[o.server+'/'+o.binding]||''} onChange={e=>setCommands({...commands,[o.server+'/'+o.binding]:e.target.value})}/></label>}
       {o.command_required&&<label>预期复验结果<input maxLength={500} value={expected[o.server+'/'+o.binding]||''}
         onChange={e=>setExpected({...expected,[o.server+'/'+o.binding]:e.target.value})}/></label>}
-      {o.unavailable_reason&&<p className="notice">{o.unavailable_reason}</p>}<button disabled={busy||writesPaused||!rights?.edit||o.executable===false||(o.command_required&&(!commands[o.server+'/'+o.binding]?.trim()||!expected[o.server+'/'+o.binding]?.trim()))} onClick={()=>act('proposals?'+new URLSearchParams({server:o.server,binding:o.binding}),'POST',o.command_required?{command:commands[o.server+'/'+o.binding],expected:expected[o.server+'/'+o.binding]}:undefined)}>生成提案</button></div>)}
+      {o.unavailable_reason&&<p className="notice">{o.unavailable_reason}</p>}<button disabled={busy||writesPaused&&(!canTakeoverExecute||!o.takeover_eligible)||!rights?.edit||o.executable===false||(o.command_required&&(!commands[o.server+'/'+o.binding]?.trim()||!expected[o.server+'/'+o.binding]?.trim()))} onClick={()=>act('proposals?'+new URLSearchParams({server:o.server,binding:o.binding,takeover:String(writesPaused)}),'POST',o.command_required?{command:commands[o.server+'/'+o.binding],expected:expected[o.server+'/'+o.binding]}:undefined)}>生成提案</button></div>)}
     {proposed.map(p=>{const ended=proposals.find(e=>['action.expired','action.rejected','action.denied','action.failed','action.not_executed'].includes(e.kind)&&JSON.parse(e.payload).id===p.id);
       const canRenew=ended&&!proposed.some(other=>other.supersedes===p.id);
       const selfApproval=p.command_required&&rights?.member===p.by;
@@ -96,11 +96,11 @@ export function SceneActions({id,token,proposals,rights,decision,writesPaused,ma
           <button disabled={busy||writesPaused||!reasons[p.id]?.trim()} onClick={()=>perform(async()=>{await request('proposals?'+new URLSearchParams({server:p.server,binding:p.binding}),'POST',{reason:reasons[p.id],command:p.command_required?p.command:undefined,expected:p.expected});return '新提案已登记，须重新审批';})}>提交新提案</button></details>}
         {!terminal&&rights?.approve&&<details><summary>退回补查</summary><label>退回理由<input maxLength={2000} value={reasons[p.id]||''} onChange={e=>setReasons({...reasons,[p.id]:e.target.value})}/></label>
           <button disabled={busy||!reasons[p.id]?.trim()} onClick={()=>perform(async()=>{const r=await request('actions/'+p.id+'/reject','POST',{reason:reasons[p.id]});return stateLabels[r.state]||r.state;})}>确认退回总控</button></details>}
-        {!terminal&&rights?.approve&&!selfApproval&&(!writesPaused||canTakeoverExecute&&!p.command_required)&&
+        {!terminal&&rights?.approve&&!selfApproval&&(!writesPaused||canTakeoverExecute&&p.takeover_eligible!==false&&!p.command)&&
           <button onClick={()=>setReview(p.id)}>{writesPaused?'审阅接管处置':'审阅并批准'}</button>}
         {rights?.approve&&review===p.id&&!terminal&&<div>
           <p>{writesPaused?'确认由你以接管人身份执行':'确认启用本会话的现场 Edit 并批准'}对 {p.scope} 的这一个动作？</p>
-          <button disabled={busy||writesPaused&&(!canTakeoverExecute||p.command_required)} onClick={()=>perform(async()=>{
+          <button disabled={busy||writesPaused&&(!canTakeoverExecute||p.takeover_eligible===false||p.command)} onClick={()=>perform(async()=>{
             if(!writesPaused)await request('scene?enabled=true','PUT');
             const r=await request('actions/'+p.id+(writesPaused?'/takeover-execute':'/approve'),'POST');
             setReview('');return r.command_status?'命令已进入后台，员工可以继续处理线索。':stateLabels[r.state]||r.state;

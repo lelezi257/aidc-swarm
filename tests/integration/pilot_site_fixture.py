@@ -50,7 +50,7 @@ class Wire(cdw.DutyModel):
 
 
 class Lab:
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, handler=Wire):
         self.root = root
         root.mkdir(parents=True, exist_ok=True)
         with socket.socket() as sock:
@@ -58,7 +58,7 @@ class Lab:
             port = sock.getsockname()[1]
         self.port = port
         self.base = f"http://127.0.0.1:{port}"
-        self.provider = ThreadingHTTPServer(("127.0.0.1", 0), Wire)
+        self.provider = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         self.provider.log = str(root / "model-requests.jsonl")
         self.thread = threading.Thread(target=self.provider.serve_forever, daemon=True)
         self.thread.start()

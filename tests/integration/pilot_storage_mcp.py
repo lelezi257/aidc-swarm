@@ -1,5 +1,7 @@
 """An external storage monitor. Every observation reads a real isolated directory."""
 import argparse
+import json
+import time
 import shutil
 from pathlib import Path
 
@@ -16,11 +18,47 @@ def main() -> None:
     options = parser.parse_args()
     mcp = FastMCP("storage monitor", host="127.0.0.1", port=options.port)
 
-    @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False))
+    volume = options.root / "volume"
+    sample = volume / "sample"
+    delay = volume / "slow-read"
+    journal = volume / "action-receipt.json"
+    readonly = ToolAnnotations(readOnlyHint=True, destructiveHint=False)
+
+    @mcp.tool(annotations=readonly)
     def inspect_volume() -> dict:
-        sample = options.root / "volume/sample"
-        return {"volume": "edge-volume", "sample_bytes": sample.stat().st_size,
+        started = time.monotonic()
+        if delay.exists():
+            time.sleep(0.22)
+        contents = sample.read_bytes()
+        elapsed = int((time.monotonic()-started)*1000)
+        return {"volume": "edge-volume", "sample_bytes": len(contents), "elapsed_ms": elapsed,
+                "healthy": elapsed < 150, "checked_at": time.time(),
                 "available_bytes": shutil.disk_usage(sample).free}
+
+    @mcp.tool(annotations=readonly)
+    def verify_volume() -> dict:
+        return inspect_volume()
+
+    @mcp.tool(annotations=readonly)
+    def action_status(operation: str) -> dict:
+        if journal.exists():
+            result = json.loads(journal.read_text())
+            if result["operation"] == operation:
+                return result
+        return {"state": "missing"}
+
+    @mcp.tool()
+    def restore_volume(operation: str) -> dict:
+        if journal.exists():
+            earlier = action_status(operation)
+            if earlier["state"] == "executed":
+                return earlier
+            return {"state": "already_restored"}
+        delay.unlink()
+        result = {"operation": operation, "volume": "edge-volume", "state": "executed"}
+        with journal.open("x") as stream:
+            json.dump(result, stream)
+        return result
 
     server = mcp.streamable_http_app()
 

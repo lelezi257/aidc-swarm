@@ -59,7 +59,8 @@ export function CaseConversation({entries, assignments, employeeName, origin, op
   const approved=new Set(entries.filter(e=>['action.approved','action.rejected','action.expired','action.denied','action.failed'].includes(e.kind)).map(e=>JSON.parse(e.payload).id));
   const followups=new Map(entries.filter(e=>e.kind==='assignment_followup.queued').map(e=>[e.delivery,JSON.parse(e.payload)]));
   const answered=new Set(entries.filter(e=>e.kind==='attention.answered').map(e=>JSON.parse(e.payload).request));
-  const closed=entries.some(e=>e.kind==='case.closed');
+  const closing=entries.find(e=>e.kind==='case.closed');
+  const closed=Boolean(closing);
   return <>{entries.map(event=>{
     const data = JSON.parse(event.payload);
     let role:string, caption:string, text:string, kind:string;
@@ -74,7 +75,7 @@ export function CaseConversation({entries, assignments, employeeName, origin, op
       case 'approval.requested':
         role=data.requester;caption='提请批准';text=action+' · 等待 '+data.reviewer;kind='decision';break;
       case 'action.approved':
-        role=data.by;caption='批准';text=action;kind='decision';break;
+        role=data.by;caption=data.via==='takeover'?'接管人批准':'批准';text=action;kind='decision';break;
       case 'action.rejected':
         role=data.by;caption='退回总控补查';text=action+' · '+data.reason;kind='decision';break;
       case 'action.expired':
@@ -96,7 +97,7 @@ export function CaseConversation({entries, assignments, employeeName, origin, op
       case 'action.checked':
         role=data.actor;caption='核查原动作';text=data.id;kind='decision';break;
       case 'action.executed':
-        role='现场回执';caption='已执行';text=action+' · 待独立复验';kind='decision';break;
+        role='现场回执';caption=closing&&event.seq>closing.seq?'归档后补记回执':'已执行';text=action+(closing&&event.seq>closing.seq?' · 查看原归档':' · 待独立复验');kind='decision';break;
       case 'action.unknown':
       case 'action.denied':
       case 'action.failed':

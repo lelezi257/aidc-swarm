@@ -83,19 +83,23 @@ async def discover(tenant,server):
 
 async def discover_config(config):
     async with asyncio.timeout(25), connected(config) as session:
-        cursor=None
-        seen=set()
-        result={}
-        while True:
-            page=await session.list_tools(cursor=cursor)
-            for item in page.tools:
-                result[item.name]=item.model_dump(mode="json",by_alias=True,exclude_none=True)
-            cursor=page.nextCursor
-            if not cursor:
-                return result
-            if cursor in seen:
-                raise ValueError("Repeated MCP cursor")
-            seen.add(cursor)
+        return await tool_catalog(session)
+
+
+async def tool_catalog(session):
+    cursor = None
+    seen = set()
+    result = {}
+    while True:
+        page = await session.list_tools(cursor=cursor)
+        for item in page.tools:
+            result[item.name] = item.model_dump(mode="json", by_alias=True, exclude_none=True)
+        cursor = page.nextCursor
+        if not cursor:
+            return result
+        if cursor in seen:
+            raise ValueError("Repeated MCP cursor")
+        seen.add(cursor)
 
 
 def allowed(server, config, employee, case, signatures):
@@ -148,6 +152,14 @@ async def collect(ledger, execution, server, binding, *, expected_signature=None
                 "read_started_after_seq": starting_seq, "binding_signature": signature(server, config, "reads", item)}
     try:
         async with asyncio.timeout(35), connected(config) as session:
+            if config.get("web_read_only"):
+                declarations = await tool_catalog(session)
+                tool = declarations.get(item["method"], {})
+                if (tool.get("annotations") or {}).get("readOnlyHint") is not True:
+                    check_binding()
+                    failure = {**identity, "status": "failed", "reason": "read_only_declaration_changed"}
+                    seq = ledger.evidence(tenant, execution.request_id, employee, failure, failed=True)
+                    return {**failure, "receipt_seq": seq}
             result = await session.call_tool(item["method"], arguments=args)
     except Exception:
         check_binding()

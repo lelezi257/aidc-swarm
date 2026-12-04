@@ -1,0 +1,9 @@
+{
+  "name": "store-ops",
+  "scope": "edge-volume",
+  "notice": {"alertname": "VolumeReadTooSlow", "resource": "edge-volume"},
+  "observation": {"id": "sample", "method": "inspect_volume"},
+  "verification": {"id": "live-read", "method": "verify_volume", "equals": {"healthy": true}},
+  "operation": {"id": "recover", "method": "restore_volume", "identifier_argument": "operation",
+                "lookup": "action_status", "id_field": "operation", "scope_field": "volume"}
+}

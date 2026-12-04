@@ -121,7 +121,7 @@ class Actions:
     def options(self,t,case):
         signatures = self.ledger.site_signatures(t, case)
         return [{"server":name,"binding":a["id"],"description":a["description"],"scope":a["scope"],
-                 "command_required":a.get("command_mode") == "proposed", "executable":not bool(a.get("unavailable_reason")),"unavailable_reason":a.get("unavailable_reason"),
+                 "command_required":a.get("command_mode") == "proposed", "takeover_eligible":not command_action(c,a), "executable":not bool(a.get("unavailable_reason")),"unavailable_reason":a.get("unavailable_reason"),
                  "decision":{k:a.get("decision",{}).get(k) for k in ("benefit","cost","inaction","rollback","risk","prerequisite","basis")}}
                 for name,c in configured(t).items() for a in case_entries(name,c,"actions",case,signatures).values()]
 
@@ -165,13 +165,13 @@ class Actions:
         if db.execute("SELECT 1 FROM site_takeovers WHERE case_id=?", (case,)).fetchone():
             raise PermissionError("现场已由人工接管，新的处置指令已暂停")
 
-    def require_takeover_execution(self, db, case, actor, row, config, action):
+    def require_takeover_execution(self, db, case, actor, config, action, *, sandbox_command=None):
         self.ledger.require_open(db, case)
         if db.execute("SELECT 1 FROM shift_offers WHERE case_id=?", (case,)).fetchone():
             raise PermissionError("交班等待确认，暂停新的现场处置")
         if not db.execute("SELECT 1 FROM site_takeovers WHERE case_id=? AND actor=?", (case, actor)).fetchone():
             raise PermissionError("只有当前接管人可以执行本案已发布的固定动作")
-        if row["sandbox_command"] is not None or command_action(config, action):
+        if sandbox_command is not None or command_action(config, action):
             raise PermissionError("接管处置仅支持站点预先发布的固定动作")
 
     def edit(self, case, actor, enabled, session="internal"):
@@ -220,14 +220,17 @@ class Actions:
         return self.command_plan(*self.binding(tenant, case, row["server"], row["binding"]),
                                  row["sandbox_command"], row["expected"], legacy=row["state"] != "proposed")
 
-    def propose(self,t,case,actor,server,binding,reassessment="", *, expected_digest=None, command=None, expected=None, request_id: str | None = None):
+    def propose(self,t,case,actor,server,binding,reassessment="", *, expected_digest=None, command=None, expected=None, request_id: str | None = None, by_takeover: bool = False):
         config,entry,digest=self.binding(t,case,server,binding)
         if expected_digest is not None and digest != expected_digest:
             raise PermissionError("Sandbox authorization changed")
         _, entry, digest = self.command_plan(config, entry, digest, command, expected)
         reviewer = next((person for person in self.reviewers(t, case) if person != actor), None) if command and self.reviewers else None
         with self.ledger.transaction() as db:
-            self.ledger.require_open(db, case)
+            if by_takeover:
+                self.require_takeover_execution(db, case, actor, config, entry, sandbox_command=command)
+            else:
+                self.require_auto(db, case)
             if request_id and db.execute("""
                 SELECT 1 FROM deliveries d JOIN events q ON q.delivery=d.id
                 JOIN events r ON r.case_id=d.case_id AND r.kind='case.replanned' AND r.seq>q.seq
@@ -272,7 +275,7 @@ class Actions:
                                **({"command": entry["arguments"]["command"], "command_required": command is not None} if config.get("provider_kind") == "adx" and entry["method"] == "command_run" else {}),
                                "supersedes":previous["id"] if previous else None,
                                "decision":entry.get("decision",{}),"server":server,"binding":binding,"expected":expected,
-                               "verification":entry.get("verification",{})})
+                               "verification":entry.get("verification",{}),"takeover_eligible":not command_action(config, entry)})
             if reviewer:
                 self.ledger.event(db, case, self.ledger.key(case, "intake"), "approval.requested",
                                   {"id": ident, "reviewer": reviewer, "requester": actor})
@@ -291,7 +294,7 @@ class Actions:
             if digest!=(row["plan_digest"] or row["digest"]):
                 raise PermissionError("动作配置已变化，请重新生成提案")
             if by_takeover:
-                self.require_takeover_execution(db, case, actor, row, config, a)
+                self.require_takeover_execution(db, case, actor, config, a, sandbox_command=row["sandbox_command"])
             else:
                 self.require_auto(db, case)
                 if automatic is None:
@@ -331,7 +334,7 @@ class Actions:
                         self.ledger.event(db, case, self.ledger.key(case, "intake"), "action.expired", {"id": ident})
                         return {"state": "expired", "id": ident}
                     if by_takeover:
-                        self.require_takeover_execution(db, case, actor, row, config, a)
+                        self.require_takeover_execution(db, case, actor, config, a, sandbox_command=row["sandbox_command"])
                     else:
                         self.require_auto(db, case)
                         if automatic is None:
@@ -346,7 +349,12 @@ class Actions:
                 dispatched = True
                 result=await client.call_tool(a["method"],arguments=arguments)
                 receipt=result.model_dump(mode="json",by_alias=True,exclude_none=True)
-                acknowledged = not result.isError and matches(receipt, a.get("acknowledgement", []))
+                acknowledgement = a.get("acknowledgement", [])
+                contract = a.get("reconciliation", {})
+                if acknowledgement and contract.get("id_path") and contract.get("scope_path"):
+                    acknowledgement = [*acknowledgement, {"path": contract["id_path"], "equals": ident},
+                                       {"path": contract["scope_path"], "equals": a["scope"]}]
+                acknowledged = not result.isError and matches(receipt, acknowledgement)
                 state = "executed" if acknowledged else "unknown"
                 if not acknowledged and self.not_executed(receipt, a, ident):
                     state = "not_executed"

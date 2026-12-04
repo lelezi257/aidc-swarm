@@ -30,6 +30,8 @@ def render_report(case: str, events: list[dict], executions: list[dict], *, atte
             if payload["id"] in actions:
                 label = "人工核查 · " + state[kind] if payload.get("receipt",{}).get("manual") else state[kind]
                 actions[payload["id"]].update(state=label,seq=seq)
+        if kind == "action.approved" and payload.get("via") == "takeover":
+            lines.append(f"接管处置由 {payload['by']} 批准 · [记录 {seq}](#event-{seq})")
         elif kind == "action.checked":
             if payload.get("sha256"):
                 lines.append(f"外部回执 · 原动作 `{payload['id']}` · [记录 {seq}](#event-{seq})")
@@ -40,6 +42,7 @@ def render_report(case: str, events: list[dict], executions: list[dict], *, atte
             reason = {
                 "missing_required_argument": f"缺少参数 {payload.get('field', '')}",
                 "mcp_transport_error": "现场连接或调用链路失败，未取得回执",
+                "read_only_declaration_changed": "连接器不再声明此工具只读，已拦截",
             }.get(payload["reason"], "现场工具返回错误")
             evidence.append(f"- [记录 {seq}](#event-{seq}) · {payload['scope']} · {payload['method']} · 取证失败，{reason}")
         elif kind in {"evidence.collected","action.checked"}:

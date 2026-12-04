@@ -315,6 +315,7 @@ class StationInitialization:
                      (config.model, config.endpoint, config.label)]
             if not key:
                 if any(p["is_default"] and p["probe"] == "tool_call_ok" for p in match):
+                    self.profiles.validate_endpoint(config.endpoint)
                     return result("enabled", "沿用已测试的站点凭据")
                 return result("pending", "请填写模型 API Key")
             self.profiles.validate_endpoint(config.endpoint)

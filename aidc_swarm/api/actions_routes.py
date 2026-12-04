@@ -116,11 +116,15 @@ def register(app, *, actions, case_access, executions, ledger, principal, review
         return {"edit":enabled, "session":session}
 
     @app.post("/api/cases/{case_id}/proposals")
-    def propose(case_id: str,server: str,binding: str,body: ProposalReview | None = None,person=Depends(principal)):
+    def propose(case_id: str,server: str,binding: str,body: ProposalReview | None = None,
+                takeover: bool = False, person=Depends(principal)):
         t=case_access(person,case_id,edit=True)
+        if takeover and "approve" not in person.get("grants", []):
+            raise HTTPException(403, "接管处置需要本案批准权限")
         try:
             return {"id":actions.propose(t,case_id,person["id"],server,binding,body.reason.strip() if body else "",
-                                         command=body.command if body else None, expected=body.expected if body else None)}
+                                         command=body.command if body else None, expected=body.expected if body else None,
+                                         by_takeover=takeover)}
         except PermissionError as exc:
             raise HTTPException(403,str(exc)) from exc
 
