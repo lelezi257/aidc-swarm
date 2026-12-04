@@ -16,7 +16,7 @@ def test_defaults_publish_portable_assets_without_credentials():
     assert set(value.assets) == set(starter_assets.documents())
     assert len(starter_assets.SKILLS) == 5
     assert len(starter_assets.MEMORY) == 4
-    assert {row.name for row in value.connectors} == {"adx", "kubernetes", "prometheus", "loki"}
+    assert {row.name for row in value.connectors} == {"adx", "kubernetes", "prometheus", "loki", "grafana", "slurm"}
     assert not any(row.enabled for row in value.connectors)
     assert not value.ingress.enabled
     with pytest.raises(ValidationError):
