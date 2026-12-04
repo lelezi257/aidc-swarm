@@ -63,3 +63,7 @@ uv run aidc-swarm serve --host 0.0.0.0 --port 18872
 本机 `review` 演示站通过 `scripts/serve-review-demo.sh --host 0.0.0.0 --port 18872` 启动。项目内的 `.local/review-models.enc` 保存加密后的两条模型配置和默认选择，钥匙保存在用户的本地数据目录。已有站点模型保持当前配置，新的空站在启动前自动恢复备份。
 
 本机演示入口在浏览器内预填站点访问凭据，用户点击「进入」完成登录。该设置由演示启动脚本开启，读取凭据的接口仅接受同源浏览器从本机 `18872` 发起的请求。
+
+### 本机 Kubernetes 转发
+
+可在本机 Lima 演练的 `field.json` 中设置 `api_server` 和 `local_forward`，后者记录虚拟机名（`instance`）和来宾 API 端口（`guest_port`）。将这份演练专用的 `connector.json` 指向同一个本机 HTTPS 地址。此后终端脚本和 MCP 都会用原集群的 CA 检查转发，失联时重建演练自己管理的 SSH 连接。若虚拟机本身不可用或端口被其他程序占用，终端会提示检查原因。已经发出的现场写动作仍按原回执核查。

@@ -1,6 +1,7 @@
 """Customers can run this scoped connector next to their Kubernetes API."""
 import json
 import os
+from pathlib import Path
 import re
 import subprocess
 import time
@@ -8,6 +9,8 @@ from urllib.parse import urlencode
 
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
+
+from local_forward import ensure_local_forward
 
 server = FastMCP("Customer inference site")
 namespace = os.environ["AIDC_CUSTOMER_NAMESPACE"]
@@ -19,6 +22,12 @@ service_api = f"/api/v1/namespaces/{namespace}/services"
 
 
 def kubectl(*args: str) -> str:
+    config = Path(kubeconfig)
+    record = config.with_name("field.json")
+    if record.is_file():
+        state = json.loads(record.read_text())
+        if state.get("local_forward") and state.get("namespace") == namespace:
+            ensure_local_forward(record.parent, state, config)
     result = subprocess.run(
         ["kubectl", "--kubeconfig", kubeconfig, "--namespace", namespace, "--request-timeout=9s", *args],
         capture_output=True, text=True, timeout=12, check=False,

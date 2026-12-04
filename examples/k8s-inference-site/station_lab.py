@@ -11,6 +11,8 @@ import time
 
 import yaml
 
+from local_forward import ensure_local_forward
+
 ROOT = Path(__file__).parent
 LABEL = "aidc-swarm-lab"
 
@@ -122,6 +124,7 @@ def main():
         if not re.fullmatch(r"https://127\.0\.0\.1:[1-9][0-9]{0,4}", api_server):
             raise SystemExit("实验 API 转发须使用本机 HTTPS 地址")
         base.extend(("--server", api_server))
+    ensure_local_forward(args.data, state, args.kubeconfig, args.context)
     kube = [*base, "-n", namespace]
     if args.action == "up":
         start(args, base, kube, state)
@@ -146,3 +149,5 @@ if __name__ == "__main__":
         raise SystemExit(f"现场命令失败（退出码 {exc.returncode}），请查看上方 Kubernetes 的错误信息。") from None
     except subprocess.TimeoutExpired:
         raise SystemExit("现场命令超时，请检查本机到实验集群的连接。") from None
+    except RuntimeError as exc:
+        raise SystemExit(str(exc)) from None
