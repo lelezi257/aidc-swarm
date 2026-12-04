@@ -8,8 +8,8 @@ def register(app, *, actions, case_access, case_rights, ledger, members, princip
     def access_info(case_id: str, person=Depends(principal)):
         rights=case_rights(person,case_id)
         if rights["manage"]:
-            rights["handoff_candidates"]=[m["id"] for m in members() if m["tenant"]==person["tenant"]
-                                         and m["role"] in {"admin","edit"} and m["id"]!=person["id"]]
+            rights["handoff_candidates"]=ledger.handoff_candidates(case_id, [m for m in members() if m["tenant"]==person["tenant"]
+                                         and m["role"] in {"admin","edit"} and m["id"]!=person["id"]])
         return rights
 
     @app.get("/api/cases/{case_id}/assignments")
@@ -59,10 +59,11 @@ def register(app, *, actions, case_access, case_rights, ledger, members, princip
     @app.post("/api/cases/{case_id}/handoff")
     def handoff(case_id: str,body: Handoff,person=Depends(principal)):
         t=case_access(person,case_id,edit=True)
-        if not any(m["tenant"]==t and m["id"]==body.key and m["role"] in {"admin","edit"} for m in members()):
+        recipient = next((m for m in members() if m["tenant"]==t and m["id"]==body.key and m["role"] in {"admin","edit"}),None)
+        if not recipient:
             raise HTTPException(404)
         try:
-            seq = ledger.handoff(t,case_id,person["id"],body.key,body.text)
+            seq = ledger.handoff(t,case_id,person["id"],body.key,body.text,may_approve="approve" in recipient.get("grants", []))
         except PermissionError as exc:
             raise HTTPException(403,str(exc)) from exc
         return {"awaiting_member":body.key, "offer_seq":seq}
@@ -73,7 +74,7 @@ def register(app, *, actions, case_access, case_rights, ledger, members, princip
         if person["role"] not in {"edit","admin"}:
             raise HTTPException(403)
         try:
-            return {"owner":ledger.answer_handoff(tenant,case_id,person["id"],seq,accept)}
+            return {"owner":ledger.answer_handoff(tenant,case_id,person["id"],seq,accept,may_approve="approve" in person.get("grants", []))}
         except PermissionError as exc:
             raise HTTPException(409,str(exc)) from exc
 

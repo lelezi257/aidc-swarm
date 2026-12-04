@@ -78,7 +78,6 @@ async function run() {
     for (const service of ['inference', 'training']) {
       const caseId = cases[service];
       await open(oncall, caseId, '认领告警');
-      await button(oncall.locator('#case-duty'), '认领告警').click();
       await oncall.locator('.page-head').getByText(/负责人 operator/).waitFor();
       await oncall.getByLabel('协作成员 ID').fill('observer');
       await oncall.getByLabel('本案权限').selectOption('view');
@@ -96,8 +95,8 @@ async function run() {
       await oncall.getByTestId('aidc-worker-trace').waitFor();
       assert.match(await oncall.getByTestId('aidc-worker-trace').innerText(), service === 'training' ? /Slurm 调查员/ : /推理调查员/);
       const experience = oncall.getByTestId('aidc-experience-trace');
-      for (const label of ['Skill', 'Memory']) {
-        const record = experience.locator('summary').filter({ hasText: new RegExp(label + '.*有读取记录') });
+      for (const asset of ['read-the-case', 'verify-business-recovery']) {
+        const record = experience.locator('summary').filter({ hasText: new RegExp(asset + '.*有读取记录') });
         await record.waitFor();
         await record.click();
         await experience.locator('details[open]').getByText(/read_case_experience/).last().waitFor();
@@ -140,7 +139,7 @@ async function run() {
       await handoff(oncall, unknown ? '执行回执未知，接班后按记录的原编号核查，不要重发。' : '副本已经恢复。请再用独立请求验收。');
       await open(next, caseId, '确认接班');
       if (unknown) {
-        await next.getByText('待核查原动作，不得重发 · ' + actionId, { exact: true }).waitFor();
+        await next.getByText('待核查原动作，不得重发 · ACT-' + actionId.slice(0, 10).toUpperCase(), { exact: true }).waitFor();
         await screenshot(next, 'training-handoff-unknown');
       }
       await button(next.locator('#case-duty'), '确认接班').click();
@@ -158,10 +157,6 @@ async function run() {
         await timeline(next, 'action.executed').waitFor();
       }
       notify(service + ': approval and handoff through two actual logins.');
-      await recommend(next, '请 HyperAgent 补充复验').click();
-      assert.match(await next.locator('#case-message').inputValue(), /安排独立复验/);
-      // Use the same natural-language workflow with the scoped lab fixture.
-      await ask(next);
       await recommend(next, '核对独立复验').waitFor();
       await recommend(next, '核对独立复验').click();
       const verification = next.getByRole('button', { name: /核对复验回执 #/ });

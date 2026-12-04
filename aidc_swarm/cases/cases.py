@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 import sqlite3
+import time
 from contextlib import closing, contextmanager
 from aidc_swarm.cases.decisions import snapshot as decision_snapshot
 from pathlib import Path
@@ -61,6 +62,10 @@ class CaseLedger:
             columns = {row["name"] for row in db.execute("PRAGMA table_info(cases)")}
             if "chief_version" not in columns:
                 db.execute("ALTER TABLE cases ADD COLUMN chief_version TEXT")
+            if "expires" not in {row["name"] for row in db.execute("PRAGMA table_info(shift_offers)")}:
+                db.execute("ALTER TABLE shift_offers ADD COLUMN expires REAL")
+                db.execute("UPDATE shift_offers SET expires=COALESCE((SELECT CAST(strftime('%s',at) AS INTEGER) "
+                           "FROM events WHERE seq=event_seq),0)+900")
 
     @contextmanager
     def transaction(self, *, write=True):
@@ -218,9 +223,73 @@ class CaseLedger:
                       "replies": replies, "missing_report": not any(x.strip() for x in replies)}
             db.execute("UPDATE deliveries SET terminal=? WHERE id=?", (outcome, delivery))
             self.event(db, row["case_id"], delivery, "host.ended", report)
+            if outcome in {"failed", "paused", "stopped", "cancelled", "unknown"} and not self.closure(db, row["case_id"]):
+                self.event(db, row["case_id"], delivery, "host.interrupted", {
+                    "worker":row["agent"], "request_id":row["request_id"], "outcome":outcome,
+                })
             if row["kind"] in {"delegation", "command_result"}:
                 self.enqueue(db, row["case_id"], self.key(delivery, "report"), row["chief"], row["case_id"],
                              json.dumps(report, ensure_ascii=False), delivery, "report")
+
+    def recovered_deliveries(self, tenant, recoveries) -> None:
+        with self.transaction() as db:
+            for recovery in recoveries:
+                row = db.execute("SELECT d.id,d.case_id FROM deliveries d JOIN cases c ON c.id=d.case_id "
+                                 "WHERE c.tenant=? AND d.request_id=? AND d.terminal IS NULL", (tenant,recovery.request_id)).fetchone()
+                if row:
+                    self.event(db, row["case_id"], row["id"], "host.recovered", {
+                        "request_id":recovery.request_id, "decision":recovery.decision,
+                    })
+
+    def restart_after_crash(self, delivery, recovery):
+        """Finish an interrupted host request and replay only the missing case delivery."""
+        with self.transaction() as db:
+            row = db.execute("SELECT d.*,c.chief FROM deliveries d JOIN cases c ON c.id=d.case_id WHERE d.id=? "
+                             "AND d.terminal IS NULL", (delivery,)).fetchone()
+            if not row or row["request_id"] != recovery.request_id:
+                return False
+            case = row["case_id"]
+            if not db.execute("SELECT 1 FROM events WHERE delivery=? AND kind='host.recovered'", (delivery,)).fetchone():
+                self.event(db, case, delivery, "host.recovered", {
+                    "request_id": recovery.request_id, "decision": recovery.decision,
+                })
+            db.execute("UPDATE deliveries SET terminal='interrupted' WHERE id=?", (delivery,))
+            payload = {"worker":row["agent"],"request_id":row["request_id"],"outcome":"interrupted","missing_report":True}
+            self.event(db,case,delivery,"host.ended",payload)
+            seq = self.event(db,case,delivery,"host.interrupted",payload)
+            blocked = self.closure(db,case) or db.execute("SELECT 1 FROM site_actions WHERE case_id=? AND state IN ('sending','unknown') "
+                "UNION ALL SELECT 1 FROM shift_offers WHERE case_id=? UNION ALL SELECT 1 FROM site_takeovers WHERE case_id=?",
+                (case,case,case)).fetchone()
+            delegated = db.execute("SELECT 1 FROM deliveries WHERE parent=? AND kind='delegation'", (delivery,)).fetchone()
+            if not blocked and not delegated:
+                self._queue_investigation_retry(db,case,row,seq,"站点重启恢复")
+            return True
+
+    def retry_interrupted(self, tenant, case, seq, actor):
+        with self.transaction() as db:
+            self.require_open(db, case)
+            row = db.execute("SELECT d.*,c.chief FROM events e JOIN deliveries d ON d.id=e.delivery "
+                             "JOIN cases c ON c.id=d.case_id WHERE c.tenant=? AND c.id=? AND e.seq=? "
+                             "AND e.kind='host.interrupted' AND d.terminal IS NOT NULL", (tenant,case,seq)).fetchone()
+            if not row:
+                raise KeyError("未找到中断的调查")
+            key = self.key(row["id"], "retry_interrupted")
+            if db.execute("SELECT 1 FROM deliveries WHERE id=?", (key,)).fetchone():
+                return key
+            if db.execute("SELECT 1 FROM shift_offers WHERE case_id=? UNION ALL "
+                          "SELECT 1 FROM site_takeovers WHERE case_id=?", (case,case)).fetchone():
+                raise ValueError("请先确认交班或结束人工接管")
+            if db.execute("SELECT 1 FROM site_actions WHERE case_id=? AND state IN ('sending','unknown')", (case,)).fetchone():
+                raise ValueError("请先核对原现场动作，再重新调查")
+            return self._queue_investigation_retry(db,case,row,seq,actor)
+
+    def _queue_investigation_retry(self, db, case, row, seq, actor):
+        key = self.key(row["id"], "retry_interrupted")
+        kind = "followup" if row["agent"] == row["chief"] else "delegation"
+        text = "恢复中断的调查。先核对已取得的证据和动作回执，只补齐缺失的调查。\n" + row["text"]
+        self.enqueue(db, case, key, row["agent"], row["conversation"], text, row["parent"], kind, actor)
+        self.event(db, case, key, "host.retried", {"interruption":seq,"original":row["id"],"by":actor})
+        return key
 
     def retry_after_scope_change(self, delivery: str) -> bool:
         with self.transaction() as db:
@@ -449,7 +518,7 @@ class CaseLedger:
                            {"approval":approval,"tools":tools,"reason":"案件权限检查拒绝调用"})
 
     def evidence(self, tenant: str, request_id: str, employee: str, receipt: dict, *, failed: bool = False,
-                 original: tuple[str, bytes] | None = None) -> None:
+                 original: tuple[str, bytes] | None = None) -> int:
         with self.transaction() as db:
             row = db.execute("SELECT d.id,d.case_id FROM deliveries d JOIN cases c ON c.id=d.case_id "
                              "WHERE c.tenant=? AND d.request_id=? AND d.agent=? AND d.terminal IS NULL",
@@ -457,8 +526,8 @@ class CaseLedger:
             if not row:
                 raise PermissionError("Evidence requires an active incident delivery")
             self.require_open(db, row["case_id"])
-            self.event(db, row["case_id"], row["id"], "evidence.failed" if failed else "evidence.collected",
-                       receipt, original=original)
+            return self.event(db, row["case_id"], row["id"], "evidence.failed" if failed else "evidence.collected",
+                              receipt, original=original)
 
     def deliver_attachment(self, execution, name: str, markdown: str | None = None,
                            content_base64: str | None = None) -> dict:
@@ -522,24 +591,58 @@ class CaseLedger:
                        "DO UPDATE SET level='owner'",(case_id,actor))
             self.event(db,case_id,self.key(case_id,"intake"),"case.claimed",{"owner":actor})
 
-    def handoff(self, tenant: str, case_id: str, actor: str, recipient: str, notes: str) -> int:
+    @staticmethod
+    def handoff_eligible(db, case, recipient, may_approve):
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='site_actions'").fetchone():
+            return True
+        actions = db.execute("SELECT state,requester,sandbox_command FROM site_actions WHERE case_id=? "
+                             "AND (state IN ('sending','unknown') OR (state='proposed' AND valid_until>?))",
+                             (case,time.time())).fetchall()
+        return all(may_approve and not (a["state"] == "proposed" and a["sandbox_command"] is not None
+                                        and a["requester"] == recipient) for a in actions)
+
+    def handoff_candidates(self, case, people):
+        with self.transaction(write=False) as db:
+            return [p["id"] for p in people if self.handoff_eligible(db, case, p["id"], "approve" in p.get("grants", []))]
+
+    def expire_handoffs(self, people):
+        identities = {(p["tenant"],p["id"]):p for p in people if p["role"] in {"admin","edit"}}
+        with self.transaction() as db:
+            for offer in db.execute("SELECT s.*,c.tenant FROM shift_offers s JOIN cases c ON c.id=s.case_id").fetchall():
+                person = identities.get((offer["tenant"],offer["recipient"]))
+                case = offer["case_id"]
+                if offer["expires"] <= time.time():
+                    reason = "接班确认超时"
+                elif not person or not self.handoff_eligible(db, case, person["id"], "approve" in person.get("grants", [])):
+                    reason = "接班人已无资格处理本案待办"
+                else:
+                    continue
+                db.execute("DELETE FROM shift_offers WHERE case_id=?", (case,))
+                self.event(db,case,self.key(case,"intake"),"case.handoff_cancelled",
+                           {"from":offer["offered_by"],"to":offer["recipient"],"offer_seq":offer["event_seq"],"reason":reason})
+
+    def handoff(self, tenant: str, case_id: str, actor: str, recipient: str, notes: str, *, may_approve=True) -> int:
         with self.transaction() as db:
             owner = db.execute("SELECT 1 FROM members m JOIN cases c ON c.id=m.case_id WHERE c.tenant=? "
                                "AND c.id=? AND m.principal=? AND m.level='owner'", (tenant,case_id,actor)).fetchone()
             if not owner or actor == recipient:
                 raise PermissionError("Only the current owner may invite another member")
-            offer = db.execute("SELECT e.payload,s.event_seq FROM shift_offers s JOIN events e ON e.seq=s.event_seq "
+            self.require_open(db, case_id)
+            if not self.handoff_eligible(db,case_id,recipient,may_approve):
+                raise PermissionError("接班人须具备处理待批或待核查动作的审批资格")
+            offer = db.execute("SELECT e.payload,s.event_seq,s.expires FROM shift_offers s JOIN events e ON e.seq=s.event_seq "
                                "WHERE s.case_id=?", (case_id,)).fetchone()
             payload = {"from":actor,"to":recipient,"notes":notes,"decisions":decision_snapshot(db,case_id)}
-            if offer and json.loads(offer["payload"]) == payload:
+            if offer and offer["expires"] > time.time() and {k:v for k,v in json.loads(offer["payload"]).items() if k != "expires"} == payload:
                 return offer["event_seq"]
+            payload["expires"] = time.time() + 900
             seq = self.event(db,case_id,self.key(case_id,"intake"),"case.handoff_offered",payload)
-            db.execute("INSERT INTO shift_offers VALUES (?,?,?,?) ON CONFLICT(case_id) DO UPDATE SET "
-                       "offered_by=excluded.offered_by,recipient=excluded.recipient,event_seq=excluded.event_seq",
-                       (case_id,actor,recipient,seq))
+            db.execute("INSERT INTO shift_offers(case_id,offered_by,recipient,event_seq,expires) VALUES (?,?,?,?,?) "
+                       "ON CONFLICT(case_id) DO UPDATE SET offered_by=excluded.offered_by,recipient=excluded.recipient,"
+                       "event_seq=excluded.event_seq,expires=excluded.expires", (case_id,actor,recipient,seq,payload["expires"]))
             return seq
 
-    def answer_handoff(self, tenant: str, case_id: str, actor: str, seq: int, accept: bool) -> str:
+    def answer_handoff(self, tenant: str, case_id: str, actor: str, seq: int, accept: bool, *, may_approve=True) -> str:
         with self.transaction() as db:
             offer = db.execute("SELECT s.* FROM shift_offers s JOIN cases c ON c.id=s.case_id "
                                "JOIN members m ON m.case_id=c.id AND m.principal=s.offered_by AND m.level='owner' "
@@ -549,6 +652,8 @@ class CaseLedger:
             before, after = offer["offered_by"], offer["recipient"]
             if accept and actor != after:
                 raise PermissionError("请由指定接班人确认")
+            if accept and (offer["expires"] <= time.time() or not self.handoff_eligible(db,case_id,actor,may_approve)):
+                raise PermissionError("交班已过期或缺少待办所需的审批权限")
             db.execute("DELETE FROM shift_offers WHERE case_id=?", (case_id,))
             if accept:
                 db.execute("UPDATE members SET level='edit' WHERE case_id=? AND principal=?", (case_id,before))

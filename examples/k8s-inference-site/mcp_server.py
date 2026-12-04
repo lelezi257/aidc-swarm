@@ -19,6 +19,7 @@ deployment = os.environ["AIDC_CUSTOMER_DEPLOYMENT"]
 probe = os.environ["AIDC_CUSTOMER_PROBE"]
 prometheus = os.environ["AIDC_CUSTOMER_PROMETHEUS"]
 service_api = f"/api/v1/namespaces/{namespace}/services"
+operations_annotation = "aidc.openjiuwen.org/restore-operations"
 
 
 def kubectl(*args: str) -> str:
@@ -76,21 +77,41 @@ def verify_completion() -> dict:
 
 @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True))
 def restore_replica(action_id: str) -> dict:
-    """Restore the agreed one-replica target on this isolated customer deployment."""
+    """Restore the agreed one-replica target with an atomic operation receipt."""
     if not re.fullmatch(r"[0-9a-f]{64}", action_id):
         raise ValueError("Invalid approval identifier")
-    scale = as_json("get", "--raw", f"/apis/apps/v1/namespaces/{namespace}/deployments/{deployment}/scale")
-    current = scale["spec"].get("replicas", 0)
-    if current == 1:
-        return {"action_id": action_id, "workload": deployment, "desired_replicas": 1, "changed": False}
-    if current != 0:
-        raise ValueError("Replica count no longer matches the approved recovery condition")
-    patch = json.dumps([
-        {"op": "test", "path": "/metadata/resourceVersion", "value": scale["metadata"]["resourceVersion"]},
-        {"op": "add", "path": "/spec/replicas", "value": 1},
-    ])
-    saved = as_json("patch", "deployment", deployment, "--subresource=scale", "--type=json", "-p", patch, "-o", "json")
-    return {"action_id": action_id, "workload": deployment, "desired_replicas": saved["spec"]["replicas"], "changed": True}
+    value = as_json("get", "deployment", deployment, "-o", "json")
+    annotations = value["metadata"].get("annotations") or {}
+    journal = json.loads(annotations.get(operations_annotation, "{}"))
+    if action_id in journal:
+        return journal[action_id]
+    current = value["spec"].get("replicas", 0)
+    executed = current in (0, 1)
+    receipt = {"action_id":action_id, "target":f"{namespace}/{deployment}", "workload":deployment,
+               "state":"executed" if executed else "not_executed", "desired_replicas":1 if executed else current,
+               "changed":current == 0}
+    if not executed:
+        receipt["reason"] = "Replica count no longer matches the approved recovery condition"
+    journal[action_id] = receipt
+    annotations[operations_annotation] = json.dumps(dict(list(journal.items())[-128:]), separators=(",", ":"))
+    patch = [
+        {"op":"test","path":"/metadata/resourceVersion","value":value["metadata"]["resourceVersion"]},
+        {"op":"add","path":"/metadata/annotations","value":annotations},
+    ]
+    if current == 0:
+        patch.append({"op":"add","path":"/spec/replicas","value":1})
+    saved = as_json("patch", "deployment", deployment, "--type=json", "-p", json.dumps(patch), "-o", "json")
+    return json.loads(saved["metadata"]["annotations"][operations_annotation])[action_id]
+
+
+@server.tool(annotations=ToolAnnotations(readOnlyHint=True))
+def restore_status(action_id: str) -> dict:
+    """Read the original receipt by action ID, without changing the deployment."""
+    if not re.fullmatch(r"[0-9a-f]{64}", action_id):
+        raise ValueError("Invalid approval identifier")
+    value = as_json("get", "deployment", deployment, "-o", "json")
+    annotations = value["metadata"].get("annotations") or {}
+    return json.loads(annotations.get(operations_annotation, "{}")).get(action_id, {"state":"missing"})
 
 
 if __name__ == "__main__":

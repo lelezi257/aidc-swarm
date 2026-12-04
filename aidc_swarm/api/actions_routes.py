@@ -1,10 +1,19 @@
 from __future__ import annotations
 import secrets
+from typing import Literal
 from fastapi import Depends, FastAPI, HTTPException, Request
+from pydantic import BaseModel, Field
 from aidc_swarm.cases import decisions
 from aidc_swarm.actions import manual_recovery
-from aidc_swarm.actions.verification import close_diagnosis, verify
+from aidc_swarm.actions.verification import close_diagnosis, verification_progress, verify
 from aidc_swarm.api.schemas import DecisionReason, ProposalReview, Input, Observation
+
+
+class ManualActionReview(BaseModel):
+    outcome: Literal["executed", "not_executed", "unknown"]
+    source: str = Field(min_length=1, max_length=500)
+    reason: str = Field(min_length=1, max_length=2000)
+    evidence_seq: int | None = Field(default=None, ge=1)
 
 
 def register(app, *, actions, case_access, executions, ledger, principal, reviewers):
@@ -52,6 +61,8 @@ def register(app, *, actions, case_access, executions, ledger, principal, review
         t=case_access(person,case_id)
         with ledger.transaction() as db:
             state=decisions.snapshot(db,case_id)
+            chief = db.execute("SELECT chief FROM cases WHERE id=?", (case_id,)).fetchone()[0]
+            state["verification"] = verification_progress(db, case_id, chief)
         return {**state,"reviewers":reviewers(t,case_id)}
 
     @app.post("/api/cases/{case_id}/review")
@@ -152,4 +163,16 @@ def register(app, *, actions, case_access, executions, ledger, principal, review
         except KeyError as exc:
             raise HTTPException(404) from exc
         except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.post("/api/cases/{case_id}/actions/{action_id}/manual-review")
+    def manual_review(case_id: str, action_id: str, body: ManualActionReview, person=Depends(principal)):
+        tenant = case_access(person, case_id, edit=True)
+        if "approve" not in person.get("grants", []):
+            raise HTTPException(403, "人工核查需要本案批准权限")
+        try:
+            return actions.resolve_manually(tenant, case_id, person["id"], action_id, **body.model_dump())
+        except KeyError as exc:
+            raise HTTPException(404, "原动作不存在") from exc
+        except (ValueError, PermissionError) as exc:
             raise HTTPException(409, str(exc)) from exc

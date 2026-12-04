@@ -134,8 +134,8 @@ async def collect(ledger, execution, server, binding, *, expected_signature=None
     except Exception:
         check_binding()
         failure = {**identity, "status": "failed", "reason": "mcp_transport_error"}
-        ledger.evidence(tenant, execution.request_id, employee, failure, failed=True)
-        return failure
+        seq = ledger.evidence(tenant, execution.request_id, employee, failure, failed=True)
+        return {**failure, "receipt_seq":seq}
     check_binding()
     if result.isError:
         text = getattr(result.content[0], "text", "") if result.content else ""
@@ -143,8 +143,8 @@ async def collect(ledger, execution, server, binding, *, expected_signature=None
         failure = {**identity, "status": "failed", "reason": "mcp_tool_error"}
         if missing:
             failure.update(reason="missing_required_argument", field=missing.group(1))
-        ledger.evidence(tenant, execution.request_id, employee, failure, failed=True)
-        return failure
+        seq = ledger.evidence(tenant, execution.request_id, employee, failure, failed=True)
+        return {**failure, "receipt_seq":seq}
     body = result.model_dump(mode="json", by_alias=True, exclude_none=True)
     encoded = json.dumps(body, ensure_ascii=False).encode()
     if len(encoded) > 512000:
@@ -161,5 +161,5 @@ async def collect(ledger, execution, server, binding, *, expected_signature=None
     gap = quality(item, fact, time.time())
     if gap:
         receipt["evidence_gap"] = gap
-    ledger.evidence(tenant, execution.request_id, employee, receipt, original=original)
-    return receipt
+    seq = ledger.evidence(tenant, execution.request_id, employee, receipt, original=original)
+    return {**receipt, "receipt_seq":seq}

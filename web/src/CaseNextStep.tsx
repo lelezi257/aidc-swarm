@@ -15,12 +15,13 @@ export type NextStep = {
   receipt?: number;
   draft?: string;
   target?: string;
+  claim?: boolean;
 };
 
 export function caseNextStep(c: CaseSummary, member: string): NextStep {
   const mine = c.owner === member;
   const step = (title: string, detail: string, tab: CaseTab, options: Partial<NextStep> = {}): NextStep =>
-    ({ title, detail, tab, ...options });
+    ({ title, detail, tab, ...options, mine: c.next_owner===undefined ? options.mine : c.next_owner===member && (c.editable || c.can_accept_handoff) });
   if (c.can_accept_handoff) {
     return step('确认接班', '接班前核对调查进度、未完成动作和复查条件。', '交班与报告', { mine: true });
   }
@@ -32,9 +33,17 @@ export function caseNextStep(c: CaseSummary, member: string): NextStep {
   }
   if (c.unsettled) return step('查看动作进度', '现场正在处理，等待当前动作的回执。', '处置与复验');
   if (c.handoff) return step('查看交班单', '等待 ' + c.handoff_to + ' 确认接班。', '交班与报告');
+  if (c.interrupted_seq && !c.active && !c.takeover) {
+    return step('查看中断并重新调查', '上次调用未能完成。可从原记录重新发起调查。', '调查', {target:'interrupted-investigation'});
+  }
+  if (c.expired_action && !c.proposals?.length && !c.takeover) {
+    return step('查看已过期提案', '重新核对现场条件后，可提交新提案供审批。', '处置与复验', {action:c.expired_action});
+  }
   if (!c.owner && c.origin === 'alert') {
-    return step(c.editable ? '认领告警' : '查看告警', '当前工单仍待认领。', '交班与报告',
-      { mine: c.editable && c.duty_recipient === member });
+    return c.editable
+      ? step('认领告警', '认领后由你跟进本案，HyperAgent 继续调查。', '交班与报告',
+        { mine: c.duty_recipient === member, claim: true })
+      : step('查看告警', '查看告警、现场和接手进度。', '调查');
   }
   if (c.takeover) return step('查看人工接管', '现场写操作已暂停，仍可查看现有证据。', '交班与报告', { mine });
   if (c.review_due) {
@@ -59,8 +68,8 @@ export function caseNextStep(c: CaseSummary, member: string): NextStep {
       { mine: c.editable && mine, receipt: c.verification_seq });
   }
   if (c.has_execution) {
-    return step(c.active || !c.editable ? '跟进独立复验' : '请 HyperAgent 补充复验',
-      '现场动作已有回执。还需要独立员工对原对象重新取证。', '处置与复验',
+    return step(c.verification?.state==='failed' ? '查看复验失败' : c.active || !c.editable ? '跟进独立复验' : '请 HyperAgent 补充复验',
+      c.verification?.message||'现场动作已有回执。还需要独立员工对原对象重新取证。', '处置与复验',
       { mine: !c.active && c.editable && mine,
         draft: !c.active && c.editable ? '请按本案获批处置冻结的验收条件，安排独立复验，由未提交本次处置的专项员工对同一对象重新取证，并将依据回报给我。' : undefined });
   }

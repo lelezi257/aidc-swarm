@@ -50,3 +50,24 @@ async def test_metadata_does_not_grant_or_trigger_reads():
     access = {tool["name"]: tool["access"] for tool in summarize_tools(config, tools)}
     assert access == {"log": "read", "unbound": "discovered", "write": "approval"}
     assert await workspace_readings(config, tools) == []
+
+
+def test_write_publication_rejects_missing_or_cross_scope_receipt(tmp_path, monkeypatch):
+    monkeypatch.setenv("AIDC_DATA_DIR", str(tmp_path))
+    root = tmp_path / "aidc"
+    root.mkdir()
+    binding_rules.initialize(root)
+    path = binding_rules.database()
+    transport = {"transport": "streamable-http", "url": "http://127.0.0.1:12300/mcp"}
+    action = {"id": "repair", "method": "fix", "scope": "site/device", "action_id_argument": "operation"}
+    with pytest.raises(ValueError, match="按原动作编号"):
+        provider_catalog.publish_pack(path, "demo", "site", "member", {**transport, "actions": [action]}, "demo", {})
+    action["reconciliation"] = {"read_binding": "journal", "id_argument": "operation",
+        "id_path": ["operation"], "scope_path": ["scope"], "checks": [{"path": ["state"], "equals": "executed"}]}
+    read = {"id": "journal", "method": "lookup", "scope": "different/device"}
+    config = {**transport, "reads": [read], "actions": [action]}
+    with pytest.raises(ValueError, match="同一对象"):
+        provider_catalog.station_connection(path, "demo", "site", "member", config, {})
+    read["scope"] = action["scope"]
+    provider_catalog.station_connection(path, "demo", "site", "member", config, {})
+    assert binding_rules.effective("demo")["site"] == config

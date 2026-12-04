@@ -20,7 +20,7 @@ import asyncio
 import json
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Any, Literal
 
@@ -35,7 +35,7 @@ from aidc_swarm.host.sqlite_store import SQLiteStore
 
 logger = logging.getLogger(__name__)
 
-RecoveryDecision = Literal["closed_from_log", "closed_by_control", "awaiting_continuation"]
+RecoveryDecision = Literal["closed_from_log", "closed_by_control", "awaiting_continuation", "closed_for_case_retry"]
 _TERMINAL = frozenset({core.EventType.EXECUTION_FINAL, core.EventType.EXECUTION_PAUSED})
 _CONTROL_OUTCOMES = {"stop": "stopped", "cancel": "cancelled"}
 
@@ -156,6 +156,7 @@ class RecoveryService:
         *,
         channels: frozenset[str] | None = None,
         include_unrouted: bool = True,
+        resume_interrupted: bool = True,
     ) -> list[RequestRecovery]:
         """Queue waiting Requests again and close the dispatched ones left behind; their Sessions move on."""
         left = await self._scheduler.recover(
@@ -164,7 +165,7 @@ class RecoveryService:
         closed = []
         for state in left:
             try:
-                recovery = await asyncio.to_thread(self._close, namespace_id, state)
+                recovery = await asyncio.to_thread(self._close, namespace_id, state, resume_interrupted)
             except Exception as exc:
                 logger.warning(
                     "[JiuwenMate] left request not recovered: request=%s error=%s", state.record.request_id, exc
@@ -183,7 +184,7 @@ class RecoveryService:
             return None
         return recovery
 
-    def _close(self, namespace_id: str, state: RequestState) -> RequestRecovery | None:
+    def _close(self, namespace_id: str, state: RequestState, resume_interrupted: bool = True) -> RequestRecovery | None:
         record = state.record
         executions = self._sessions.executions(namespace_id, record.request_id)
         if not executions:
@@ -192,9 +193,12 @@ class RecoveryService:
             return None
         latest = executions[-1]
         log = self._sessions.read_execution_log(namespace_id, record.session_id, record.request_id, latest.execution_id)
-        recovery = self._recoveries.claim(namespace_id, self._judge(namespace_id, record.request_id, latest, log))
+        recovery = self._judge(namespace_id, record.request_id, latest, log)
+        if not resume_interrupted and recovery.decision == "awaiting_continuation":
+            recovery = replace(recovery, decision="closed_for_case_retry")
+        recovery = self._recoveries.claim(namespace_id, recovery)
         self._sessions.finish_request(namespace_id, record.request_id, recovery.outcome, now=self._clock())
-        if recovery.decision == "awaiting_continuation":
+        if resume_interrupted and recovery.decision == "awaiting_continuation":
             self._sessions.reopen_for_continuation(namespace_id, record.request_id, now=self._clock())
         logger.info(
             "[JiuwenMate] left request closed: request=%s decision=%s outcome=%s unverified=%s",

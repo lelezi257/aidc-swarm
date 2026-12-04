@@ -29,7 +29,23 @@ def matches(receipt, checks):
     return True
 
 
-def verification_receipt(db, case, chief):
+class VerificationFailure(ValueError):
+    def __init__(self, message, seq):
+        super().__init__(message)
+        self.seq = seq
+
+
+def verification_progress(db, case, chief, *, attempts=None):
+    try:
+        proof = verification_receipt(db, case, chief, outcomes=attempts)
+    except VerificationFailure as exc:
+        return {"state":"failed","seq":exc.seq,"message":str(exc)}
+    except ValueError as exc:
+        return {"state":"pending","message":str(exc)}
+    return {"state":"passed","seq":proof["receipt_seq"]} if proof else {"state":"pending"}
+
+
+def verification_receipt(db, case, chief, *, outcomes=None):
     """Find a receipt the normal sign-off endpoint would accept."""
     rows = list(
         db.execute(
@@ -47,7 +63,7 @@ def verification_receipt(db, case, chief):
     for row in rows:
         if row["kind"] in {"action.approved", "action.unknown"}:
             unsettled.add(json.loads(row["payload"])["id"])
-        elif row["kind"] in {"action.executed", "action.denied", "action.failed", "action.expired"}:
+        elif row["kind"] in {"action.executed", "action.denied", "action.failed", "action.expired", "action.not_executed"}:
             unsettled.discard(json.loads(row["payload"])["id"])
     if unsettled:
         raise ValueError("仍有现场动作在途或结果未知，须先逐项核查")
@@ -57,8 +73,7 @@ def verification_receipt(db, case, chief):
         raise ValueError("请先记录现场人工处置或执行经批准的动作")
     baseline = action if action and (not manual or action["seq"] > manual["seq"]) else manual
     is_manual = baseline["kind"] == "case.manual_recovery_recorded"
-    if any(r["kind"] in {"action.approved", "action.unknown", "action.failed"}
-           and r["seq"] > baseline["seq"] for r in rows):
+    if any(r["kind"] == "action.failed" and r["seq"] > baseline["seq"] for r in rows):
         raise ValueError("较新的动作仍待现场核对")
     if last("case.closed") and last("case.closed")["seq"] > baseline["seq"]:
         return None
@@ -96,17 +111,28 @@ def verification_receipt(db, case, chief):
         attempts.append((started, row["seq"], row["kind"], row["agent"], receipt))
     if not attempts:
         raise ValueError("尚无符合提案验收条件的独立复验回执")
-    _, seq, kind, employee, receipt = max(attempts, key=lambda item: (item[0], item[1]))
-    if kind == "evidence.failed":
-        raise ValueError(f"最新一次独立复验未取得现场回执（#{seq}）。请在原工单重新取证后结案。")
-    if receipt.get("evidence_gap") or not receipt.get("sha256"):
-        raise ValueError(f"最新一次独立复验存在证据缺口（#{seq}）。请按本案范围补采。")
-    value = receipt.get("result")
-    if receipt.get("restricted_original"):
-        stored = db.execute("SELECT content FROM evidence_originals WHERE seq=?", (seq,)).fetchone()
-        value = json.loads(stored["content"]) if stored else None
-    if not matches(value, required.get("checks", [])):
-        raise ValueError(f"最新一次独立复验未通过本案验收条件（#{seq}）。")
+    def failure(attempt):
+        _, seq, kind, _, receipt = attempt
+        if kind == "evidence.failed":
+            return f"最新一次独立复验未取得现场回执（#{seq}）。请在原工单重新取证后结案。"
+        if receipt.get("evidence_gap") or not receipt.get("sha256"):
+            return f"最新一次独立复验存在证据缺口（#{seq}）。请按本案范围补采。"
+        value = receipt.get("result")
+        if receipt.get("restricted_original"):
+            stored = db.execute("SELECT content FROM evidence_originals WHERE seq=?", (seq,)).fetchone()
+            value = json.loads(stored["content"]) if stored else None
+        if not matches(value, required.get("checks", [])):
+            return f"最新一次独立复验未通过本案验收条件（#{seq}）。"
+        return None
+
+    latest = max(attempts, key=lambda item: (item[0], item[1]))
+    if outcomes is not None:
+        for attempt in attempts:
+            outcomes[attempt[1]] = "未通过" if failure(attempt) else "通过"
+    _, seq, _, employee, receipt = latest
+    error = failure(latest)
+    if error:
+        raise VerificationFailure(error, seq)
     return {
         **({"mode": "manual", "manual_record": baseline["seq"]} if is_manual else {"action": action_id}),
         "receipt_seq": seq,
@@ -123,14 +149,15 @@ def verify(ledger, tenant, case, actor, *, host_reads=()):
         ).fetchone()
         if not case_row:
             raise KeyError("Unknown case")
-        proof = verification_receipt(db, case, case_row["chief"])
+        attempts = {}
+        proof = verification_receipt(db, case, case_row["chief"], outcomes=attempts)
         if proof is None:
             return {"state": "closed"}
         proof["accepted_by"] = actor
         closing_seq = ledger.event(db, case, ledger.key(case, "intake"), "case.closed", proof)
         events = db.execute("SELECT * FROM events WHERE case_id=? AND seq<=? ORDER BY seq",
                             (case, closing_seq)).fetchall()
-        markdown = render_report(case, events, host_reads)
+        markdown = render_report(case, events, host_reads, attempts=attempts)
         db.execute("INSERT INTO archived_reports VALUES(?,?)", (closing_seq, markdown))
         return {"state": "closed", **proof}
 

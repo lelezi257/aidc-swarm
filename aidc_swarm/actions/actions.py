@@ -35,6 +35,12 @@ class Actions:
                 db.execute("ALTER TABLE site_actions ADD COLUMN expected TEXT")
             if "plan_digest" not in columns:
                 db.execute("ALTER TABLE site_actions ADD COLUMN plan_digest TEXT")
+            if "scope" not in columns:
+                db.execute("ALTER TABLE site_actions ADD COLUMN scope TEXT")
+                db.execute("""UPDATE site_actions SET scope=(SELECT json_extract(payload,'$.scope') FROM events
+                    WHERE case_id=site_actions.case_id AND kind='action.proposed' AND
+                    json_extract(payload,'$.id')=site_actions.id ORDER BY seq LIMIT 1)""")
+            db.execute("CREATE INDEX IF NOT EXISTS action_scope_lock ON site_actions(scope) WHERE state IN ('sending','unknown')")
 
             if "valid_until" not in columns:
                 db.execute("ALTER TABLE site_actions ADD COLUMN valid_until REAL")
@@ -186,7 +192,7 @@ class Actions:
             if previous:
                 proof = json.loads(previous["receipt"] or "{}")
                 expired = self._expire(db, previous)
-                if expired or previous["state"] in ("expired", "rejected", "failed"):
+                if expired or previous["state"] in ("expired", "rejected", "failed", "not_executed"):
                     if not reassessment.strip():
                         raise ValueError("重新提案前请填写刚核实的现场情况")
                 elif previous["state"] != "denied" or proof.get("never_dispatched") is not True:
@@ -203,8 +209,8 @@ class Actions:
             ident = self.ledger.key(case,server,binding,attempt)
             deadline = time.time() + 900
             db.execute(
-                "INSERT INTO site_actions(id,case_id,server,binding,digest,state,requester,plan_digest,valid_until,sandbox_command,expected) "
-                "VALUES(?,?,?,?,?,'proposed',?,?,?,?,?)", (ident,case,server,binding,attempt,actor,digest,deadline,command,expected)
+                "INSERT INTO site_actions(id,case_id,server,binding,digest,state,requester,plan_digest,valid_until,sandbox_command,expected,scope) "
+                "VALUES(?,?,?,?,?,'proposed',?,?,?,?,?,?)", (ident,case,server,binding,attempt,actor,digest,deadline,command,expected,entry["scope"])
             )
             self.ledger.event(db,case,self.ledger.key(case,"intake"),"action.proposed",
                               {"id":ident,"by":actor,"valid_until":deadline,"reassessment":reassessment,"scope":entry["scope"],"description":entry["description"],
@@ -235,17 +241,18 @@ class Actions:
             if row["state"]!="proposed":
                 return {"state":row["state"],"id":ident}
             policy = evidence_policy(a)
-            unresolved = db.execute("SELECT 1 FROM site_actions WHERE case_id=? AND server=? AND binding=? "
-                                    "AND id<>? AND state IN ('unknown','sending')",
-                                    (case,row["server"],row["binding"],ident)).fetchone()
+            unresolved = db.execute("SELECT 1 FROM site_actions a JOIN cases c ON c.id=a.case_id "
+                                    "WHERE c.tenant=? AND a.id<>? AND a.state IN ('unknown','sending') AND "
+                                    "(a.scope=? OR (a.scope IS NULL AND a.case_id=? AND a.server=? AND a.binding=?))",
+                                    (t,ident,a["scope"],case,row["server"],row["binding"])).fetchone()
             if unresolved:
-                raise PermissionError("同一现场操作尚待核查，请先处理原动作")
+                raise PermissionError("该现场对象仍有动作在途或待核查，请先处理原动作")
             if automatic is not None:
                 proof = automatic(db, t, case, ident, config, a)
                 self.ledger.event(db,case,self.ledger.key(case,"intake"),"action.auto_authorized",
                                   {"id":ident,"receipt_seq":proof,"scope":a["scope"],"by":actor})
             db.execute("UPDATE site_actions SET state='sending',approver=? WHERE id=?", (actor,ident))
-            self.ledger.event(db,case,self.ledger.key(case,"intake"),"action.approved",{"id":ident,"by":actor})
+            self.ledger.event(db,case,self.ledger.key(case,"intake"),"action.approved",{"id":ident,"by":actor,"dispatch_journal":True})
         original = None
         summary = None
         dispatched = False
@@ -273,6 +280,8 @@ class Actions:
                 receipt=result.model_dump(mode="json",by_alias=True,exclude_none=True)
                 acknowledged = not result.isError and matches(receipt, a.get("acknowledgement", []))
                 state = "executed" if acknowledged else "unknown"
+                if not acknowledged and self.not_executed(receipt, a, ident):
+                    state = "not_executed"
                 if command_action(config, a):
                     result = command_result(receipt, ident, a["scope"])
                     if result is None:
@@ -314,18 +323,61 @@ class Actions:
                                 case if worker == chief else self.ledger.key(case, worker, "command-results"),
                                 message, None, "command_result", "ADX 执行回执")
         verification = action.get("verification", {})
-        if state == "executed" and (row["expected"] is not None or verification.get("request_after_execution")):
+        if state == "executed" and verification.get("checks") and verification.get("server") and verification.get("binding"):
             chief, roster = db.execute("SELECT chief,roster FROM cases WHERE id=?", (case,)).fetchone()
             eligible = sorted((set(verification.get("employees", [])) & set(json.loads(roster))) - {row["requester"]})
             if eligible:
                 message = (
                     f"现场动作 {action['description']} 已收到执行回执（{ident}）。"
-                    "请委派下面列出的独立复验员工读取新的现场证据，并提交验证报告。"
+                    "请安排独立复验，委派下面列出的员工读取新的现场证据，并提交验证报告。"
                     f"员工 ID：{', '.join(eligible)}。"
                     f"复验绑定：{verification['server']}/{verification['binding']}。"
                 )
                 self.ledger.enqueue(db, case, self.ledger.key(ident, "verify"), chief, case,
                                     message, None, "followup", "现场执行回执")
+
+    @staticmethod
+    def not_executed(receipt, action, ident):
+        contract = action.get("reconciliation", {})
+        checks = contract.get("not_executed_checks")
+        return bool(checks and contract.get("id_path") and contract.get("scope_path") and matches(receipt, [
+            *checks, {"path": contract["id_path"], "equals": ident},
+            {"path": contract["scope_path"], "equals": action["scope"]},
+        ]))
+
+    def resolve_manually(self, tenant, case, actor, ident, outcome, source, reason, evidence_seq=None):
+        """Record an operator's review of an external operation record, never replay the write."""
+        source, reason = source.strip(), reason.strip()
+        if not source or not reason:
+            raise ValueError("请填写外部原始记录编号和核查依据")
+        with self.ledger.transaction() as db:
+            self.ledger.require_open(db, case)
+            row = db.execute("SELECT a.* FROM site_actions a JOIN cases c ON c.id=a.case_id "
+                             "WHERE a.id=? AND a.case_id=? AND c.tenant=?", (ident,case,tenant)).fetchone()
+            if not row:
+                raise KeyError(ident)
+            if row["state"] != "unknown":
+                raise ValueError("仅可人工核查结果未知的原动作")
+            proposal = db.execute("SELECT payload FROM events WHERE case_id=? AND kind='action.proposed' "
+                                  "AND json_extract(payload,'$.id')=?", (case,ident)).fetchone()
+            if not proposal:
+                raise ValueError("缺少原审批计划")
+            action = json.loads(proposal[0])
+            if evidence_seq is not None:
+                evidence = db.execute("SELECT payload FROM events WHERE seq=? AND case_id=? AND "
+                                      "kind IN ('evidence.collected','action.checked')", (evidence_seq,case)).fetchone()
+                if not evidence or json.loads(evidence[0]).get("scope") != action["scope"]:
+                    raise ValueError("证据编号须对应本案同一现场对象")
+            if outcome == "executed" and not action.get("verification", {}).get("checks"):
+                raise ValueError("原审批缺少独立验收条件，先保留待核查并联系现场负责人")
+            receipt = {"id":ident,"scope":action["scope"],"actor":actor,"outcome":outcome,
+                       "source":source,"reason":reason,"evidence_seq":evidence_seq,"manual":True}
+            self.ledger.event(db,case,self.ledger.key(case,"intake"),"action.manual_review",receipt)
+            if outcome == "unknown":
+                return {"id":ident,"state":"unknown"}
+            db.execute("UPDATE site_actions SET state=?,receipt=? WHERE id=?", (outcome,json.dumps(receipt),ident))
+            self.record_outcome(db,case,row,action,outcome,receipt)
+            return {"id":ident,"state":outcome}
 
     async def reconcile(self, tenant, case, actor, ident, recheck):
         """Query the registered read-only operation journal for one exact command."""
@@ -388,6 +440,8 @@ class Actions:
                         summary = summarize_command(terminal, policy is None)
                 elif not result.isError and matches(receipt, checks):
                     state_after = "executed"
+                elif self.not_executed(receipt, action, ident):
+                    state_after = "not_executed"
         except PermissionError:
             raise
         except Exception as exc:
@@ -408,8 +462,14 @@ class Actions:
     def recover(self):
         """A process may have died on either side of an external acknowledgement."""
         with self.ledger.transaction() as db:
-            pending = db.execute("SELECT id,case_id FROM site_actions WHERE state='sending'").fetchall()
+            pending = db.execute("SELECT id,case_id,EXISTS(SELECT 1 FROM events e WHERE e.case_id=a.case_id "
+                                 "AND e.kind='action.dispatching' AND json_extract(e.payload,'$.id')=a.id) AS dispatched "
+                                 ", EXISTS(SELECT 1 FROM events e WHERE e.case_id=a.case_id AND e.kind='action.approved' "
+                                 "AND json_extract(e.payload,'$.id')=a.id AND json_extract(e.payload,'$.dispatch_journal')=1) AS journal "
+                                 "FROM site_actions a WHERE state='sending'").fetchall()
             for row in pending:
-                db.execute("UPDATE site_actions SET state='unknown' WHERE id=?",(row["id"],))
+                state = "not_executed" if row["journal"] and not row["dispatched"] else "unknown"
+                receipt = {"never_dispatched":state=="not_executed", "reason":"dispatcher restarted"}
+                db.execute("UPDATE site_actions SET state=?,receipt=? WHERE id=?",(state,json.dumps(receipt),row["id"]))
                 self.ledger.event(db,row["case_id"],self.ledger.key(row["case_id"],"intake"),
-                                  "action.unknown",{"id":row["id"],"reason":"dispatcher restarted; verify external effect"})
+                                  "action."+state,{"id":row["id"],**receipt})

@@ -4,6 +4,7 @@ from datetime import timezone
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse, Response
 from aidc_swarm.cases.report import render_report
+from aidc_swarm.actions.verification import verification_progress
 from aidc_swarm.host.execution_repository import ExecutionRepository
 
 
@@ -67,5 +68,10 @@ def register(app, *, case_access, db, employees, ledger, library, principal, ser
             events = [event for event in events if event["seq"] <= archive[0]]
             requests = {json.loads(event["payload"])["request_id"] for event in events if event["kind"] == "host.ended"}
             reads = [event for event in reads if event["request"] in requests]
-        return render_report(case_id, events, reads)
+        attempts = {}
+        if not archive:
+            with ledger.transaction(write=False) as db:
+                chief = db.execute("SELECT chief FROM cases WHERE id=?", (case_id,)).fetchone()[0]
+                verification_progress(db, case_id, chief, attempts=attempts)
+        return render_report(case_id, events, reads, attempts=attempts)
     return executions

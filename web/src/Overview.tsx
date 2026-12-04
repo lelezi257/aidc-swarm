@@ -9,7 +9,8 @@ type Notice={id:string;case_id:string;phase:string;state:string;deadline:number}
 const deliveryState:Record<string,string>={queued:'等待投递',inbox_only:'已入站内收件箱',awaiting_wecom:'等待企业微信网关',sending:'正在投递',submitted:'接收端已受理',failed:'投递失败',unknown:'投递结果待核查',cancelled:'外发已取消'};
 type Props={api:(path:string)=>Promise<any>;select:(id:string, step?:NextStep)=>void;manage:boolean;navigate:(page:Page)=>void;
   cases:CaseSummary[];team:Worker[];tasks:boolean;inbox:Notice[];canEdit:boolean;member:string};
-const attention=(c:CaseSummary)=>!c.closed&&Boolean((c.unstaffed&&!c.owner)||c.unsettled||c.proposals?.length||c.handoff||c.waiting||c.review_due||c.takeover||c.verification_seq);
+const attention=(c:CaseSummary)=>!c.closed&&Boolean((c.unstaffed&&!c.owner)||c.unsettled||c.proposals?.length||c.handoff||c.waiting||c.review_due||c.takeover||c.verification_seq||c.interrupted_seq||c.expired_action||c.verification?.state==='failed');
+const awaiting=(c:CaseSummary)=>c.next_owner===undefined?(c.handoff_to||c.reviewer||c.owner||c.duty_recipient||'待认领'):(c.next_owner||'待分配有权限的值班员');
 export function Overview({api,select,manage,navigate,cases,team,tasks,inbox,canEdit,member}:Props){
   const [readiness,setReady]=useState<Ready>(),[filter,setFilter]=useState('全部'),[search,setSearch]=useState(''),[error,setError]=useState('');
   useEffect(()=>{let live=true;if(manage)api('site/readiness').then(x=>live&&setReady(x)).catch(e=>live&&setError(String(e)));return()=>{live=false}},[manage]);
@@ -29,7 +30,7 @@ export function Overview({api,select,manage,navigate,cases,team,tasks,inbox,canE
   function rows(items:CaseSummary[]){return items.map(c=><button className="case-row" key={c.id} onClick={()=>select(c.id)} title={c.goal}>
     <span className="case-meta"><code>{c.id.slice(0,12)}</code><Status c={c}/></span><strong>{caseTitle(c.goal)}</strong>
     <small>涉及对象 · {c.scope.join('、')||'待核实'}　工单已开 · {Number.isFinite(stamp(c))?stamp(c)+' 分钟':'待核实'}</small>
-    <small>等谁 · {c.handoff_to||c.reviewer||c.owner||c.duty_recipient||'待认领'}　下一步 · {next(c).title}</small>{!c.closed&&c.inaction&&<small>继续等待 · {c.inaction}</small>}</button>)}
+    {!c.closed&&<small>当前处理方 · {awaiting(c)}　下一步 · {next(c).title}</small>}{!c.closed&&c.inaction&&<small>继续等待 · {c.inaction}</small>}</button>)}
   return <article className="board"><div className="page-head"><div><h1>{tasks?'运维任务':'值班首页'}</h1><p>{tasks?'按工单追踪调查、处置和交班':'当班任务与待决策事件'}</p></div>
     {canEdit&&<button className="primary" onClick={()=>navigate('new')}><Plus/>发起任务</button>}</div>
     {readiness&&readiness.model==='missing'&&<div className="notice"><Settings2/><b>站点待配置</b> HyperAgent 缺少可用模型。<button className="quiet" onClick={()=>navigate('initialization')}>打开初始化 ›</button></div>}
@@ -41,7 +42,7 @@ export function Overview({api,select,manage,navigate,cases,team,tasks,inbox,canE
         const step=next(c);
         return <div key={c.id} className="duty-focus-row">
           <div><small>{c.id.slice(0,12)} · {c.scope.join('、')||'范围待核实'}</small><strong>{caseTitle(c.goal)}</strong><small>{step.detail}</small></div>
-          <div><Status c={c}/><small>{step.deadline?'截止 '+new Date(step.deadline*1000).toLocaleTimeString():'负责人 '+(c.owner||'待认领')}</small></div>
+          <div><Status c={c}/><small>当前处理方 · {awaiting(c)}{step.deadline&&' · 截止 '+new Date(step.deadline*1000).toLocaleTimeString()}</small></div>
           <button className="primary" onClick={()=>select(c.id,step)} data-testid="aidc-duty-open">{step.title}<ArrowUpRight/></button>
         </div>;
       })}

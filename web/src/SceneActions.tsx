@@ -1,11 +1,13 @@
 import React,{useEffect,useState} from 'react';
 import type {CaseRights} from './CaseDuty';
 type Option={server:string;binding:string;command_required?:boolean;executable?:boolean;unavailable_reason?:string;description:string;scope:string;decision?:Record<string,string>};
-type Props={writesPaused:boolean;decision?:{reviewers:string[];observation?:{deadline:number;condition:string;due:boolean};unknown_action_ids:string[]};rights?:CaseRights;id:string; token:string; employeeName:(id:string)=>string; proposals:{seq:number;kind:string;payload:string}[]};
+type Props={writesPaused:boolean;decision?:{reviewers:string[];observation?:{deadline:number;condition:string;due:boolean};unknown_action_ids:string[];verification?:{state:string;message?:string;seq?:number}};rights?:CaseRights;id:string; token:string; employeeName:(id:string)=>string; proposals:{seq:number;kind:string;payload:string}[]};
 export function SceneActions({id,token,proposals,rights,decision,writesPaused,employeeName}:Props){
   const [review,setReview]=useState(''),[reviewer,setReviewer]=useState(''),[when,setWhen]=useState(''),[condition,setCondition]=useState('');
   const [commands,setCommands]=useState<Record<string,string>>({});
   const [expected,setExpected]=useState<Record<string,string>>({});
+  const [reviewAction,setReviewAction]=useState(''),[reviewSource,setReviewSource]=useState('');
+  const [reviewReason,setReviewReason]=useState(''),[reviewResult,setReviewResult]=useState('unknown');
   const [diagnosis,setDiagnosis]=useState('');
   const [manualOptions, setManualOptions] = useState<{server:string;binding:string;scope:string;signature:string}[]>([]);
   const [manualBinding, setManualBinding] = useState('');
@@ -37,7 +39,7 @@ export function SceneActions({id,token,proposals,rights,decision,writesPaused,em
     ? {expired:'Proposal expired.',rejected:'Returned for investigation.',unknown:'Result unknown. Check the original command.', failed:'Command ended unsuccessfully. Check the exit result.', executed:'Execution confirmed. Verify the service next.', denied:'Blocked before dispatch.', closed:'Verification passed.'}
     : {expired:'提案已过期，请重新核实现场。',rejected:'已退回总控补查。',unknown:'现场结果未知，请核查原动作。', failed:'命令已结束，执行失败。请核对回执后重新提案。', executed:'动作已有执行回执，接下来请复验业务。', denied:'指令在下发前已被拦截。', closed:'独立复验通过。', manual_recorded:'已记录人工处置，等待 HyperAgent 派独立复验。'};
   function needsCheck(id:string) {
-    const changes=proposals.filter(e=>['action.unknown','action.executed','action.failed','action.denied'].includes(e.kind) && JSON.parse(e.payload).id===id);
+    const changes=proposals.filter(e=>['action.unknown','action.executed','action.failed','action.denied','action.not_executed'].includes(e.kind) && JSON.parse(e.payload).id===id);
     return changes.at(-1)?.kind==='action.unknown';
   }
   const proposed=proposals.filter(e=>e.kind==='action.proposed').map(e=>JSON.parse(e.payload));
@@ -52,12 +54,13 @@ export function SceneActions({id,token,proposals,rights,decision,writesPaused,em
       {o.command_required&&<label>预期复验结果<input maxLength={500} value={expected[o.server+'/'+o.binding]||''}
         onChange={e=>setExpected({...expected,[o.server+'/'+o.binding]:e.target.value})}/></label>}
       {o.unavailable_reason&&<p className="notice">{o.unavailable_reason}</p>}<button disabled={busy||writesPaused||!rights?.edit||o.executable===false||(o.command_required&&(!commands[o.server+'/'+o.binding]?.trim()||!expected[o.server+'/'+o.binding]?.trim()))} onClick={()=>act('proposals?'+new URLSearchParams({server:o.server,binding:o.binding}),'POST',o.command_required?{command:commands[o.server+'/'+o.binding],expected:expected[o.server+'/'+o.binding]}:undefined)}>生成提案</button></div>)}
-    {proposed.map(p=>{const ended=proposals.find(e=>['action.expired','action.rejected','action.denied','action.failed'].includes(e.kind)&&JSON.parse(e.payload).id===p.id);
+    {proposed.map(p=>{const ended=proposals.find(e=>['action.expired','action.rejected','action.denied','action.failed','action.not_executed'].includes(e.kind)&&JSON.parse(e.payload).id===p.id);
       const canRenew=ended&&!proposed.some(other=>other.supersedes===p.id);
       const selfApproval=p.command_required&&rights?.member===p.by;
       const result=proposals.filter(e=>['action.executed','action.failed'].includes(e.kind)).map(e=>JSON.parse(e.payload)).find(e=>e.id===p.id)?.command_result;
-      const terminal=proposals.some(e=>['action.approved','action.executed','action.unknown','action.denied','action.failed','action.rejected','action.expired'].includes(e.kind)&&JSON.parse(e.payload).id===p.id);
-      return <div className="option" key={p.id} id={'proposal-'+p.id} tabIndex={-1}><b>{p.description}</b>{p.command&&<pre aria-label="待审批的沙箱命令">{p.command}</pre>}<small>对象 {p.scope} · 动作 {p.id}</small>
+      const terminal=proposals.some(e=>['action.approved','action.executed','action.unknown','action.denied','action.failed','action.rejected','action.expired','action.not_executed'].includes(e.kind)&&JSON.parse(e.payload).id===p.id);
+      return <div className="option" key={p.id} id={'proposal-'+p.id} tabIndex={-1}><b>{p.description}</b>{p.command&&<pre aria-label="待审批的沙箱命令">{p.command}</pre>}<small>对象 {p.scope} · ACT-{p.id.slice(0,10).toUpperCase()}</small>
+        <details><summary>查看完整动作编号</summary><code>{p.id}</code></details>
         {p.expected&&<p>预期复验结果 · {p.expected}</p>}
         {p.verification?.checks?.length>0&&<details className="verification-contract">
           <summary>查看独立复验条件</summary>
@@ -72,7 +75,7 @@ export function SceneActions({id,token,proposals,rights,decision,writesPaused,em
         {p.reassessment&&<p className="proposal-evidence">申请依据 · {p.reassessment}</p>}
         <p>{p.decision?.benefit} {p.decision?.cost&&" · "+p.decision.cost}</p><details><summary>依据、风险与退路</summary>{["basis","prerequisite","risk","inaction","rollback"].map(k=>p.decision?.[k]&&<p key={k}>{p.decision[k]}</p>)}</details>
         {p.valid_until&&!terminal&&<small>有效至 {new Date(p.valid_until*1000).toLocaleString()}</small>}
-        {ended&&<p>{stateLabels[ended.kind.slice(7)]||'已终止'} {JSON.parse(ended.payload).reason}</p>}
+        {ended&&<p>{ended.kind==='action.not_executed'?'已确认未执行':stateLabels[ended.kind.slice(7)]||'已终止'} {JSON.parse(ended.payload).reason}</p>}
         {canRenew&&rights?.edit&&<details><summary>重新提案</summary><label>刚核实的现场情况<input maxLength={2000} value={reasons[p.id]||''} onChange={e=>setReasons({...reasons,[p.id]:e.target.value})}/></label>
           <button disabled={busy||writesPaused||!reasons[p.id]?.trim()} onClick={()=>perform(async()=>{await request('proposals?'+new URLSearchParams({server:p.server,binding:p.binding}),'POST',{reason:reasons[p.id],command:p.command_required?p.command:undefined,expected:p.expected});return '新提案已登记，须重新审批';})}>提交新提案</button></details>}
         {!terminal&&rights?.approve&&<details><summary>退回补查</summary><label>退回理由<input maxLength={2000} value={reasons[p.id]||''} onChange={e=>setReasons({...reasons,[p.id]:e.target.value})}/></label>
@@ -82,7 +85,16 @@ export function SceneActions({id,token,proposals,rights,decision,writesPaused,em
           <button disabled={busy||writesPaused} onClick={()=>perform(async()=>{await request('scene?enabled=true','PUT');const r=await request('actions/'+p.id+'/approve','POST');setReview('');return stateLabels[r.state]||r.state;})}>确认批准此动作</button><button onClick={()=>setReview('')}>取消</button></div>}
         {!terminal&&rights?.edit&&(!rights.approve||selfApproval)&&<><select aria-label="审批人" value={reviewer} onChange={e=>setReviewer(e.target.value)}><option value="">选择有资格的审批人</option>{decision?.reviewers.filter(x=>!p.command_required||x!==p.by).map(x=><option key={x}>{x}</option>)}</select>
           <button disabled={busy||!reviewer} onClick={()=>perform(async()=>{await request('review','POST',{key:p.id,text:reviewer});return '已提请 '+reviewer+' 审批';})}>提请批准</button></>}
-        {needsCheck(p.id)&&<button disabled={busy||!rights?.approve} onClick={()=>act('actions/'+p.id+'/reconcile','POST')}>{reconcileLabel}</button>}</div>})}
+        {needsCheck(p.id)&&<>
+          <button disabled={busy||!rights?.approve} onClick={()=>act('actions/'+p.id+'/reconcile','POST')}>{reconcileLabel}</button>
+          {rights?.approve&&<button onClick={()=>{setReviewAction(p.id);setReviewResult('unknown');setReviewSource('');setReviewReason('');}}>记录人工核查</button>}
+          {reviewAction===p.id&&<div><p>请核对外部记录里的完整动作编号和现场对象。结果仍不确定时，保留待核查。</p>
+            <label>核查结果<select value={reviewResult} onChange={e=>setReviewResult(e.target.value)}><option value="unknown">仍待核查</option><option value="executed">确认执行</option><option value="not_executed">确认未执行</option></select></label>
+            <label>外部记录编号或链接<input maxLength={500} value={reviewSource} onChange={e=>setReviewSource(e.target.value)}/></label>
+            <label>人工核查依据<textarea maxLength={2000} value={reviewReason} onChange={e=>setReviewReason(e.target.value)}/></label>
+            <button disabled={busy||!reviewSource.trim()||!reviewReason.trim()} onClick={()=>perform(async()=>{const result=await request('actions/'+p.id+'/manual-review','POST',{outcome:reviewResult,source:reviewSource,reason:reviewReason});setReviewAction('');return result.state==='not_executed'?'已确认未执行，可结案或重新提案':stateLabels[result.state];})}>保存人工核查</button>
+            <button onClick={()=>setReviewAction('')}>取消记录</button></div>}
+        </>}</div>})}
     {!options.length&&!proposed.length&&<p className="muted">当前没有绑定到此案的可执行动作。</p>}
     {decision?.observation&&<p>{decision.observation.due?'复查已到期':'已安排观察'} · {new Date(decision.observation.deadline*1000).toLocaleString()} · {decision.observation.condition}</p>}
     {rights?.edit&&<details><summary>先观察，安排复查</summary><label>复查条件<input value={condition} onChange={e=>setCondition(e.target.value)}/></label>
@@ -100,8 +112,9 @@ export function SceneActions({id,token,proposals,rights,decision,writesPaused,em
           onClick={()=>act('manual-recovery','POST',{key:manualBinding,text:manualReason})}>记录并请总控安排复验</button>
       </details>}
     {proposals.some(e=>e.kind==='action.executed'||e.kind==='case.manual_recovery_recorded')?
-      <button disabled={busy||!rights?.edit} onClick={()=>act('verify','POST')}>核对独立复验并结案</button>:
-      rights?.edit&&<details><summary>按无现场动作结案</summary><label>诊断结论与依据<textarea maxLength={2000} value={diagnosis}
+      <><p>独立复验 · {decision?.verification?.state==='passed'?'通过':decision?.verification?.state==='failed'?'未通过':'待检查'}{decision?.verification?.seq&&` · #${decision.verification.seq}`}</p>
+        <button disabled={busy||!rights?.edit||decision?.verification?.state!=='passed'} onClick={()=>act('verify','POST')}>核对独立复验并结案</button></>:
+      rights?.edit&&!decision?.unknown_action_ids.length&&<details><summary>按无现场动作结案</summary><label>诊断结论与依据<textarea maxLength={2000} value={diagnosis}
         onChange={e=>setDiagnosis(e.target.value)}/></label>
         <button disabled={busy||!diagnosis.trim()} onClick={()=>act('close-diagnosis','POST',{reason:diagnosis})}>确认诊断结案</button>
       </details>}<output>{note}</output></section>;

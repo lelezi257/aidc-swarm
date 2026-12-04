@@ -109,7 +109,7 @@ rules:
     resourceNames: ["inference", "inference-probe"]
     verbs: ["get"]
   - apiGroups: ["apps"]
-    resources: ["deployments/scale"]
+    resources: ["deployments", "deployments/scale"]
     resourceNames: ["inference"]
     verbs: ["get", "patch"]
   - apiGroups: [""]

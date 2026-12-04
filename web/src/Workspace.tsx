@@ -8,6 +8,8 @@ export type CaseSummary = {id:string; goal:string; opened:string; unstaffed?:boo
   scope:string[]; evidence_count:number; active:number; handoff:boolean; unsettled:number; closed:boolean;
   has_execution:boolean; mine:boolean; owner:string|null; editable?:boolean; can_approve?:boolean; can_accept_handoff?:boolean;
   unknown_action?:string; takeover?:boolean; verification_seq?:number; review_deadline?:number;
+  expired_action?:string; interrupted_seq?:number; next_owner?:string|null;
+  verification?:{state:'pending'|'passed'|'failed';seq?:number;message?:string};
   proposals?:{id:string; deadline:number; command:boolean; requester:string; reviewer?:string}[]};
 export type Entry = {seq:number;delivery:string;kind:string;at:string;payload:string};
 export type Page = 'home'|'tasks'|'scene'|'new'|'team'|'models'|'library'|'site'|'channels'|'initialization';
@@ -48,7 +50,11 @@ export function Navigation({page,go,open}:{page:Page;go:(p:Page)=>void;open:bool
 }
 export function status(c:CaseSummary){
   if(c.closed)return '已结案'; if(c.unknown_action)return '待核查现场'; if(c.unsettled)return '动作在途';
-  if(c.handoff)return '待接班'; if(c.takeover)return '人工接管'; if(c.proposals?.length)return '待审批'; if(c.waiting)return '待确认'; if(c.verification_seq)return '复验待核对'; if(c.has_execution)return '待复验';
+  if(c.handoff)return '待接班'; if(c.takeover)return '人工接管';
+  if(c.interrupted_seq&&!c.active)return '调查中断'; if(c.verification?.state==='failed')return '复验未通过';
+  if(c.expired_action&&!c.proposals?.length)return '提案已过期';
+  if(!c.owner&&c.origin==='alert')return '待认领';
+  if(c.proposals?.length)return '待审批'; if(c.waiting)return '待确认'; if(c.verification_seq)return '复验待核对'; if(c.has_execution)return '待复验';
   return c.active?'调查中':'待跟进';
 }
 export function Status({c}:{c:CaseSummary}){

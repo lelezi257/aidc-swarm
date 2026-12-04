@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import time
 from dataclasses import replace
 
 from openjiuwen.core.foundation.tool import Tool, ToolCard
@@ -191,7 +193,9 @@ async def prepare_case_tools(spec, context, record, *, ledger: CaseLedger, libra
         "enabled_features": features, "enable_sys_operation": False, "sys_operation": None,
         "skills": None, "mcps": None, "workspace": None, "enable_skill_discovery": False,
         "system_prompt": persona + model_identity_prompt(spec.model) +
-                         "\n只使用本轮提供的案件工具。需要命令时，申请本案绑定的 ADX 沙箱操作。",
+                         "\n只使用本轮提供的案件工具。需要命令时，申请本案绑定的 ADX 沙箱操作。"
+                         "总结时引用证据工具返回的 receipt_seq，区分观察事实、推断和仍缺的数据。"
+                         "建议处置前核对站点前提和已有回执；若它们不足以支持实际效果，保留缺口并继续取证。",
     })
     if hasattr(context, "ports"):
         context.ports = replace(context.ports, group_chat=None, workspace_access=None, workspace_write_access=None)
@@ -232,6 +236,10 @@ async def pump_once(ledger: CaseLedger, manager, control, *, admit: bool = True)
                 await asyncio.to_thread(ledger.host_denial, row["id"], view.approval["approval_id"], denied)
                 running += 1
             elif view.state.status == "ended" and not view.running:
+                if view.state.outcome == "paused" and view.recovery and view.recovery.decision == "closed_for_case_retry" and (
+                    await asyncio.to_thread(ledger.restart_after_crash, row["id"], view.recovery)
+                ):
+                    continue
                 if view.state.outcome == "scope_changed":
                     if view.approval:
                         running += 1
@@ -240,6 +248,10 @@ async def pump_once(ledger: CaseLedger, manager, control, *, admit: bool = True)
                         continue
                 await asyncio.to_thread(ledger.ended, row["id"], view.state.outcome or "unknown", list(view.replies))
             else:
+                timeout = float(os.getenv("AIDC_CASE_TURN_SECONDS", "300"))
+                if view.state.status == "dispatched" and time.time() - view.state.updated_at.timestamp() >= timeout:
+                    # Stop only this original host request. The operator can retry the recorded investigation.
+                    await manager.control_request(row["tenant"], view.state.record.request_id, reason="stop", access=access)
                 running += 1
         except Exception as exc:
             running += 1

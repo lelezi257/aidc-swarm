@@ -7,6 +7,7 @@
 | 本目录下的模块及 ports | 上游 jiuwenswarm/server/jiuwenmate 下的同名文件；policy.py 为本站实现。保留持久员工、会话队列、恢复与权限回调的实现及必要构造依赖。 |
 | support 下的同名目录 | 来自上游 jiuwenswarm 下对应路径。保留宿主需要的符号和必要的模块初始化。该目录不提供通用 WorkSwarm 服务入口。 |
 | agent_manager、execution_driver、session_scheduler | 新增从外部注入的任务工具准备钩子与每位员工的并发策略。调度器仍负责队列、同会话串行、限流与恢复。 |
+| agent_manager、recovery_service | 工单入口可选择封存进程崩溃时未完的请求，由案件台账按原会话恢复缺失的调查。不重放旧工具调用。其他调用方继续使用原有恢复行为。 |
 | resource_assembly、service | Skill 和知识的来源由 AIDC 提供；MCP 的取证范围由案件授权。此构建不从上游市场安装办公室命令行包。 |
 | support/common/config、utils | 站点的路径、模型目录与策略由产品提供；兼容原站点的数据路径。 |
 

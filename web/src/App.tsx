@@ -33,7 +33,7 @@ const labels: Record<string, string> = {
   'channel.unknown':'发送结果待核查','channel.cancelled':'渠道授权已撤销，回信已停止',
   'channel.agent_failed':'总控未完成，本次回信已停止','channel.route_unavailable':'原会话回信凭据无法读取',
   'case.closed':'工单已结案', 'site.matched':'告警现场范围已核对', 'intake.queued': 'HyperAgent 收到任务', 'delegation.queued': '总控已委派',
-  'host.accepted': '员工宿主已受理', 'evidence.collected':'现场证据已入案', 'host.paused':'等待确认', 'host.denied':'案件权限检查拒绝调用', 'host.scope_changed':'现场授权变化，调查自动重试', 'action.proposed':'待审提案', 'action.executed':'动作已执行，等待复验', 'host.ended': '执行已结束',
+  'host.interrupted':'调查中断','host.recovered':'站点恢复原执行','host.retried':'已重新调查','action.not_executed':'已确认未执行','action.manual_review':'人工核查已记录','host.accepted': '员工宿主已受理', 'evidence.collected':'现场证据已入案', 'host.paused':'等待确认', 'host.denied':'案件权限检查拒绝调用', 'host.scope_changed':'现场授权变化，调查自动重试', 'action.proposed':'待审提案', 'action.executed':'动作已执行，等待复验', 'host.ended': '执行已结束',
   'report.queued': '回报已送往总控队列', 'followup.queued': '值班员追加了问题',
 };
 function App() {
@@ -145,7 +145,18 @@ function App() {
     setInput(saved?.input||'');setTab(saved?.tab||'调查');setPage(dest);
     if(push)history.pushState(null,'',next?'#case/'+next:'#'+dest);
   }
-  function select(next:string,step?:NextStep){route(next?'scene':'new',next);if(step)followStep(step);}
+  function select(next:string,step?:NextStep){
+    if(step?.claim){
+      void act(async()=>{
+        await api('cases/'+next+'/claim',{});
+        route('scene',next);
+        moveTo('交班与报告','case-duty');
+      });
+      return;
+    }
+    route(next?'scene':'new',next);
+    if(step)followStep(step);
+  }
   function go(dest:Page){route(dest);}
   useEffect(()=>{function back(){const target=readRoute();route(target.page,target.id,false);}
     window.addEventListener('popstate',back);return()=>window.removeEventListener('popstate',back);},[id,input,tab]);
@@ -179,6 +190,7 @@ function App() {
     moveTo('现场证据','evidence-'+seq);
   }
   function followStep(step:NextStep) {
+    if(step.claim){select(id,step);return;}
     if(step.tab==='交班与报告')moveTo(step.tab,step.target||'case-duty');
     else if(step.action)moveTo(step.tab,'proposal-'+step.action);
     else moveTo(step.tab,step.receipt?'case-verification':undefined);
@@ -252,6 +264,10 @@ function App() {
           <div><dt>来源</dt><dd>{source||(task.origin==='alert'?'监控告警':'人工委托')}</dd></div></dl>
       </section>}
       {tab==='调查'&&<>
+      {task?.interrupted_seq&&!task.closed&&<section className="notice" id="interrupted-investigation" tabIndex={-1}>
+        <span>调查中断 · 记录 #{task.interrupted_seq}</span>
+        {rights?.edit&&<button disabled={pending||Boolean(task.handoff||task.takeover||task.unsettled)} onClick={()=>act(async()=>{await api('cases/'+id+'/investigations/'+task.interrupted_seq+'/retry',{});})}>从原记录重新调查</button>}
+      </section>}
       {task&&<details><summary>原始委托</summary><p>{task.goal}</p></details>}
       <Assignments items={assignments} ask={ask} inspect={inspectAssignment}/>
       <h2 ref={tracePanel}>原始执行轨迹</h2>{inspected&&<div data-testid="aidc-worker-trace"><b>{inspected.employee_name} · {inspected.version}</b><small>{inspected.request_id}</small>{inspected.request_id&&<ExperienceTrace key={inspected.request_id} request={inspected.request_id} path={id} api={api}/>}<button onClick={()=>setInspected(undefined)}>查看全案轨迹</button>{visibleRuns.length===0&&<p>本轮尚无工具或结束事件。</p>}</div>}{visibleRuns.map(r=><details key={r.event}><summary>{employeeName(r.agent)} · {r.tool || r.kind}</summary><small><time dateTime={r.occurred_at}>{new Date(r.occurred_at).toLocaleString()}</time> · {r.execution} · {r.version} · {r.kind}</small>{r.referenced_documents?.map(ref=><code key={ref}>{ref}</code>)}</details>)}</>}

@@ -150,6 +150,7 @@ def create_app() -> FastAPI:
             try:
                 identities = members()
                 actions.expire_pending()
+                ledger.expire_handoffs(identities)
                 duty.advance(identities)
                 await duty.send_one(identities, notification_routes(), inbox_only=lambda t: bool(
                     (template := initialization.policy(t)) and template["notification"]["mode"] == "inbox"))
@@ -188,6 +189,13 @@ def create_app() -> FastAPI:
             actions.recover()
             duty.recover()
             await manager.start()
+            try:
+                for tenant in {person["tenant"] for person in members()}:
+                    recovered = await manager.recover(tenant, channels=frozenset({"web"}), resume_interrupted=False)
+                    await asyncio.to_thread(ledger.recovered_deliveries, tenant, recovered)
+            except BaseException:
+                await manager.aclose()
+                raise
             job = asyncio.create_task(dispatch())
             pager = asyncio.create_task(page_on_call())
             monitor=asyncio.create_task(monitor_connectors())
@@ -352,7 +360,7 @@ def create_app() -> FastAPI:
     market_routes.register(app, library=library, roles=roles, principal=principal, employees=employees)
     employees_routes.register(app, library=library, profiles=profiles, published_team=published_team, roles=roles, selection=selection, service=service, specialist=specialist, worker_persona=worker_persona)
     intake_routes.register(app, case_access=case_access, intake=intake, ledger=ledger, principal=principal, roles=roles)
-    cases_routes.register(app, case_access=case_access, ledger=ledger, principal=principal, roles=roles)
+    cases_routes.register(app, case_access=case_access, ledger=ledger, principal=principal, roles=roles, members=members)
     evidence_routes.register(app, case_access=case_access, ledger=ledger, principal=principal)
     ownership_routes.register(app, actions=actions, case_access=case_access, case_rights=case_rights, ledger=ledger, members=members, principal=principal, roles=roles)
     executions = executions_routes.register(app, case_access=case_access, db=db, employees=employees, ledger=ledger, library=library, principal=principal, service=service)

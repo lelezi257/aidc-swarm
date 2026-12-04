@@ -643,11 +643,12 @@ class AgentManager:
         *,
         channels: frozenset[str] | None = None,
         include_unrouted: bool = True,
+        resume_interrupted: bool = True,
     ) -> list[RequestRecovery]:
         """Resume scheduling after a restart: queued Requests run again, ones left dispatched are closed."""
         await self._recover_permission_approvals()
         return await self._recovery.recover(
-            namespace_id, channels=channels, include_unrouted=include_unrouted,
+            namespace_id, channels=channels, include_unrouted=include_unrouted,resume_interrupted=resume_interrupted,
         )
 
     async def control_request(

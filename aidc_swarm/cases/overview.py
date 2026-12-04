@@ -2,10 +2,11 @@
 import json
 import time
 
-from aidc_swarm.actions.verification import verification_receipt
+from aidc_swarm.actions.verification import verification_progress
 
 
-def overview(ledger, tenant, member, admin, *, editable_role=True, approval_grant=False):
+def overview(ledger, tenant, member, admin, *, editable_role=True, approval_grant=False, people=()):
+    identities = {p["id"]:p for p in people if p["tenant"] == tenant and p["role"] in {"admin", "edit"}}
     with ledger.transaction(write=False) as db:
         rows = db.execute("""
             WITH visible AS (
@@ -36,6 +37,16 @@ def overview(ledger, tenant, member, admin, *, editable_role=True, approval_gran
                 EXISTS(SELECT 1 FROM site_takeovers st WHERE st.case_id=v.id) AS takeover,
                 (SELECT action.id FROM site_actions action WHERE action.case_id=v.id AND action.state='unknown'
                     ORDER BY action.rowid DESC LIMIT 1) AS unknown_action,
+                (SELECT old.id FROM site_actions old WHERE old.case_id=v.id AND old.state='expired'
+                    AND NOT EXISTS(SELECT 1 FROM site_actions newer WHERE newer.case_id=old.case_id AND newer.server=old.server
+                        AND newer.binding=old.binding AND newer.rowid>old.rowid) ORDER BY old.rowid DESC LIMIT 1) AS expired_action,
+                (SELECT e.seq FROM events e WHERE e.case_id=v.id AND e.kind='host.interrupted'
+                    AND NOT EXISTS(SELECT 1 FROM events r WHERE r.case_id=e.case_id AND r.kind='host.retried'
+                                   AND json_extract(r.payload,'$.interruption')=e.seq)
+                    AND NOT EXISTS(SELECT 1 FROM events r WHERE r.case_id=e.case_id AND r.kind='host.ended'
+                                   AND r.seq>e.seq AND json_extract(r.payload,'$.outcome')='completed'
+                                   AND json_extract(r.payload,'$.worker')=json_extract(e.payload,'$.worker'))
+                    ORDER BY e.seq DESC LIMIT 1) AS interrupted_seq,
                 (SELECT json_group_array(json_object('id',p.id,'deadline',p.valid_until,
                     'command',p.sandbox_command IS NOT NULL,'requester',p.requester,'reviewer',
                     (SELECT json_extract(e.payload,'$.reviewer') FROM events e
@@ -75,11 +86,30 @@ def overview(ledger, tenant, member, admin, *, editable_role=True, approval_gran
             item["proposals"] = json.loads(item["proposals"])
             chief = item.pop("chief")
             if item["has_execution"] and not item["closed"] and not item["unsettled"]:
-                try:
-                    proof = verification_receipt(db, item["id"], chief)
-                except ValueError:
-                    proof = None
-                if proof:
-                    item["verification_seq"] = proof["receipt_seq"]
+                progress = verification_progress(db, item["id"], chief)
+                item["verification"] = progress
+                if progress["state"] == "passed":
+                    item["verification_seq"] = progress["seq"]
+            if identities:
+                levels = dict(db.execute("SELECT principal,level FROM members WHERE case_id=?", (item["id"],)))
+                eligible = {name:p for name,p in identities.items() if p["role"] == "admin" or levels.get(name) in {"owner","edit"}}
+                preferred = [item["owner"], item["duty_recipient"], *sorted(eligible)]
+                pending = item["proposals"]
+                if item["closed"]:
+                    assignee = None
+                elif item["handoff"]:
+                    assignee = item["handoff_to"]
+                elif item["unsettled"] and not item["unknown_action"]:
+                    assignee = "现场连接器"
+                elif item["unknown_action"] or (pending and (item["owner"] or item["origin"] != "alert") and not item["takeover"]):
+                    plan = pending[0] if pending and not item["unknown_action"] else {}
+                    assignee = next((name for name in [plan.get("reviewer"), *preferred] if name in eligible
+                                     and "approve" in eligible[name].get("grants", [])
+                                     and not (plan.get("command") and name == plan.get("requester"))), None)
+                elif item["active"] and (item["owner"] or item["origin"] != "alert") and not item["waiting"] and not item["takeover"]:
+                    assignee = "HyperAgent"
+                else:
+                    assignee = next((name for name in preferred if name in eligible), None)
+                item["next_owner"] = assignee
             items.append(item)
         return items

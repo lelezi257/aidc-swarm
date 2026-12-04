@@ -8,6 +8,8 @@ import os
 from pathlib import Path
 import sqlite3
 
+from aidc_swarm.site.action_contract import validate_reconciliation
+
 
 def deployed_catalog(tenant):
     location = deployment_path("catalog")
@@ -110,6 +112,7 @@ def publish(path,tenant,name,actor,version,revision,active,base,assignments=None
         raise ValueError("供应方目录已更改或已有同名服务，请重新审阅")
     assignments = assignments or {}
     if active:
+        validate_reconciliation(config)
         resolve_assignments(config, assignments)
     with closing(sqlite3.connect(path,timeout=10)) as db,db:
         db.execute("BEGIN IMMEDIATE")
@@ -124,6 +127,7 @@ def publish(path,tenant,name,actor,version,revision,active,base,assignments=None
 
 
 def publish_pack(path, tenant, name, actor, config, pack, assignments):
+    validate_reconciliation(config)
     resolve_assignments(config, assignments)
     version = digest(config)
     with closing(sqlite3.connect(path, timeout=10)) as db, db:
@@ -147,6 +151,8 @@ def publish_pack(path, tenant, name, actor, config, pack, assignments):
 
 def station_connection(path, tenant, name, actor, config, assignments):
     """Only update rows owned by the station template, preserving other provider publications."""
+    if config is not None:
+        validate_reconciliation(config)
     if config is not None and (name in deployed_catalog(tenant) or name in _deployed_names(tenant)):
         raise ValueError("该名称已被部署连接器使用，请填写独立的连接名称")
     with closing(sqlite3.connect(path, timeout=10)) as db, db:
