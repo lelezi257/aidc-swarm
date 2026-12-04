@@ -12,6 +12,7 @@ type Props = {
   origin?:string;
   inspect:(assignment:Assignment)=>void;
   openRecord:(seq:number)=>void;
+  openEvidence:(seq:number)=>void;
   review:(id:string)=>void;
   openReport:()=>void;
 };
@@ -47,7 +48,7 @@ const AgentMessage = React.memo(function AgentMessage({text}:{text:string}) {
     components={messageComponents} skipHtml>{text}</Markdown></div>;
 });
 
-export function CaseConversation({entries, assignments, employeeName, origin, inspect, openRecord, review, openReport}:Props) {
+export function CaseConversation({entries, assignments, employeeName, origin, inspect, openRecord, openEvidence, review, openReport}:Props) {
   const intake = entries.find(e=>e.kind==='intake.queued');
   const chief = intake && JSON.parse(intake.payload).agent;
   const plans=new Map(entries.filter(e=>e.kind==='action.proposed').map(e=>{
@@ -65,7 +66,7 @@ export function CaseConversation({entries, assignments, employeeName, origin, in
       <span>✓ {data.accepted_by}{data.mode==='diagnosis'?'确认诊断结案 · 无现场动作':'确认独立复验通过'}</span><button onClick={openReport}>打开验证报告</button></div>;
     switch (event.kind) {
       case 'action.proposed':
-        role=data.by||'现场处置';caption='提出方案';text=[action,plan?.decision?.benefit,plan?.decision?.cost,plan?.reassessment].filter(Boolean).join(' · ');kind='decision';break;
+        role=data.by?employeeName(data.by):'现场处置';caption='提出方案';text=[action,plan?.decision?.benefit,plan?.decision?.cost,plan?.reassessment].filter(Boolean).join(' · ');kind='decision';break;
       case 'approval.requested':
         role=data.requester;caption='提请批准';text=action+' · 等待 '+data.reviewer;kind='decision';break;
       case 'action.approved':
@@ -74,6 +75,8 @@ export function CaseConversation({entries, assignments, employeeName, origin, in
         role=data.by;caption='退回总控补查';text=action+' · '+data.reason;kind='decision';break;
       case 'action.expired':
         role='现场处置';caption='提案过期';text=action+' · 需重新核实现状';kind='decision';break;
+      case 'action.checked':
+        role=data.actor;caption='核查原动作';text=data.id;kind='decision';break;
       case 'action.executed':
         role='现场回执';caption='已执行';text=action+' · 待独立复验';kind='decision';break;
       case 'action.unknown':
@@ -90,7 +93,15 @@ export function CaseConversation({entries, assignments, employeeName, origin, in
         role=data.actor||data.from;caption=event.kind==='case.handed_off'?'确认接班':event.kind==='case.handoff_offered'?'发起交班':'取消交班';text=[data.from+' → '+data.to,data.notes].filter(Boolean).join(' · ');kind='decision';break;
       case 'intake.queued':
         kind = 'request'; role = origin==='alert'?'监控告警':'任务发起人'; caption = '提交给 HyperAgent';
-        text = JSON.parse(data.text).goal;
+        const initial = JSON.parse(data.text);
+        const summary = initial.alert_data?.annotations?.summary;
+        text = typeof summary === 'string' && summary.trim() ? summary : initial.goal.split('\n')[0];
+        if(origin==='alert')return <div className="conversation-turn turn-request" key={event.seq} data-event={event.kind} data-seq={event.seq}>
+          <div className="turn-line"><Bell size={14} aria-hidden/><b>{role}</b><span>{caption}</span>
+            <time title={event.at+' UTC'}>{event.at.slice(11,16)} UTC</time></div>
+          <p className="plain-message">{text}</p>
+          <details className="source-attachment"><summary>查看原始告警材料</summary><pre>{initial.goal}</pre></details>
+        </div>;
         break;
       case 'followup.queued':
         kind = 'request'; role = data.sender || (origin==='alert'?'告警补充':'任务补充'); caption = '发给 HyperAgent';
@@ -101,11 +112,17 @@ export function CaseConversation({entries, assignments, employeeName, origin, in
         text = data.text;
         assignment = assignments.find(a=>a.id===event.delivery);
         break;
+      case 'evidence.collected':
+        return <div key={event.seq} className="turn-evidence" data-event={event.kind} data-seq={event.seq}>
+          <b>现场回执 #{event.seq}</b><span>{data.scope} · {data.method}</span>
+          <button className="turn-trace" onClick={()=>openEvidence(event.seq)}>查看证据 #{event.seq}</button>
+        </div>;
       case 'host.denied':
         kind='decision'; role='权限检查'; caption='已拒绝工具调用'; text=(data.tools||[]).join('、'); break;
       case 'host.scope_changed':
         kind='decision'; role=employeeName(data.worker); caption='按最新授权继续'; text='暂停的调用已取消，系统自动重试本项调查。'; break;
       case 'host.ended': {
+        assignment = assignments.find(a=>a.id===event.delivery);
         const isChief = data.worker===chief;
         kind = isChief?'chief':'reply'; role = isChief?'HyperAgent':employeeName(data.worker);
         caption = isChief?'回复':data.outcome==='completed'?'回报给总控':'执行反馈';
@@ -127,7 +144,7 @@ export function CaseConversation({entries, assignments, employeeName, origin, in
           <p className="plain-message">{text}</p>}
       {kind==='decision'&&<div className="turn-links"><button className="turn-trace" onClick={()=>openRecord(event.seq)}>查看记录 #{event.seq}</button>
         {event.kind==='action.proposed'&&!closed&&!approved.has(data.id)&&<button onClick={()=>review(data.id)}>处理方案</button>}</div>}
-      {trace&&<button className="turn-trace" onClick={()=>inspect(trace)}>查看这次派工轨迹</button>}
+      {trace&&<button className="turn-trace" onClick={()=>inspect(trace)}>{kind==='reply'?'查看本次调查依据':'查看这次派工轨迹'}</button>}
     </div>;
   })}</>;
 }

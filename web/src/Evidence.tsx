@@ -1,9 +1,10 @@
-import React, {useState} from 'react';
+import React, {useLayoutEffect,useState} from 'react';
 
 type Entry = {seq:number; kind:string; at:string; payload:string};
 
-export function Evidence({entries,ask,token,caseId}:{token:string;caseId:string;entries:Entry[];ask:(question:string)=>void}) {
+export function Evidence({entries,ask,token,caseId,selected}:{token:string;caseId:string;entries:Entry[];ask:(question:string)=>void;selected?:{seq:number}}) {
   const [notice,setNotice]=useState(''),[source,setSource]=useState('');
+  useLayoutEffect(()=>{if(selected?.seq)setSource('');},[selected]);
   async function download(seq:number){
     try {
       const r=await fetch('/api/cases/'+encodeURIComponent(caseId)+'/evidence/'+seq+'/original',{headers:{Authorization:'Bearer '+token}});
@@ -42,7 +43,7 @@ export function Evidence({entries,ask,token,caseId}:{token:string;caseId:string;
       const r=JSON.parse(entry.payload);let value=r.result?.structuredContent||r.result?.content?.[0]?.text||r.result;
       if(typeof value==='string'){try{value=JSON.parse(value)}catch{}}
       const preview=typeof value==='object'&&value?Object.entries(value).filter(([,v])=>['string','boolean','number'].includes(typeof v)).slice(0,4):[];
-      return <div className="receipt-card" key={entry.seq}><small>现场记录 #{entry.seq} · {entry.at.slice(11)} UTC</small><b>{r.scope||r.server}</b><code>{r.server} / {r.method}</code>{r.evidence_gap&&<p className="notice">证据存在缺口 · {r.evidence_gap}，不可作为恢复依据</p>}
+      return <div className="receipt-card" key={entry.seq} id={'evidence-'+entry.seq} tabIndex={-1}><small>现场记录 #{entry.seq} · {entry.at.slice(11)} UTC</small><b>{r.scope||r.server}</b><code>{r.server} / {r.method}</code>{r.evidence_gap&&<p className="notice">证据存在缺口 · {r.evidence_gap}，不可作为恢复依据</p>}
         {preview.map(([k,v])=><p key={k}>{k} · {String(v).slice(0,140)}</p>)}{!preview.length&&<p>{typeof value==='string'?value.slice(0,180):'已保存工具返回'}</p>}
         <details><summary>原始返回</summary><small>{r.restricted_original?'授权共享字段':'来源'} · {r.binding}</small><pre>{JSON.stringify(r.result,null,2)}</pre>
         {r.restricted_original&&<button onClick={()=>download(entry.seq)}>下载受限原件</button>}</details>

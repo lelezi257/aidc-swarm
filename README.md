@@ -24,3 +24,5 @@ uv run aidc-swarm serve --port 18858
 - [值班操作](docs/aidc/README.md)涵盖模型、渠道、告警、现场授权、交接与备份。[验收记录](docs/aidc/review/README.md)保留了改造前版本的数据和现场边界。
 
 [本轮独立版验收与高保真对照](docs/aidc/review/standalone/README.md)
+
+[值班工作台设计与本次两案验收](docs/aidc/duty-workbench.md)

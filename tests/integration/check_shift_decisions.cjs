@@ -27,7 +27,7 @@ async function run(){
   try {
     const page=await login(operator);
     const actions=page.locator('.conversation-decision');
-    await actions.locator(':scope > summary').click();
+    await page.getByRole('button',{name:'处置与复验',exact:true}).click();
     await actions.getByRole('button',{name:'生成提案'}).click();
     await actions.getByText('退回补查',{exact:true}).click();
     await actions.getByLabel('退回理由').fill('流量基线缺少本班核实');
@@ -48,7 +48,7 @@ async function run(){
 
     const next=await login(relief);
     await next.getByRole('button',{name:'查看交班单'}).click();
-    await next.getByRole('button',{name:'确认接班'}).click();
+    await next.locator('#case-duty').getByRole('button',{name:'确认接班'}).click();
     await next.locator('.dialog-history [data-event="case.handed_off"]').waitFor();
     await next.locator('#case-message').fill('review-cdu 请独立测量支路流量');
     await next.getByRole('button',{name:'发送',exact:true}).click();
@@ -62,7 +62,7 @@ async function run(){
       assert(Date.now()<deadline,'No post-action evidence arrived');
     }
     const drawer=next.locator('.conversation-decision');
-    await drawer.locator(':scope > summary').click();
+    await next.getByRole('button',{name:'处置与复验',exact:true}).click();
     const result=next.waitForResponse(r=>r.url().endsWith('/verify')&&r.request().method()==='POST');
     await drawer.getByRole('button',{name:'核对独立复验并结案'}).click();
     const response=await result;

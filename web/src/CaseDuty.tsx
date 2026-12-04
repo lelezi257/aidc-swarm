@@ -1,9 +1,10 @@
 import React,{useState} from 'react';
 
-export type CaseRights={member:string;owner:string|null;edit:boolean;manage:boolean;handoff_candidates?:string[];claim:boolean;takeover:boolean;approve:boolean;awaiting_member?:string;offer_seq?:number};
-type Props={rights?:CaseRights;id:string;token:string;alert:boolean;entries:{kind:string;payload:string}[]};
+export type CaseRights={member:string;owner:string|null;edit:boolean;manage:boolean;handoff_candidates?:string[];claim:boolean;takeover:boolean;approve:boolean;can_accept_handoff:boolean;awaiting_member?:string;offer_seq?:number};
+type Props={handoffSummary:string;rights?:CaseRights;id:string;token:string;alert:boolean;entries:{kind:string;payload:string}[]};
 
-export function CaseDuty({id,token,alert,entries,rights}:Props) {
+export function CaseDuty({id,token,alert,entries,rights,handoffSummary}:Props) {
+  const [handoffNote,setHandoffNote]=useState('');
   const [message,setMessage]=useState(''),[pending,setPending]=useState(false);
   const last=entries.filter(e=>e.kind==='site.takeover').slice(-1)[0];
   const manual=last && JSON.parse(last.payload).enabled;
@@ -19,7 +20,7 @@ export function CaseDuty({id,token,alert,entries,rights}:Props) {
       setMessage(result.awaiting_member?t('已交给指定接班人确认。','Waiting for the next owner to accept.'):result.member?t('本案成员权限已更新。','Case access updated.'):result.owner?'当前负责人 · '+result.owner : result.enabled?'已暂停新的现场指令。':'已退出人工接管。');
     }catch(e){setMessage(String(e));}finally{setPending(false);}
   }
-  return <details className="duty-card"><summary>值班与交接 · {manual?'人工接管中':'按审批处置'}</summary>
+  return <details className="duty-card" id="case-duty" tabIndex={-1}><summary>值班与交接 · {manual?'人工接管中':'按审批处置'}</summary>
     <p>人工接管会拦住尚未提交的新指令。已经发出的动作仍须查回执，员工可以继续只读取证。</p>
     {rights&&<p>{rights.member} · {rights.edit?'Edit':'View'} · {t('负责人','Owner')} {rights.owner || t('待认领','Unassigned')}</p>}
     {rights?.awaiting_member&&<section><h3>接班前核对</h3>{(()=>{const offer=entries.filter(e=>e.kind==='case.handoff_offered').at(-1);
@@ -27,13 +28,14 @@ export function CaseDuty({id,token,alert,entries,rights}:Props) {
     {alert&&rights?.claim&&<button disabled={pending} onClick={()=>run('claim','POST')}>认领告警</button>}
     <button disabled={pending||!rights?.takeover} onClick={()=>run('takeover?enabled='+!manual,'PUT')}>{manual?'恢复审批处置':'人工接管现场'}</button>
     {rights?.offer_seq&&<div><p>{t('等待接班人确认','Awaiting handoff')} · {rights.awaiting_member}</p>
-      {rights.member===rights.awaiting_member&&<button disabled={pending} onClick={()=>run('handoff/'+rights.offer_seq+'?accept=true','POST')}>{t('确认接班','Accept handoff')}</button>}
-      {(rights.manage||rights.member===rights.awaiting_member)&&<button disabled={pending} onClick={()=>run('handoff/'+rights.offer_seq+'?accept=false','POST')}>{t('取消本次交班','Cancel handoff')}</button>}
+      {rights.can_accept_handoff&&<button disabled={pending} onClick={()=>run('handoff/'+rights.offer_seq+'?accept=true','POST')}>{t('确认接班','Accept handoff')}</button>}
+      {(rights.manage||rights.can_accept_handoff)&&<button disabled={pending} onClick={()=>run('handoff/'+rights.offer_seq+'?accept=false','POST')}>{t('取消本次交班','Cancel handoff')}</button>}
     </div>}
-    <form onSubmit={e=>{e.preventDefault();const d=new FormData(e.currentTarget);run('handoff','POST',{key:d.get('member'),text:d.get('note')});}}>
+    {rights?.manage&&<form onSubmit={e=>{e.preventDefault();const d=new FormData(e.currentTarget);run('handoff','POST',{key:d.get('member'),text:d.get('note')});}}>
+      {rights?.manage&&!handoffNote&&<button type="button" onClick={()=>setHandoffNote(handoffSummary)}>整理交班摘要</button>}
       <label>接班成员<select name="member" defaultValue="" required><option value="">选择接班成员</option>{rights?.handoff_candidates?.map(m=><option key={m}>{m}</option>)}</select></label>
-      <label>交班说明<textarea name="note" placeholder="可选，系统会附上当前动作和观察事项"/></label>
-      <button disabled={pending||!rights?.manage}>发起交班</button></form>
+      <label>交班说明<textarea name="note" value={handoffNote} onChange={e=>setHandoffNote(e.target.value)} placeholder="可选，系统会附上当前动作和观察事项"/></label>
+      <button disabled={pending||!rights?.manage}>发起交班</button></form>}
     {rights?.manage&&<form onSubmit={e=>{e.preventDefault();const d=new FormData(e.currentTarget);
       run('members/'+encodeURIComponent(String(d.get('subject')))+'?'+new URLSearchParams({level:String(d.get('level'))}),'PUT');}}>
       <label>{t('协作成员 ID','Collaborator ID')}<input name="subject" required/></label>

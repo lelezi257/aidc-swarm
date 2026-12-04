@@ -6,7 +6,9 @@ import type {Worker} from './WorkerRole';
 
 export type CaseSummary = {id:string; goal:string; opened:string; unstaffed?:boolean;duty_recipient?:string;review_due?:boolean;inaction?:string;reviewer?:string;handoff_to?:string; updated:string; origin:string; pending:number; waiting:boolean;
   scope:string[]; evidence_count:number; active:number; handoff:boolean; unsettled:number; closed:boolean;
-  has_execution:boolean; mine:boolean; owner:string|null};
+  has_execution:boolean; mine:boolean; owner:string|null; editable?:boolean; can_approve?:boolean; can_accept_handoff?:boolean;
+  unknown_action?:string; takeover?:boolean; verification_seq?:number; review_deadline?:number;
+  proposals?:{id:string; deadline:number; command:boolean; requester:string; reviewer?:string}[]};
 export type Entry = {seq:number;delivery:string;kind:string;at:string;payload:string};
 export type Page = 'home'|'tasks'|'scene'|'new'|'team'|'models'|'library'|'site'|'channels';
 
@@ -28,8 +30,8 @@ export function Topbar({user,tenant,role,page,ask,takeover,toggle}:{user:string;
   const label=groups.flatMap(g=>g.items.map(i=>({page:i.page,label:i.label}))).find(i=>i.page===page)?.label || '发起任务';
   return <header className="topbar"><button data-testid="aidc-menu" className="mobile-menu" onClick={toggle} aria-label="导航"><Menu size={18}/></button>
     <Brand/><span className="tenant"><i/>{tenant}</span><span className="crumb">{label}</span>
-    <div className="top-actions">{takeover&&<button onClick={takeover} data-testid="aidc-top-duty"><Shield/>人工接管</button>}
-    <button className="primary" data-testid="aidc-top-chat" onClick={ask}><MessageSquare/>问 HyperAgent</button>
+    <div className="top-actions">{takeover&&<button onClick={takeover} data-testid="aidc-top-duty" aria-label="人工接管" title="人工接管"><Shield/><span>人工接管</span></button>}
+    <button className="primary" data-testid="aidc-top-chat" onClick={ask} aria-label="问 HyperAgent" title="问 HyperAgent"><MessageSquare/><span>问 HyperAgent</span></button>
     <span className="identity"><Fingerprint/>{user} · {role==='admin'?'管理员':role==='edit'?'协作成员':'只读成员'}</span></div></header>;
 }
 export function Navigation({page,go,open}:{page:Page;go:(p:Page)=>void;open:boolean}){
@@ -43,16 +45,16 @@ export function Navigation({page,go,open}:{page:Page;go:(p:Page)=>void;open:bool
 
 }
 export function status(c:CaseSummary){
-  if(c.unsettled)return '待核查现场'; if(c.handoff)return '待接班'; if(c.pending)return '待审批';
-  if(c.closed)return '已结案'; if(c.waiting)return '待确认'; if(c.has_execution)return '待复验';
+  if(c.closed)return '已结案'; if(c.unknown_action)return '待核查现场'; if(c.unsettled)return '动作在途';
+  if(c.handoff)return '待接班'; if(c.takeover)return '人工接管'; if(c.proposals?.length)return '待审批'; if(c.waiting)return '待确认'; if(c.verification_seq)return '复验待核对'; if(c.has_execution)return '待复验';
   return c.active?'调查中':'待跟进';
 }
 export function Status({c}:{c:CaseSummary}){
-  const tone=c.closed?'green':c.handoff||c.unsettled||c.pending||c.waiting?'amber':'blue';
+  const tone=c.closed?'green':c.handoff||c.unsettled||c.proposals?.length||c.waiting||c.takeover?'amber':'blue';
   return <span className={'status '+tone}><i/>{status(c)}</span>;
 }
 export function caseTitle(goal:string){
-  const first=goal.replace(/^监控告警[：:]\s*/,'').split(/。|\n/)[0].trim();
+  const first=goal.replace(/^监控告警\s*[：:·]\s*/,'').split(/。|\n/)[0].trim();
   return first.replace(/\b([a-z]+-sandbox-)([a-f0-9]{8})-[a-f0-9-]{27,}\b/g,'$1$2…') || goal;
 }
 export function CaseQueue({rows,id,select,create}:{rows:CaseSummary[];id:string;select:(id:string)=>void;create:()=>void}){

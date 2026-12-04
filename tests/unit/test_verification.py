@@ -1,10 +1,13 @@
+from aidc_swarm.actions.actions import Actions
 from aidc_swarm.actions.verification import matches, verify
 from aidc_swarm.cases.cases import CaseLedger
+from aidc_swarm.cases.overview import overview
 import pytest
 
 
 def test_effect_requires_current_independent_evidence(tmp_path):
     ledger = CaseLedger(tmp_path / "db")
+    Actions(ledger)
     case = ledger.open(
         "west",
         "web",
@@ -48,11 +51,15 @@ def test_effect_requires_current_independent_evidence(tmp_path):
     ledger.evidence("west", "check-r", "check", evidence)
     with pytest.raises(ValueError):
         verify(ledger, "west", case, "lead")
+    assert "verification_seq" not in overview(ledger, "west", "lead", True)[0]
     seq = ledger.history("west", case)[-1]["seq"]
     ledger.evidence(
         "west", "check-r", "check", {**evidence, "read_started_after_seq": seq}
     )
-    assert verify(ledger, "west", case, "lead")["state"] == "closed"
+    ready = overview(ledger, "west", "lead", True)[0]["verification_seq"]
+    result = verify(ledger, "west", case, "lead")
+    assert result["state"] == "closed" and result["receipt_seq"] == ready
+    assert "verification_seq" not in overview(ledger, "west", "lead", True)[0]
     assert verify(ledger, "west", case, "lead") == {"state": "closed"}
     seq, original = ledger.archive("west", case)
     assert original and f"# {case}" in original
@@ -70,3 +77,28 @@ def test_effect_requires_current_independent_evidence(tmp_path):
     assert ledger.archive("west", case)[1] == original
     assert "second-shift" not in original
     assert not matches({}, [])
+
+
+def test_coordinator_can_read_only_shared_receipt_from_its_active_case(tmp_path):
+    ledger = CaseLedger(tmp_path / "db")
+    first = ledger.open("west", "web", "first", "Investigate", "chief", {}, "lead")
+    second = ledger.open("west", "web", "second", "Investigate", "chief", {}, "lead")
+    keys = [ledger.key(case, "intake") for case in (first, second)]
+    for i, key in enumerate(keys):
+        ledger.accepted(key, f"initial-{i}")
+    receipt = {"scope": "node", "result": {"shared": "visible"}, "restricted_original": True}
+    ledger.evidence("west", "initial-0", "chief", receipt)
+    ledger.evidence("west", "initial-1", "chief", receipt)
+    own = ledger.history("west", first)[-1]["seq"]
+    other = ledger.history("west", second)[-1]["seq"]
+    followup = ledger.reply("west", first, "ask", f"Explain receipt {own}", "lead")
+    ledger.accepted(followup, "followup")
+    view = ledger.read_shared_receipt("west", "followup", "chief", own)
+    assert view["receipt_seq"] == own and view["result"] == {"shared": "visible"}
+    with pytest.raises(PermissionError):
+        ledger.read_shared_receipt("west", "followup", "chief", other)
+    with pytest.raises(PermissionError):
+        ledger.read_shared_receipt("west", "initial-0", "chief", own)
+    ledger.ended(followup, "completed", ["done"])
+    with pytest.raises(PermissionError):
+        ledger.read_shared_receipt("west", "followup", "chief", own)

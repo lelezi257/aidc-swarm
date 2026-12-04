@@ -32,10 +32,13 @@ class Handler(BaseHTTPRequestHandler):
                           "selected":call[0] if call else None}), flush=True)
         return call
 
+    def answer(self, body):
+        return "现场结果已提交。"
+
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         call = self.choose(body)
-        content = {"role":"assistant","content":"现场结果已提交。"}
+        content = {"role":"assistant","content":self.answer(body) if call is None else ""}
         reason = "stop"
         if call:
             reason = "tool_calls"

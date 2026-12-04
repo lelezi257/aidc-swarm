@@ -1,0 +1,216 @@
+// Invoked by check_duty_workbench.py against a fresh loopback workbench.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { chromium } = require('playwright');
+
+async function run() {
+  const { url, operator, relief, observer, cases, artifacts } = JSON.parse(fs.readFileSync(0, 'utf8'));
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
+  const errors = [];
+
+  const button = (page, name) => page.getByRole('button', { name, exact: true });
+  const timeline = (page, kind) => page.locator('.dialog-history [data-event="' + kind + '"]');
+  const recommend = (page, name) => button(page.getByTestId('aidc-next-step'), name);
+  const screenshot = (page, name) => page.screenshot({ path: path.join(artifacts, name + '.png') });
+  const nav = (page, section) => page.getByTestId('aidc-nav-' + section);
+  const header = (page, title) => page.getByRole('heading', { name: title });
+  const notify = (stage) => console.log(stage);
+  async function login(credential, width = 1360) {
+    const page = await browser.newPage({ viewport: { width, height: 896 }, acceptDownloads: true });
+    page.on('pageerror', error => errors.push(error.message));
+    page.setDefaultTimeout(40000);
+    await page.goto(url);
+    await page.getByLabel('站点访问凭据').fill(credential);
+    await button(page, '进入').click();
+    await header(page, '值班首页').waitFor();
+    return page;
+  }
+
+  async function open(page, caseId, next) {
+    await nav(page, 'home').click();
+    const priority = page.locator('.duty-focus-row').filter({ hasText: caseId.slice(0, 12) });
+    await button(priority, next).click();
+    await page.waitForURL('**/#case/' + caseId);
+  }
+
+  async function ask(page, text) {
+    if (text) await page.locator('#case-message').fill(text);
+    await button(page, '发送').click();
+  }
+
+  async function handoff(page, note) {
+    await button(page, '交班与报告').click();
+    const details = page.locator('.duty-card');
+    if ((await details.getAttribute('open')) === null) await details.locator('summary').click();
+    await page.getByLabel('接班成员').selectOption('relief');
+    await page.getByLabel('交班说明').fill(note);
+    await button(page, '发起交班').click();
+    await timeline(page, 'case.handoff_offered').last().waitFor();
+  }
+
+  async function assertArchive(page, service) {
+    await button(page, '打开验证报告').click();
+    const report = page.locator('.report-body');
+    await report.waitFor();
+    const sourceRecord = report.getByRole('button', { name: /^记录 \d+$/ }).first();
+    const recordSeq = (await sourceRecord.innerText()).match(/\d+/)[0];
+    await sourceRecord.click();
+    await page.locator('#event-' + recordSeq + '[open]').waitFor();
+    assert.match(await report.innerText(), /relief.*确认复验通过/s);
+    const reportDownload = page.waitForEvent('download');
+    await button(page, '下载工单报告').click();
+    assert.equal((await reportDownload).suggestedFilename(), cases[service] + '.md');
+    const attached = page.waitForEvent('download');
+    await button(page, '下载 verification.md').click();
+    const file = await attached;
+    assert.match(fs.readFileSync(await file.path(), 'utf8'), /独立复验/);
+    await screenshot(page, service + '-archive');
+    await ask(page, '请解释归档证据从哪里来。');
+    await page.locator('.dialog-history .agent-message').getByText('归档证据解释：已读取签收时保存的独立复验回执。').last().waitFor();
+  }
+
+  try {
+    const oncall = await login(operator);
+    const next = await login(relief);
+    const readOnly = await login(observer, 1144);
+    await screenshot(oncall, 'duty-home');
+    for (const service of ['inference', 'training']) {
+      const caseId = cases[service];
+      await open(oncall, caseId, '认领告警');
+      await button(oncall.locator('#case-duty'), '认领告警').click();
+      await oncall.locator('.page-head').getByText(/负责人 operator/).waitFor();
+      await oncall.getByLabel('协作成员 ID').fill('observer');
+      await oncall.getByLabel('本案权限').selectOption('view');
+      const sharing = oncall.waitForResponse(response => response.url().includes('/members/observer')
+          && response.request().method() === 'PUT');
+      await button(oncall, '更新成员权限').click();
+      assert.equal((await sharing).status(), 200);
+      assert.equal((await readOnly.request.post(url + '/api/cases/' + caseId + '/verify',
+        { headers: { Authorization: 'Bearer ' + observer } })).status(), 403);
+      await timeline(oncall, 'delegation.queued').first().waitFor();
+      await timeline(oncall, 'evidence.collected').first().waitFor();
+      await timeline(oncall, 'action.proposed').first().waitFor();
+      const dialog = oncall.locator('.dialog-history');
+      await button(dialog, '查看这次派工轨迹').first().click();
+      await oncall.getByTestId('aidc-worker-trace').waitFor();
+      assert.match(await oncall.getByTestId('aidc-worker-trace').innerText(), service === 'training' ? /Slurm 调查员/ : /推理调查员/);
+      const experience = oncall.getByTestId('aidc-experience-trace');
+      for (const label of ['Skill', 'Memory']) {
+        const record = experience.locator('summary').filter({ hasText: new RegExp(label + '.*有读取记录') });
+        await record.waitFor();
+        await record.click();
+        await experience.locator('details[open]').getByText(/read_case_experience/).last().waitFor();
+      }
+      const evidence = timeline(oncall, 'evidence.collected').first();
+      const sequence = await evidence.getAttribute('data-seq');
+      await button(evidence, '查看证据 #' + sequence).click();
+      const card = oncall.locator('#evidence-' + sequence);
+      assert.equal(await card.evaluate(node => node === document.activeElement), true);
+      await button(card, '追问这条证据').click();
+      assert.match(await oncall.locator('#case-message').inputValue(), new RegExp('第 ' + sequence + ' 条回执'));
+      await ask(oncall);
+      await dialog.getByText(new RegExp('证据解释：已读取回执 #' + sequence)).waitFor();
+      assert.match(await dialog.getByText(/证据解释/).last().innerText(),
+        service === 'training' ? /slurm\/job\// : /aidc-duty-acceptance\/inference/);
+      await screenshot(oncall, service + '-evidence');
+      notify(service + ': HyperAgent dispatched, worker and evidence links work, follow-up returned.');
+
+      await nav(readOnly, 'tasks').click();
+      await readOnly.getByRole('searchbox').fill(caseId);
+      await readOnly.locator('.case-row').click();
+      await recommend(readOnly, '查看待批方案').click();
+      assert.equal(await button(readOnly, '审阅并批准').count(), 0);
+      assert.equal(await button(readOnly, '发送').isDisabled(), true);
+      await recommend(oncall, '审阅待批处置').click();
+      const proposal = oncall.locator('.conversation-decision .option[id^="proposal-"]');
+      const actionId = (await proposal.getAttribute('id')).slice('proposal-'.length);
+      await proposal.getByText('查看独立复验条件', { exact: true }).click();
+      assert.match(await proposal.locator('.verification-contract').innerText(),
+        service === 'training' ? /observed_recovery.*true/ : /status.*200/);
+      await button(proposal, '审阅并批准').click();
+      const approve = oncall.waitForResponse(response => response.url().endsWith('/' + actionId + '/approve')
+          && response.request().method() === 'POST');
+      await button(oncall, '确认批准此动作').click();
+      const approval = await approve;
+      assert.equal(approval.status(), 200, await approval.text());
+      assert.equal((await approval.json()).state, service === 'training' ? 'unknown' : 'executed');
+      await timeline(oncall, service === 'training' ? 'action.unknown' : 'action.executed').waitFor();
+      const unknown = service === 'training';
+      await handoff(oncall, unknown ? '执行回执未知，接班后按记录的原编号核查，不要重发。' : '副本已经恢复。请再用独立请求验收。');
+      await open(next, caseId, '确认接班');
+      if (unknown) {
+        await next.getByText('待核查原动作，不得重发 · ' + actionId, { exact: true }).waitFor();
+        await screenshot(next, 'training-handoff-unknown');
+      }
+      await button(next.locator('#case-duty'), '确认接班').click();
+      await timeline(next, 'case.handed_off').waitFor();
+      if (unknown) {
+        await recommend(next, '按原动作编号核查').click();
+        const approval = button(next, '审阅并批准');
+        assert.equal(await approval.count(), 0);
+        const reconcile = next.waitForResponse(response => response.url().endsWith('/' + actionId + '/reconcile')
+            && response.request().method() === 'POST');
+        await button(next, '按原动作编号核查现场').click();
+        const result = await reconcile;
+        assert.equal(result.status(), 200, await result.text());
+        assert.equal((await result.json()).state, 'executed');
+        await timeline(next, 'action.executed').waitFor();
+      }
+      notify(service + ': approval and handoff through two actual logins.');
+      await recommend(next, '请 HyperAgent 补充复验').click();
+      assert.match(await next.locator('#case-message').inputValue(), /安排独立复验/);
+      // Use the same natural-language workflow with the scoped lab fixture.
+      await ask(next);
+      await recommend(next, '核对独立复验').waitFor();
+      await recommend(next, '核对独立复验').click();
+      const verification = next.getByRole('button', { name: /核对复验回执 #/ });
+      await verification.click();
+      await next.locator('.receipt-card:focus').waitFor();
+      await screenshot(next, service + '-verification');
+      await button(next, '处置与复验').click();
+      const signed = next.waitForResponse(response => response.url().endsWith('/verify')
+          && response.request().method() === 'POST');
+      await button(next, '核对独立复验并结案').click();
+      const result = await signed;
+      assert.equal(result.status(), 200, await result.text());
+      assert.equal((await result.json()).accepted_by, 'relief');
+      await assertArchive(next, service);
+      notify(service + ': independent verification, signed archive and attachment downloads passed.');
+    }
+    const thread = next.locator('.dialog');
+    for (const [width, height] of [[1144, 802], [390, 844]]) {
+      await next.setViewportSize({ width, height });
+      await next.evaluate(() => window.scrollTo(0, 0));
+      const region = await thread.boundingBox();
+      const viewport = await next.evaluate(() => {
+        const scrollWidth = document.documentElement.scrollWidth;
+        const overflowing = [...document.querySelectorAll('#root *')].filter(node => {
+          const bounds = node.getBoundingClientRect();
+          return bounds.width && bounds.right > innerWidth + 1 && getComputedStyle(node).position !== 'absolute';
+        }).slice(0, 12).map(node => [node.tagName, node.getAttribute('class'), Math.round(node.getBoundingClientRect().right)]);
+        return { scrollWidth, overflowing };
+      });
+      assert.ok(viewport.scrollWidth <= width, 'horizontal overflow at ' + width + 'px: ' + JSON.stringify(viewport));
+      assert.ok(Math.abs(region.y + region.height - height) <= 2, 'chat and composer should fill the viewport');
+    }
+    await next.setViewportSize({ width: 1360, height: 896 });
+    await next.locator('#case-message').fill('训练工单待发草稿');
+    await next.locator('.case-switcher > summary').click();
+    await next.locator('.queue-item[data-variant="' + cases.inference + '"]').click();
+    assert.equal(await next.locator('#case-message').inputValue(), '');
+    await next.locator('.queue-item[data-variant="' + cases.training + '"]').click();
+    assert.equal(await next.locator('#case-message').inputValue(), '训练工单待发草稿');
+    assert.deepEqual(errors, []);
+    notify('Mobile layout, report links and per-case chat drafts passed.');
+  } catch (error) {
+    await Promise.all(browser.contexts().flatMap(context => context.pages()).map(async (page, i) => {
+      await screenshot(page, 'failure-' + i);
+      fs.writeFileSync(path.join(artifacts, 'browser-' + i + '.txt'), await page.locator('body').innerText());
+    }));
+    throw error;
+  } finally {
+    await browser.close();
+  }
+}
+run().catch(error => { console.error(error); process.exitCode = 1; });
