@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 
 from openjiuwen.core.foundation.tool import Tool, ToolCard
 from openjiuwen.harness.rails.base import DeepAgentRail
@@ -42,14 +43,53 @@ def experience(params, context):
     documents, library, ledger = context.extras["aidc.documents"]
     execution = context.execution
 
-    def read(ref):
+    def read(ref, attachment=None):
         intake = ledger.read_intake(execution.namespace_id, execution.request_id, execution.agent_id)
         if "archive" in intake or ref not in documents:
             raise PermissionError("Experience is outside this delivery")
-        return library.document(execution.namespace_id, ref)
+        return library.document(execution.namespace_id, ref, attachment=attachment)
 
-    return DeliveryTool("read_case_experience", "Read one assigned Skill or knowledge document by version. "
-                        + str(documents), {"ref": {"type": "string", "enum": sorted(documents)}}, read)
+    description = "Read one assigned Skill or knowledge document by version. Reference files are read as text. "
+    ref_arg = {"type": "string"}
+    if len(documents) <= 12:
+        description += str(documents)
+        ref_arg["enum"] = sorted(documents)
+    else:
+        description += "Use search_case_experience to obtain matching version references before reading."
+    return DeliveryTool("read_case_experience", description,
+                        {"ref": ref_arg, "attachment": {"type": "string", "description": "An exact file name listed by this document"}},
+                        read, required=["ref"])
+
+
+def search_experience(params, context):
+    documents, _, ledger = context.extras["aidc.documents"]
+    execution = context.execution
+
+    def search(query, kind=None):
+        intake = ledger.read_intake(execution.namespace_id, execution.request_id, execution.agent_id)
+        if "archive" in intake:
+            raise PermissionError("Experience is outside this delivery")
+        if not query.strip() or len(query) > 300:
+            raise ValueError("Provide a short query")
+        terms = re.findall(r"[a-z0-9]+|[\u3400-\u9fff]+", query.casefold())
+        tokens = {piece for term in terms for piece in ([term] + [term[i:i+2] for i in range(len(term)-1)]
+                  if re.search(r"[\u3400-\u9fff]", term) else [term])}
+        ranked = []
+        for ref, doc in documents.items():
+            if kind and doc["kind"] != kind:
+                continue
+            label = " ".join([doc["name"], doc["title"], *doc["tags"]]).casefold()
+            description = (doc["summary"] + " " + doc["scope"]).casefold()
+            score = sum(3 * (word in label) + (word in description) for word in tokens)
+            if score:
+                ranked.append((score, ref, doc))
+        ranked.sort(key=lambda row: (-row[0], row[1]))
+        return [{"ref": ref, **doc} for _, ref, doc in ranked[:8]]
+
+    return DeliveryTool("search_case_experience", "Find assigned Skills or knowledge by symptom, task, or scope. "
+                        "Returns up to eight version references and summaries, not body text.",
+                        {"query": {"type": "string", "maxLength": 300},
+                         "kind": {"type": "string", "enum": ["skill", "memory"]}}, search, required=["query"])
 
 
 def attachment(params, context):
@@ -151,6 +191,7 @@ def sandbox(params, context):
 
 
 register_tool_provider("aidc.case.experience", experience)
+register_tool_provider("aidc.case.search_experience", search_experience)
 register_tool_provider("aidc.case.attachment", attachment)
 register_tool_provider("aidc.case.sandbox", sandbox)
 

@@ -50,9 +50,9 @@ def register(app, *, case_access, db, employees, ledger, library, principal, ser
         if saved is None:
             raise HTTPException(409, "缺少本轮的员工发布快照")
         available = library.candidates(tenant, saved[0], service.workspaces.path(tenant, record.agent_id))
-        reads = [r for r in executions(case_id, person) if r["request"] == request_id and r["kind"] == "tool.completed"
-                 and r["status"] == "succeeded" and r["referenced_documents"]]
-        return {**available, "agent": record.agent_id, "version": record.config_version, "reads": reads}
+        steps = [r for r in executions(case_id, person) if r["request"] == request_id and r["kind"] == "tool.completed"]
+        reads = [r for r in steps if r["status"] == "succeeded" and r["referenced_documents"]]
+        return {**available, "agent": record.agent_id, "version": record.config_version, "reads": reads, "steps": steps}
 
     @app.get("/api/cases/{case_id}/report",response_class=PlainTextResponse)
     def report(case_id: str, person=Depends(principal)):

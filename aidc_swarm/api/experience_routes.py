@@ -2,9 +2,16 @@ from __future__ import annotations
 import re
 import json
 from dataclasses import replace
-from fastapi import Depends, FastAPI, HTTPException, Request
-from aidc_swarm.host.models import ColleagueSettings, CapabilitySelection, PersistentAgentError
+from fastapi import Depends, HTTPException
+from pydantic import Field
+from aidc_swarm.agents.experience_market import AssetContent, portable
+from aidc_swarm.host.models import PersistentAgentError
 from aidc_swarm.api.schemas import Document
+
+
+class CaseLesson(Document):
+    title: str = Field(default="", max_length=120)
+    scope: str = Field(default="", max_length=1500)
 
 
 def register(app, *, case_access, experience_selection, ledger, library, principal, roles, service):
@@ -22,7 +29,7 @@ def register(app, *, case_access, experience_selection, ledger, library, princip
             raise HTTPException(422, str(exc)) from exc
 
     @app.post("/api/cases/{case_id}/experience-drafts")
-    def propose_experience(case_id:str, body:Document, person=Depends(principal)):
+    def propose_experience(case_id:str, body:CaseLesson, person=Depends(principal)):
         case_access(person,case_id,edit=True)
         if body.kind not in {"skill","memory"} or not re.fullmatch("[a-z][a-z0-9-]{0,47}",body.name):
             raise HTTPException(422,"请选择经验类型，并填写英文短名称")
@@ -47,8 +54,13 @@ def register(app, *, case_access, experience_selection, ledger, library, princip
             if not row:
                 raise HTTPException(404)
             doc=json.loads(row[0])
-            ref=library.publish(t,**{k:doc[k] for k in ("kind","name","summary","source","body")})
-            data={"ref":ref,"draft":seq,"reviewer":person["id"]}
+            fields = {k:doc[k] for k in ("kind","name","summary","source","body","title","scope") if k in doc}
+            try:
+                item = AssetContent.model_validate(fields)
+                ref = library.publish(t, item.kind, item.name, item.summary, item.source, item.body, metadata=portable(item), origin="case")
+            except ValueError as exc:
+                raise HTTPException(422, "请核对经验的格式和资产状态") from exc
+            data={"ref":ref,"draft":seq,"reviewer":person["id"],"asset":item.kind+":"+item.name}
             ledger.event(store,case_id,ledger.key(case_id,"intake"),"experience.published",data)
             return data
 
@@ -65,17 +77,26 @@ def register(app, *, case_access, experience_selection, ledger, library, princip
 
     @app.put("/api/team/{agent}/experience")
     def bind_experience(agent: str, refs: list[str], revision: int | None = None, t=Depends(roles("admin"))):
-        current = experience_selection(t, agent)
-        if revision is not None and revision != current["revision"]:
-            raise HTTPException(409, "员工配置已更新，请重新载入")
+        if len(refs) > 100 or len(refs) != len(set(refs)):
+            raise HTTPException(422, "每位员工最多绑定 100 个不同的版本")
         try:
-            bindings = library.select(t, refs)
-            settings = service.read_settings(t, agent)
-            service.update_settings(t, agent, replace(settings, capabilities=replace(settings.capabilities, **bindings)),
-                                    expected_revision=current["revision"])
-            service.publish(t, agent, expected_revision=current["revision"] + 1)
+            with library.lock:
+                current = experience_selection(t, agent)
+                if revision is not None and revision != current["revision"]:
+                    raise HTTPException(409, "员工配置已更新，请重新载入")
+                bindings = library.select(t, refs)
+                settings = service.read_settings(t, agent)
+                wanted = replace(settings, capabilities=replace(settings.capabilities, **bindings))
+                if current["unpublished"] and not (current["only_asset_draft"] and wanted == settings):
+                    raise HTTPException(409, "员工还有其他未发布修改。请先处理员工草稿")
+                if set(current["refs"]) != set(refs):
+                    revision = current["revision"]
+                    if not current["unpublished"]:
+                        service.update_settings(t, agent, wanted, expected_revision=revision)
+                        revision += 1
+                    service.publish(t, agent, expected_revision=revision)
+                return experience_selection(t, agent)
         except PersistentAgentError as exc:
             raise HTTPException(409, exc.code) from exc
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
-        return experience_selection(t, agent)

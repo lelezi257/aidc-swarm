@@ -109,5 +109,11 @@ def register(app, *, library, profiles, published_team, roles, selection, servic
 
     @app.post("/api/team")
     def worker(body: Employee,t=Depends(roles("admin"))):
-        return {"id":service.create_colleague(t,ColleagueSettings(name=body.name,description=body.specialty,capabilities=replace(selection(t,body.model_profile),**library.select(t,body.experience)),
-                                 persona=worker_persona(body.specialty))).agent_id}
+        try:
+            with library.lock:
+                capabilities = replace(selection(t, body.model_profile), **library.select(t, body.experience))
+                person = service.create_colleague(t, ColleagueSettings(name=body.name, description=body.specialty,
+                    capabilities=capabilities, persona=worker_persona(body.specialty)))
+                return {"id": person.agent_id}
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc

@@ -1,5 +1,6 @@
 from __future__ import annotations
 import asyncio
+from dataclasses import replace
 from functools import partial
 from aidc_swarm.config import SiteSettings, initial_model_name, initial_models
 from aidc_swarm.host.session_scheduler import SchedulerLimits
@@ -34,7 +35,7 @@ from aidc_swarm.host.models import require_identifier
 from aidc_swarm.host.service import ConfiguredModelProvider, PersistentAgentService
 from aidc_swarm.host.ports.window_backend import WindowBackendStore
 from aidc_swarm.agents.identity import CHIEF, PERSONA
-from aidc_swarm.api import initialization_routes, pack_routes, replay_routes, ticket_routes
+from aidc_swarm.api import initialization_routes, market_routes, pack_routes, replay_routes, ticket_routes
 from aidc_swarm.intake.tickets import TicketBridge
 from aidc_swarm.api import (
     on_call_routes,
@@ -265,8 +266,12 @@ def create_app() -> FastAPI:
             raise HTTPException(404)
         published = definition.published_settings
         refs = list(published.capabilities.skills + published.capabilities.knowledge) if published else []
+        pending = service.read_settings(tenant, agent)
+        normalized = replace(pending, capabilities=replace(pending.capabilities,
+            skills=published.capabilities.skills, knowledge=published.capabilities.knowledge)) if published else None
         return {"version": definition.current_version, "revision": definition.revision, "refs": refs,
-                "unpublished": definition.revision != definition.published_revision}
+                "unpublished": definition.revision != definition.published_revision,
+                "only_asset_draft": published is not None and normalized == published}
 
     def published_team(tenant):
         connected = {item.agent_id for item in employees.connections(tenant)}
@@ -344,6 +349,7 @@ def create_app() -> FastAPI:
     channels_routes.register(app, channels=channels, duty=duty, gateway_scope=gateway_scope, im_setup=im_setup, members=members, principal=principal, roles=roles)
     site_routes.register(app, channels=channels, connector_health=connector_health, control=control, members=members, principal=principal, profiles=profiles, roles=roles, service=service)
     experience_routes.register(app, case_access=case_access, experience_selection=experience_selection, ledger=ledger, library=library, principal=principal, roles=roles, service=service)
+    market_routes.register(app, library=library, roles=roles, principal=principal, employees=employees)
     employees_routes.register(app, library=library, profiles=profiles, published_team=published_team, roles=roles, selection=selection, service=service, specialist=specialist, worker_persona=worker_persona)
     intake_routes.register(app, case_access=case_access, intake=intake, ledger=ledger, principal=principal, roles=roles)
     cases_routes.register(app, case_access=case_access, ledger=ledger, principal=principal, roles=roles)

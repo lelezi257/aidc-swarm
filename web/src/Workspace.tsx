@@ -21,6 +21,8 @@ const groups = [
 export function readRoute(){
   const hash=location.hash.slice(1);
   if(/^case\/OPS-[a-f0-9]{32}$/.test(hash)) return {page:'scene' as Page,id:hash.slice(5)};
+  const asset=hash.match(/^library\/((?:skill|memory):[a-z][a-z0-9-]{0,47})$/);
+  if(asset)return {page:'library' as Page,id:'',asset:asset[1]};
   const pages=groups.flatMap(g=>g.items.map(i=>String(i.page)));
   return {page:(hash==='new'||hash==='channels'||hash==='initialization'||pages.includes(hash)?hash:'home') as Page,id:''};
 }

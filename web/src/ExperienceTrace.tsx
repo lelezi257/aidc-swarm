@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 
-type Doc = {ref:string;kind:string;name:string;summary:string};
+type Doc = {ref:string;kind:string;name:string;title?:string;number?:number;summary:string};
+type Step = {event:string;tool:string;status:string;occurred_at:string;referenced_documents:string[]};
 type Result = {version:string;knowledge_copy_available:boolean;documents:Doc[];
-  reads:{event:string;tool:string;occurred_at:string;referenced_documents:string[]}[]};
+  reads:Step[];steps?:Step[]};
 const t=(zh:string,en:string)=>document.documentElement.lang==='en'?en:zh;
 
 export function ExperienceTrace({request,path,api}:{request:string;path:string;api:(p:string)=>Promise<Result>}){
@@ -20,8 +21,11 @@ export function ExperienceTrace({request,path,api}:{request:string;path:string;a
       {!value.documents.length&&<p>{t('没有可核对的本站经验。','No site documents could be confirmed.')}</p>}
       {value.documents.map(d=>{
         const reads=value.reads.filter(r=>r.referenced_documents.includes(d.ref));
-        return <details key={d.ref}><summary>{d.kind==='skill'?'Skill':'Memory'} · {d.name} · {
+        return <details key={d.ref}><summary>{d.kind==='skill'?'Skill':'知识'} · {d.title||d.name}{d.number?` v${d.number}`:''} · {
           reads.length?t('有读取记录','Read recorded'):t('未见读取记录','No recorded read')}</summary>
           <small>{d.ref}</small><p>{d.summary}</p>{reads.map(r=><small key={r.event}>{r.occurred_at} · {r.tool} · {r.event}</small>)}</details>;
-      })}</>}</section>;
+      })}
+      {value.steps?.some(step=>step.referenced_documents.length>0)&&<ol aria-label="读取与现场取证顺序">{value.steps.filter(s=>s.referenced_documents.length||/search_case_experience|read_site_evidence/.test(s.tool)).map(s=><li key={s.event}>
+        {s.referenced_documents.length?s.referenced_documents.map(ref=>{const doc=value.documents.find(d=>d.ref===ref);return doc?`${doc.title||doc.name} v${doc.number||'?'}`:ref;}).join('、'):s.tool==='read_site_evidence'?'查询现场证据':'搜索经验目录'} · {s.status==='succeeded'?'成功':s.status}
+        <small>{s.occurred_at} · {s.tool}</small></li>)}</ol>}</>}</section>;
 }

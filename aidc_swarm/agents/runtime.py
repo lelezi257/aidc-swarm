@@ -155,10 +155,13 @@ async def prepare_case_tools(spec, context, record, *, ledger: CaseLedger, libra
                 issued["aidc.mcp.read"] = "read_site_evidence"
         office = service.workspaces.path(record.namespace_id, record.agent_id)
         catalog = library.candidates(record.namespace_id, snapshot, office)
-        documents = {d["ref"]: (d["kind"], d["summary"]) for d in catalog["documents"]}
+        documents = {d["ref"]: {key: d[key] for key in ("kind", "name", "title", "summary", "scope", "tags")}
+                     for d in catalog["documents"]}
         if documents:
             context.extras["aidc.documents"] = (documents, library, ledger)
             issued["aidc.case.experience"] = "read_case_experience"
+            if len(documents) > 12:
+                issued["aidc.case.search_experience"] = "search_case_experience"
         procedures = site_action_options(actions, record.namespace_id, case, record.agent_id)
         if procedures:
             context.extras["aidc.site.actions"] = (ledger, actions, procedures)

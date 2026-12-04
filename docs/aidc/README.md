@@ -3,6 +3,7 @@
 当前发行包是 aidc-swarm，员工宿主从 WorkSwarm 引入，运维能力由 aidc_swarm 组合。进入「设置」可以切换模型、渠道和站点。本文中的既有演练数据有其各自的版本和环境。
 
 案件工具的授权方式、真实模型收到的清单和可重跑的升级验收见[案件工具权限与验收](case-tool-permissions.md)。
+自带 Skill 和知识的导入、发布、分配及工单中的读取验证见[站点资产库](experience-library.md)。
 
 ## 本机运行
 
