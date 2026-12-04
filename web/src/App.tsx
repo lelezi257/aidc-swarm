@@ -1,4 +1,5 @@
 import {CaseReplay} from './CaseReplay';
+import {TicketBinding} from './TicketBinding';
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './console.css';
@@ -35,6 +36,7 @@ const labels: Record<string, string> = {
   'case.closed':'工单已结案', 'site.matched':'告警现场范围已核对', 'intake.queued': 'HyperAgent 收到任务', 'delegation.queued': '总控已委派',
   'host.interrupted':'调查中断','host.recovered':'站点恢复原执行','host.retried':'已重新调查','action.not_executed':'已确认未执行','action.manual_review':'人工核查已记录','host.accepted': '员工宿主已受理', 'evidence.collected':'现场证据已入案', 'host.paused':'等待确认', 'host.denied':'案件权限检查拒绝调用', 'host.scope_changed':'现场授权变化，调查自动重试', 'action.proposed':'待审提案', 'action.executed':'动作已执行，等待复验', 'host.ended': '执行已结束',
   'report.queued': '回报已送往总控队列', 'followup.queued': '值班员追加了问题',
+  'ticket.bound':'外部工单已关联原委派','ticket.evidence':'外部线索已留存','action.background_started':'沙箱后台命令已启动','action.background_unconfirmed':'后台命令需要对账','command_result.queued':'ADX 结果已交回员工','case.replanned':'值班员调整调查目标',
   'alert.admitted': '告警接单及依据', 'assignment_followup.queued': '线索已关联原委派',
   'attention.requested': '员工请求值班员确认', 'attention.answered': '值班员补齐线索',
   'duty.question': '待办通知已入队',
@@ -279,16 +281,17 @@ function App() {
       </section>}
       {task&&<details><summary>原始委托</summary><p>{task.goal}</p></details>}
       <Assignments items={assignments} ask={ask} inspect={inspectAssignment} addClue={rights?.edit&&!task?.closed?addClue:undefined}/>
+      <TicketBinding key={id} api={api} caseId={id} items={assignments} edit={Boolean(rights?.edit&&!task?.closed)}/>
       <h2 ref={tracePanel}>原始执行轨迹</h2>{inspected&&<div data-testid="aidc-worker-trace"><b>{inspected.employee_name} · {inspected.version}</b><small>{inspected.request_id}</small>{inspected.request_id&&<ExperienceTrace key={inspected.request_id} request={inspected.request_id} path={id} api={api} openEvidence={openEvidence}/>}<button onClick={()=>setInspected(undefined)}>查看全案轨迹</button>{visibleRuns.length===0&&<p>本轮尚无工具或结束事件。</p>}</div>}{visibleRuns.map(r=><details key={r.event}><summary>{employeeName(r.agent)} · {r.tool || r.kind}</summary><small><time dateTime={r.occurred_at}>{new Date(r.occurred_at).toLocaleString()}</time> · {r.execution} · {r.version} · {r.kind}</small>{r.referenced_documents?.map(ref=><code key={ref}>{ref}</code>)}</details>)}</>}
       {tab==='现场证据'&&<><section className="panel"><h2>现场组件</h2>{task?.scope.length?task.scope.map(k=><button key={k} onClick={()=>ask('请核对本案对象 '+k+' 的观测、时段和证据缺口。')}>{k}</button>):<p className="muted">尚无回执指明现场对象。</p>}</section><Observations entries={entries} ask={ask}/><Evidence key={id} caseId={id} token={key} entries={entries} ask={ask} selected={focusedReceipt}/></>}
       <section className="conversation-decision" hidden={tab!=='处置与复验'}>
-        {task?.unknown_action&&<p className="notice">现场结果未知。请核查原动作编号，避免重复下发。</p>}
+        {task?.background_action?<p className="notice">沙箱命令仍在后台运行，原专项员工可以继续处理线索。</p>:task?.unknown_action&&<p className="notice">现场结果未知。请核查原动作编号，避免重复下发。</p>}
         {task?.verification_seq&&<div id="case-verification" tabIndex={-1} className="notice">
           <span>独立复验已回报</span><button onClick={()=>openEvidence(task.verification_seq!)}>核对复验回执 #{task.verification_seq}</button>
         </div>}
         {task?.closed?<><p>本案已结案。可以检查已审动作的原始记录。</p>
           <button onClick={()=>moveTo('交班与报告','case-report')}>查看归档与验证报告</button></>:
-          <SceneActions key={id} decision={decision} writesPaused={Boolean(task?.takeover||task?.handoff)} employeeName={employeeName} rights={rights} id={id} token={key} proposals={entries}/>}
+          <SceneActions key={id} decision={decision} writesPaused={Boolean(task?.takeover||task?.handoff)} employeeName={employeeName} rights={rights} managePlan={Boolean(rights?.manage||siteRole==='admin')} id={id} token={key} proposals={entries}/>}
       </section>
       {tab==='交班与报告'&&<><CaseDuty handoffSummary={handoffSummary} rights={rights} key={id+'-duty'} id={id} token={key} alert={task?.origin==='alert'} entries={entries}/>
       <Related key={id+'-related'} id={id} token={key} edit={Boolean(rights?.edit)} select={select}/>

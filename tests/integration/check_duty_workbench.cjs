@@ -5,7 +5,7 @@ const path = require('node:path');
 const { chromium } = require('playwright');
 
 async function run() {
-  const { url, operator, relief, observer, cases, artifacts, mode, model_endpoint } = JSON.parse(fs.readFileSync(0, 'utf8'));
+  const { url, operator, relief, observer, cases, artifacts, mode, model_endpoint, takeover_drill } = JSON.parse(fs.readFileSync(0, 'utf8'));
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   const errors = [];
 
@@ -207,7 +207,27 @@ async function run() {
       assert.equal(await button(readOnly, '审阅并批准').count(), 0);
       assert.equal(await button(readOnly, '发送').isDisabled(), true);
       await recommend(oncall, '审阅待批处置').click();
-      const proposal = oncall.locator('.conversation-decision .option[id^="proposal-"]');
+      let proposal = oncall.locator('.conversation-decision .option[id^="proposal-"]');
+      if (takeover_drill && service === 'training') {
+        const old = (await proposal.getAttribute('id')).slice('proposal-'.length);
+        await oncall.getByText('调整调查目标', { exact: true }).first().click();
+        await oncall.getByLabel('新的调查目标').fill('保持原 Slurm 作业，重新确认停滞检查点和本次续训目标。');
+        await button(oncall, '提交新调查目标').click();
+        await timeline(oncall, 'case.replanned').waitFor();
+        const stale = await oncall.request.post(url+'/api/cases/'+caseId+'/actions/'+old+'/approve',
+          {headers:{Authorization:'Bearer '+operator}});
+        assert.equal(stale.status(),200);
+        assert.equal((await stale.json()).state,'expired');
+        assert.equal(await button(proposal, '审阅并批准').count(), 0);
+        assert.match(await proposal.innerText(), /已过期/);
+        await proposal.getByText('重新提案', { exact: true }).click();
+        await proposal.getByLabel('刚核实的现场情况').fill('再次核对同一停滞作业与检查点，本次只安排原作业续训。');
+        await button(proposal, '提交新提案').click();
+        proposal=oncall.locator('.conversation-decision .option[id^="proposal-"]').last();
+        await button(proposal, '审阅并批准').waitFor();
+        assert.notEqual((await proposal.getAttribute('id')).slice('proposal-'.length),old);
+        await screenshot(oncall, 'training-replanned');
+      }
       const actionId = (await proposal.getAttribute('id')).slice('proposal-'.length);
       await proposal.getByText('查看独立复验条件', { exact: true }).click();
       assert.match(await proposal.locator('.verification-contract').innerText(),
@@ -216,7 +236,20 @@ async function run() {
       const unknown = service === 'training';
       if (unknown) {
         await button(oncall, '确认批准此动作').click();
-        await timeline(oncall, 'action.proposed').waitFor();
+        await timeline(oncall, 'action.proposed').first().waitFor();
+        if(takeover_drill){
+          const journal=path.join(artifacts,'training-written.ready');
+          for(let i=0;i<80&&!fs.existsSync(journal);i++)await new Promise(resolve=>setTimeout(resolve,250));
+          assert.ok(fs.existsSync(journal),'Slurm must write its receipt before takeover');
+          await button(oncall,'人工接管').click();
+          await button(oncall.locator('#case-duty'),'人工接管现场').click();
+          await timeline(oncall,'site.takeover').last().waitFor();
+          const blocked = await oncall.request.post(url+'/api/cases/'+caseId+'/actions/'+actionId+'/approve',
+            {headers:{Authorization:'Bearer '+operator}});
+          assert.equal(blocked.status(),403);
+          assert.match((await blocked.json()).detail,/接管/);
+          await screenshot(oncall,'training-takeover-before-receipt');
+        }
         await restartSite(oncall, 'training-unknown-action');
         await timeline(oncall, 'action.unknown').waitFor();
         await screenshot(oncall, 'training-unknown-after-restart');
@@ -238,6 +271,11 @@ async function run() {
       await button(next.locator('#case-duty'), '确认接班').click();
       await timeline(next, 'case.handed_off').waitFor();
       if (unknown) {
+        if(takeover_drill){
+          await button(next, '人工接管').click();
+          await button(next.locator('#case-duty'), '恢复审批处置').waitFor();
+          await screenshot(next,'training-takeover-after-handoff');
+        }
         await recommend(next, '按原动作编号核查').click();
         const approval = button(next, '审阅并批准');
         assert.equal(await approval.count(), 0);
@@ -248,6 +286,12 @@ async function run() {
         assert.equal(result.status(), 200, await result.text());
         assert.equal((await result.json()).state, 'executed');
         await timeline(next, 'action.executed').waitFor();
+        if(takeover_drill){
+          await screenshot(next,'training-reconciled-during-takeover');
+          await button(next, '人工接管').click();
+          await button(next.locator('#case-duty'), '恢复审批处置').click();
+          await timeline(next,'site.takeover').nth(1).waitFor();
+        }
       }
       notify(service + ': approval and handoff through two actual logins.');
       await recommend(next, '核对独立复验').waitFor();

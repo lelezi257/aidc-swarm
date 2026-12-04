@@ -26,6 +26,7 @@ export function Assignments({items,inspect,ask,addClue}:Props){
     <div className="assignment-grid">{items.map(item=><div className="assignment-card" key={item.id}>
       <div><b>{item.employee_name}</b> <small>{item.version}</small></div>
       <p>{item.question}</p><small>{progress(item)}</small>
+      <details><summary>查看委派编号</summary><code>{item.id}</code></details>
       {item.report && <details><summary>{t('员工回报','Worker report')}</summary>
         <p>{item.report.missing_report?t('该轮已结束，员工没有提供文本回报。','This turn ended without a written report.'):
           item.report.replies.join('\n')}</p></details>}

@@ -226,7 +226,7 @@ def setup_site(site, provider):
 
 
 
-def run(job, artifacts):
+def run(job, artifacts, *, takeover_drill=False):
     artifacts.mkdir(mode=0o700, parents=True, exist_ok=True)
     with ThreadingHTTPServer(("127.0.0.1", 0), DutyModel) as provider:
         serve = threading.Thread(target=provider.serve_forever, daemon=True)
@@ -248,7 +248,7 @@ def run(job, artifacts):
             with local_site(None, None, environment={**lab_environment(),
                             "AIDC_PROVIDER_CATALOG_FILE": str(catalog)}) as site:
                 try:
-                    return live(site, provider, job, artifacts)
+                    return live(site, provider, job, artifacts, takeover_drill=takeover_drill)
                 except Exception as exc:
                     try:
                         events = [{**row, "events": site.api("GET", "cases/" + row["id"]),
@@ -265,12 +265,12 @@ def run(job, artifacts):
             serve.join()
 
 
-def live(site, provider, job, artifacts):
+def live(site, provider, job, artifacts, *, takeover_drill=False):
     provider.continuity = True
     accounts = setup_identities(site)
     artifacts.mkdir(parents=True, exist_ok=True)
     browser_input = {"url": site.url.removesuffix("/api/"), "operator": site.token, "relief": accounts["relief"],
-                     "observer": accounts["observer"], "artifacts": str(artifacts.resolve()),
+                     "observer": accounts["observer"], "artifacts": str(artifacts.resolve()), "takeover_drill": takeover_drill,
                      "model_endpoint": f"http://127.0.0.1:{provider.server_port}/v1"}
 
     def browse(mode, **data):
@@ -284,10 +284,12 @@ def live(site, provider, job, artifacts):
                 if time.monotonic() > deadline:
                     browser.kill()
                     raise TimeoutError(f"Browser stage {mode} did not complete")
+                committed = site.manifest.parent / "training-write-committed"
+                if takeover_drill and committed.is_file() and not (artifacts / "training-written.ready").exists():
+                    (artifacts / "training-written.ready").touch()
                 for stage in ("inference-pending-clue", "training-unknown-action"):
                     if stage not in acknowledgements and (artifacts / (stage + ".restart")).is_file():
-                        pending_write = site.manifest.parent / "training-writes.jsonl"
-                        if stage == "training-unknown-action" and not pending_write.is_file():
+                        if stage == "training-unknown-action" and not committed.is_file():
                             continue
                         if stage == "training-unknown-action":
                             assert any(row.get("unsettled") and not row.get("unknown_action")
@@ -376,7 +378,23 @@ def live(site, provider, job, artifacts):
         approval = [(seq, data) for seq, kind, data in events if kind == "action.approved"]
         assert approval and approval[0][1]["by"] == "operator"
         assert closed["accepted_by"] == "relief"
-        records[service] = {"case": case, "dispatches": 1, "receipts": receipts, "signoff": closed,
+        takeover = None
+        if takeover_drill and service == "training":
+            changed, expired, started, unknown, taken, checked, resumed = (
+                next((seq, data) for seq, kind, data in events if kind == target and condition(data))
+                for target, condition in [
+                    ("case.replanned", lambda d: bool(d["expired_actions"])), ("action.expired", lambda d: True),
+                    ("action.dispatching", lambda d: True), ("action.unknown", lambda d: True),
+                    ("site.takeover", lambda d: d["enabled"]), ("action.checked", lambda d: True),
+                    ("site.takeover", lambda d: not d["enabled"]),
+                ])
+            assert expired[0] < changed[0] < started[0] < taken[0] < unknown[0] < checked[0] < resumed[0]
+            assert checked[1]["id"] == unknown[1]["id"] == started[1]["id"] == closed["action"]
+            assert expired[1]["id"] in changed[1]["expired_actions"] and expired[1]["id"] != closed["action"]
+            takeover = {"old_proposal": expired[1]["id"], "action": closed["action"], "replan_seq": changed[0],
+                        "dispatch_seq": started[0], "unknown_seq": unknown[0], "takeover_seq": taken[0],
+                        "lookup_seq": checked[0], "release_seq": resumed[0]}
+        records[service] = {"case": case, **({"takeover": takeover} if takeover else {}), "dispatches": 1, "receipts": receipts, "signoff": closed,
             "handoff": next(data for _, kind, data in events if kind == "case.handed_off"),
             "attachments": [{key: data[key] for key in ("name", "sha256")}
                             for _, kind, data in events if kind == "report.attached"],
@@ -401,7 +419,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--job", required=True, type=int)
     parser.add_argument("--artifacts", required=True, type=Path)
+    parser.add_argument("--takeover-drill", action="store_true")
     args = parser.parse_args()
-    result = run(args.job, args.artifacts)
+    result = run(args.job, args.artifacts, takeover_drill=args.takeover_drill)
     (args.artifacts / "receipts.json").write_text(json.dumps(result, ensure_ascii=False, indent=2))
     print("Passed both duty-workbench workload drills.")

@@ -161,6 +161,14 @@ def create_app() -> FastAPI:
                 log.warning("Duty delivery check failed: %s", type(exc).__name__)
             await asyncio.sleep(1)
 
+    async def observe_background_commands():
+        while True:
+            try:
+                await actions.poll_background()
+            except Exception as exc:
+                log.warning("Background command check failed: %s", type(exc).__name__)
+            await asyncio.sleep(1)
+
     async def execute_authorized_actions():
         while True:
             try:
@@ -204,6 +212,7 @@ def create_app() -> FastAPI:
             monitor=asyncio.create_task(monitor_connectors())
             ticket_task=asyncio.create_task(synchronize_tickets())
             policy_task=asyncio.create_task(execute_authorized_actions())
+            background_task=asyncio.create_task(observe_background_commands())
             try:
                 yield
             finally:
@@ -212,7 +221,8 @@ def create_app() -> FastAPI:
                 monitor.cancel()
                 ticket_task.cancel()
                 policy_task.cancel()
-                await asyncio.gather(job,pager,monitor,ticket_task,policy_task,return_exceptions=True)
+                background_task.cancel()
+                await asyncio.gather(job,pager,monitor,ticket_task,policy_task,background_task,return_exceptions=True)
                 try:
                     # Let admitted employees finish. Replies queued for HyperAgent survive restart.
                     deadline = asyncio.get_running_loop().time() + float(os.getenv("AIDC_DRAIN_SECONDS", "60"))
@@ -350,7 +360,7 @@ def create_app() -> FastAPI:
         return [m["id"] for m in members() if m["tenant"]==t and "approve" in m.get("grants",[])
                 and (m["role"]=="admin" or (m["role"]=="edit" and ledger.level(t,case,m["id"]) in ("owner","edit")))]
 
-    ticket_routes.register(app, tickets=tickets, ledger=ledger, intake=intake, roles=roles, principal=principal, case_access=case_access)
+    ticket_routes.register(app, tickets=tickets, ledger=ledger, intake=intake, roles=roles, principal=principal, case_access=case_access, members=members)
     station = initialization.StationInitialization(profiles=profiles, selection=selection, service=service, library=library,
         duty=duty, members=members, worker_persona=worker_persona, health=connector_health)
     initialization_routes.register(app, admission=admission, station=station, principal=principal, roles=roles)

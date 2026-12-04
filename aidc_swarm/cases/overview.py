@@ -37,6 +37,10 @@ def overview(ledger, tenant, member, admin, *, editable_role=True, approval_gran
                 EXISTS(SELECT 1 FROM site_takeovers st WHERE st.case_id=v.id) AS takeover,
                 (SELECT action.id FROM site_actions action WHERE action.case_id=v.id AND action.state='unknown'
                     ORDER BY action.rowid DESC LIMIT 1) AS unknown_action,
+                (SELECT action.id FROM site_actions action JOIN background_commands b ON b.action_id=action.id
+                    WHERE action.case_id=v.id AND action.state='unknown' AND b.running_reported=1
+                      AND b.deadline>CAST(strftime('%s','now') AS INTEGER)
+                    ORDER BY action.rowid DESC LIMIT 1) AS background_action,
                 (SELECT old.id FROM site_actions old WHERE old.case_id=v.id AND old.state='expired'
                     AND NOT EXISTS(SELECT 1 FROM site_actions newer WHERE newer.case_id=old.case_id AND newer.server=old.server
                         AND newer.binding=old.binding AND newer.rowid>old.rowid) ORDER BY old.rowid DESC LIMIT 1) AS expired_action,
@@ -115,7 +119,7 @@ def overview(ledger, tenant, member, admin, *, editable_role=True, approval_gran
                     assignee = None
                 elif item["handoff"]:
                     assignee = item["handoff_to"]
-                elif item["unsettled"] and not item["unknown_action"]:
+                elif item["background_action"] or (item["unsettled"] and not item["unknown_action"]):
                     assignee = "现场连接器"
                 elif item["unknown_action"] or (pending and (item["owner"] or item["origin"] != "alert") and not item["takeover"]):
                     plan = pending[0] if pending and not item["unknown_action"] else {}

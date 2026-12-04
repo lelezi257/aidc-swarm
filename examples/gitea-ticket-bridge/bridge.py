@@ -2,6 +2,7 @@
 import hashlib
 import hmac
 import os
+import re
 from urllib.parse import quote
 
 import httpx
@@ -12,6 +13,8 @@ repository = os.environ["GITEA_REPOSITORY"]
 gitea = os.environ["GITEA_URL"].rstrip("/")
 site = os.environ["AIDC_SITE_URL"].rstrip("/")
 marker = "<!-- aidc-event:"
+reference_prefix = "<!-- aidc-resume:"
+resume_reference = re.compile(r"<!-- aidc-resume: (OPS-[a-f0-9]{32})/([a-f0-9]{64}) -->")
 
 
 @app.post("/gitea")
@@ -25,12 +28,23 @@ async def receive(request: Request):
         raise HTTPException(403)
     event = request.headers.get("X-Gitea-Event", request.headers.get("X-Gitea-Event-Type", ""))
     issue = payload.get("issue", {})
+    comment = payload.get("comment", {})
+    reference = {}
     if event == "issues" and payload.get("action") == "opened":
         kind = "opened"
-        text = f"{issue.get('title', '')}\n{issue.get('body', '')}".strip()
+        body = issue.get("body", "").strip()
+        if body.startswith(reference_prefix):
+            first, _, body = body.partition("\n")
+            match = resume_reference.fullmatch(first.strip())
+            if not match:
+                raise HTTPException(422, "Invalid AIDC assignment reference")
+            reference = {"case_ref": match[1], "assignment_ref": match[2]}
+        text = f"{issue.get('title', '')}\n{body}".strip()
     elif event == "issue_comment" and payload.get("action") == "created":
         kind = "updated"
-        text = payload.get("comment", {}).get("body", "").strip()
+        text = comment.get("body", "").strip()
+        if not comment.get("id"):
+            raise HTTPException(422)
         if marker in text:
             return {"ignored": True}
     else:
@@ -42,6 +56,9 @@ async def receive(request: Request):
             headers={"Authorization": "Bearer " + os.environ["AIDC_TICKET_TOKEN"]}, json={
                 "external_id": str(issue["number"]), "event_id": request.headers["X-Gitea-Delivery"],
                 "event": kind, "text": text[:16000],
+                "comment_id": str(comment["id"]) if kind == "updated" else None,
+                "actor_id": str(actor) if (actor := payload.get("sender", {}).get("id")) else None,
+                **reference,
             })
         if not reply.is_success:
             raise HTTPException(reply.status_code, "Swarm could not accept the issue event")

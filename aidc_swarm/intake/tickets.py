@@ -30,26 +30,88 @@ class TicketBridge:
                 retry_after REAL NOT NULL DEFAULT 0, last_error TEXT,
                 PRIMARY KEY(tenant,source,external_id), UNIQUE(case_id))""")
 
-    def link(self, tenant, source, external_id, case):
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(external_tickets)")}
+            if "assignment" not in columns:
+                db.execute("ALTER TABLE external_tickets ADD COLUMN assignment TEXT REFERENCES deliveries(id)")
+            db.execute("""CREATE TABLE IF NOT EXISTS external_ticket_messages (
+                id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, response TEXT NOT NULL)""")
+
+    def link(self, tenant: str, source: str, external_id: str, case: str, assignment: str | None = None):
         with self.ledger.transaction() as db:
-            row = db.execute("SELECT case_id FROM external_tickets WHERE tenant=? AND source=? AND external_id=?",
-                             (tenant, source, external_id)).fetchone()
+            if not db.execute("SELECT 1 FROM cases WHERE tenant=? AND id=?", (tenant, case)).fetchone():
+                raise KeyError("找不到本站工单")
+            row = db.execute("SELECT case_id,assignment FROM external_tickets "
+                             "WHERE tenant=? AND source=? AND external_id=?", (tenant, source, external_id)).fetchone()
             if row and row["case_id"] != case:
                 raise ValueError("外部工单已连接到另一张工单")
-            db.execute("INSERT OR IGNORE INTO external_tickets(tenant,source,external_id,case_id) VALUES(?,?,?,?)",
-                       (tenant, source, external_id, case))
+            if assignment is not None:
+                self.ledger.require_open(db, case)
+                if not db.execute("SELECT 1 FROM deliveries WHERE case_id=? AND id=? AND kind='delegation'",
+                                  (case, assignment)).fetchone():
+                    raise KeyError("找不到本案委派")
+                if row and row["assignment"] and row["assignment"] != assignment:
+                    raise ValueError("外部对话已经连接到原委派")
+            other = db.execute("SELECT source,external_id FROM external_tickets WHERE case_id=?", (case,)).fetchone()
+            if other and (other["source"], other["external_id"]) != (source, external_id):
+                raise ValueError("本案已有外部工单连接")
+            if not row:
+                db.execute("INSERT INTO external_tickets(tenant,source,external_id,case_id,assignment) VALUES(?,?,?,?,?)",
+                           (tenant, source, external_id, case, assignment))
+            elif assignment and not row["assignment"]:
+                db.execute("UPDATE external_tickets SET assignment=? WHERE case_id=?", (assignment, case))
+            if assignment and (not row or not row["assignment"]):
+                self.ledger.event(db, case, assignment, "ticket.bound",
+                                  {"source": source, "object": external_id, "assignment": assignment})
 
-    def by_case(self, tenant, case):
-        with self.ledger.transaction() as db:
-            row = db.execute("SELECT external_id,source,sent_seq,last_error FROM external_tickets WHERE tenant=? AND case_id=?",
-                             (tenant, case)).fetchone()
-        return dict(row) if row else None
+    def by_case(self, tenant: str, case: str) -> dict | None:
+        with self.ledger.transaction(write=False) as db:
+            row = db.execute("SELECT external_id,source,assignment,sent_seq,last_error FROM external_tickets "
+                             "WHERE tenant=? AND case_id=?", (tenant, case)).fetchone()
+            return dict(row) if row else None
 
-    def get(self, tenant, source, external_id):
-        with self.ledger.transaction() as db:
+    def get(self, tenant: str, source: str, external_id: str) -> str | None:
+        with self.ledger.transaction(write=False) as db:
             row = db.execute("SELECT case_id FROM external_tickets WHERE tenant=? AND source=? AND external_id=?",
                              (tenant, source, external_id)).fetchone()
-        return row["case_id"] if row else None
+            return row["case_id"] if row else None
+
+    def receive_message(self, tenant: str, source: str, external_id: str, message_id: str,
+                        text: str, external_actor: str | None, member: dict | None) -> dict:
+        with self.ledger.transaction() as db:
+            row = db.execute("SELECT case_id,assignment FROM external_tickets "
+                             "WHERE tenant=? AND source=? AND external_id=?", (tenant, source, external_id)).fetchone()
+            if not row:
+                raise KeyError("找不到来源工单")
+            case, assignment = row["case_id"], row["assignment"]
+            key = self.ledger.key(tenant, source, external_id, message_id)
+            fingerprint = self.ledger.key(external_actor or "", text)
+            prior = db.execute("SELECT fingerprint,response FROM external_ticket_messages WHERE id=?", (key,)).fetchone()
+            if prior:
+                if prior["fingerprint"] != fingerprint:
+                    raise ValueError("外部消息编号对应的内容已改变")
+                return json.loads(prior["response"])
+
+            event = {"kind": "ticket.updated", "source": source, "id": message_id, "object": external_id}
+            sender = member["id"] if member else None
+            admin = bool(member and member["role"] == "admin")
+            editor = admin or bool(member and member["role"] == "edit" and db.execute(
+                "SELECT 1 FROM members WHERE case_id=? AND principal=? AND level IN ('owner','edit')",
+                (case, sender)).fetchone())
+            closed = self.ledger.closure(db, case) is not None
+            if editor and assignment and not closed:
+                delivery = self.ledger.assignment_followup(tenant, case, assignment, key, text, sender,
+                                                           site_admin=admin, source_event=event, transaction=db)
+                response = {"id": case, "assignment": assignment, "delivery": delivery, "route": "assignment"}
+            elif editor:
+                delivery = self.ledger.reply(tenant, case, key, text, sender, source_event=event, transaction=db)
+                response = {"id": case, "delivery": delivery, "route": "archive" if closed else "chief"}
+            else:
+                seq = self.ledger.event(db, case, self.ledger.key(case, "intake"), "ticket.evidence",
+                                        {"source_event": event, "external_actor": external_actor, "text": text})
+                response = {"id": case, "receipt_seq": seq, "route": "evidence"}
+            db.execute("INSERT INTO external_ticket_messages VALUES(?,?,?)",
+                       (key, fingerprint, json.dumps(response)))
+            return response
 
     def pending(self):
         with self.ledger.transaction() as db:

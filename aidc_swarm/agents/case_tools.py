@@ -132,7 +132,8 @@ def site_action(params, context):
         if not isinstance(evidence, str) or not evidence.strip() or len(evidence) > 2000:
             raise ValueError("Summarize the current evidence supporting this proposal")
         return {"proposal": actions.propose(tenant, intake["case"], execution.agent_id, server, binding,
-                                            evidence, expected_digest=offered[server][binding][0]),
+                                            evidence, expected_digest=offered[server][binding][0],
+                                            request_id=execution.request_id),
                 "approval_required": True}
 
     descriptions = {server: {key: desc for key, (_, desc) in entries.items()}
@@ -174,7 +175,8 @@ def sandbox(params, context):
         if "archive" in intake or binding not in offered.get(server, {}):
             raise PermissionError("Sandbox operation outside this delivery")
         return {"proposal": actions.propose(tenant, intake["case"], execution.agent_id, server, binding, reassessment,
-                                            expected_digest=offered[server][binding][0], command=command, expected=expected), "approval_required": True}
+                                            expected_digest=offered[server][binding][0], command=command, expected=expected,
+                                            request_id=execution.request_id), "approval_required": True}
 
     choices = {s: {b: ("supply command" if mode else "fixed command") for b, (_, mode) in v.items()}
                for s, v in offered.items()}

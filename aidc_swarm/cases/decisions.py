@@ -19,9 +19,16 @@ def snapshot(db, case):
             action=actions.setdefault(payload["id"],{"id":payload["id"]})
             action.update({k:payload[k] for k in ("scope","description","binding","by","reason","valid_until") if k in payload})
             action["state"]=kind.split(".",1)[1]
+            if kind!="action.unknown":
+                action.pop("background_status", None)
             action["seq"]=event["seq"]
             if kind=="action.executed":
                 closed=False
+        elif kind=="action.background_started":
+            action=actions.setdefault(payload["id"],{"id":payload["id"]})
+            action.update(state="unknown", background_status=payload["status"], seq=event["seq"])
+        elif kind=="action.background_unconfirmed" and payload.get("id") in actions:
+            actions[payload["id"]].pop("background_status", None)
         elif kind=="approval.requested" and payload.get("id") in actions:
             actions[payload["id"]]["reviewer"]=payload["reviewer"]
         elif kind=="observation.scheduled":

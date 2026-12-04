@@ -6,7 +6,7 @@ def command_action(config: dict, entry: dict) -> bool:
     return config.get("provider_kind") == "adx" and entry.get("method") == "command_run"
 
 
-def command_result(receipt: dict, action_id: str, scope: str) -> dict | None:
+def command_snapshot(receipt: dict, action_id: str, scope: str) -> dict | None:
     if receipt.get("isError"):
         return None
     value = receipt.get("structuredContent")
@@ -17,7 +17,12 @@ def command_result(receipt: dict, action_id: str, scope: str) -> dict | None:
             return None
     if not isinstance(value, dict) or value.get("command_id") != action_id or value.get("environment_id") != scope:
         return None
-    if value.get("status", "EXITED") not in {"EXITED", "COMPLETED", "SUCCEEDED", "FAILED", "KILLED", "TIMED_OUT", "CANCELLED"}:
+    return value
+
+
+def command_result(receipt: dict, action_id: str, scope: str) -> dict | None:
+    value = command_snapshot(receipt, action_id, scope)
+    if value is None or value.get("status", "EXITED") not in {"EXITED", "COMPLETED", "SUCCEEDED", "FAILED", "KILLED", "TIMED_OUT", "CANCELLED"}:
         return None
     if type(value.get("exit_code")) is int or value.get("status") in {"FAILED", "KILLED", "TIMED_OUT", "CANCELLED"}:
         return value

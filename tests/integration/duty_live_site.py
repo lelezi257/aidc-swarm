@@ -113,6 +113,7 @@ def training_requeue(operation: str, job: int) -> dict:
         stream.flush()
         os.fsync(stream.fileno())
     if (root / "hold-training-receipt").is_file():
+        (root / "training-write-committed").touch()
         # The controller kills this test Swarm after the durable write and before it can receive an MCP response.
         time.sleep(25)
     os._exit(0)

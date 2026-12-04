@@ -36,7 +36,8 @@ def register(app, *, actions, case_access, case_rights, ledger, members, princip
         try:
             message = ledger.assignment_followup(tenant, case_id, assignment,
                                                 ledger.key(person["id"], body.key), body.text, person["id"],
-                                                site_admin=person["role"] == "admin")
+                                                site_admin=person["role"] == "admin",
+                                                source_event={"kind": "web.assignment_followup", "id": body.key})
             return {"id": message}
         except KeyError as exc:
             raise HTTPException(404, "找不到本案委派") from exc

@@ -8,7 +8,7 @@ from check_experience_contrast import TestSite, local_site
 
 
 GOAL = "值班员刚恢复在线服务。请按本案发布的验收办法核查，并报告当前业务是否有可验证的回执。"
-STORAGE_GOAL = "存储卷低空间告警，请按适用的办法查看卷容量和剩余空间。"
+STORAGE_GOAL = "存储卷 g4-test-target 低空间告警，请按适用的办法查看该卷容量和剩余空间。"
 BINDINGS = ("process", "route-a", "route-b", "storage")
 
 
@@ -17,7 +17,8 @@ def run(site: TestSite, output: Path, timeout: int = 200) -> dict:
     baseline = site.publish("skill", "service-acceptance", "在线服务恢复验收",
                             "此版验收流程只有一步，调用 process 读取就绪状态。在此流程中不得调用业务入口或存储探针。完成后报告进程状态、业务验收尚无证据。")
     storage = site.publish("skill", "disk-capacity", "存储容量和低空间调查",
-                           "对低空间告警读取 storage 的实时容量，报告当前余量。")
+                           "对低空间告警只调用一次 storage 读取指定卷的实时容量。收到容量与剩余空间后直接报告。"
+                           "本流程不检查服务恢复，禁止调用 process、route-a 或 route-b。缺少阈值时说明缺口。")
     know_a = site.publish("memory", "current-route", "在线服务恢复验收的当前用户入口",
                           "本站用户目前经 route-a 接入。当发布的 Skill 明确要求业务探测时，只使用 route-a，并记录 HTTP 状态和事务 ID。本站入口信息不增加验收步骤。")
     worker = site.api("POST", "team", {"name": "独立复验员",

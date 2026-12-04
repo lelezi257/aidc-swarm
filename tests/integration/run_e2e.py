@@ -19,8 +19,9 @@ ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 FIELD = ("empty-station", "k8s-inference", "slurm-resume")
 DEFAULT_CASES = (*SCENARIOS, *FIELD, "adx-only", "experience-impact")
+CONTINUITY = ("gitea-continuity", "adx-live-followup", "slurm-takeover")
 REAL_WORKLOADS = "real-workloads"
-CASES = (*DEFAULT_CASES, REAL_WORKLOADS)
+CASES = (*DEFAULT_CASES, *CONTINUITY, REAL_WORKLOADS)
 
 
 class StepFailed(RuntimeError):
@@ -110,14 +111,20 @@ def field_cases(output, selected, env, model_profile=None):
             results.append(case_result("empty-station", target, lambda: run_step(
                 target, "browser", python("check_regression_station.py", "empty", "--output", target), environment=field_env)))
         workloads = [name for name in ("k8s-inference", "slurm-resume") if name in selected]
+        if "slurm-takeover" in selected:
+            workloads.append("slurm-takeover")
         if workloads:
             target = output / "workloads"
             def run_workloads():
-                run_step(target, "browser", python("check_duty_workbench.py", "--job", job_id,
-                                                   "--artifacts", target), environment=field_env, timeout=720)
+                command = python("check_duty_workbench.py", "--job", job_id, "--artifacts", target)
+                if "slurm-takeover" in selected:
+                    command.append("--takeover-drill")
+                run_step(target, "browser", command, environment=field_env, timeout=720)
                 report = json.loads((target / "receipts.json").read_text())
                 if set(report["cases"]) != {"inference", "training"}:
                     raise StepFailed("The browser report is missing a workload case")
+                if "slurm-takeover" in selected and not report["cases"]["training"].get("takeover"):
+                    raise StepFailed("The browser report is missing the takeover and reconciliation evidence")
             result = case_result("workloads", target, run_workloads)
             results.extend({**result, "case": name} for name in workloads)
         return results
@@ -137,6 +144,7 @@ def main():
     parser.add_argument("--model-profile", type=Path, help="Private JSON path for real-model checks.")
     parser.add_argument("--with-real-workloads", action="store_true",
                         help="Add a separate K8s and Slurm workload replay using the real model.")
+    parser.add_argument("--with-continuity", action="store_true", help="Add the three cross-channel and live-action drills.")
     parser.add_argument("--adx-profile", type=Path, help="Private JSON path for the ADX lab case.")
     parser.add_argument("--kube-vm", default="aidc-customer-k8s", help="Existing Lima VM for the disposable Kubernetes fixtures.")
     parser.add_argument("--chromium", type=Path, help="Existing Chromium binary; otherwise use the Playwright-managed Chromium.")
@@ -147,12 +155,14 @@ def main():
     requested = set(SCENARIOS if args.faults_only else args.case or DEFAULT_CASES)
     if args.with_real_workloads:
         requested.add(REAL_WORKLOADS)
+    if args.with_continuity:
+        requested.update(CONTINUITY)
     if requested & {"experience-impact", REAL_WORKLOADS} and not args.model_profile:
         parser.error("--model-profile is required for experience-impact and real-workloads")
-    if "adx-only" in requested and not args.adx_profile:
-        parser.error("--adx-profile is required for adx-only")
+    if requested & {"adx-only", "adx-live-followup"} and not args.adx_profile:
+        parser.error("--adx-profile is required for the ADX cases")
     # The two live drills share one browser session and shift calendar.
-    selected = requested | ({"k8s-inference", "slurm-resume"} if requested & {"k8s-inference", "slurm-resume"} else set())
+    selected = requested | ({"k8s-inference", "slurm-resume"} if requested & {"k8s-inference", "slurm-resume", "slurm-takeover"} else set())
     os.umask(0o077)
     if args.output:
         output = args.output.resolve()
@@ -172,7 +182,7 @@ def main():
                                      "finished": finished,
                                      "seconds": round(time.monotonic() - started, 2)})
 
-    browser_cases = {"lost_receipt", "empty-station", "k8s-inference", "slurm-resume", "adx-only"}
+    browser_cases = {"lost_receipt", "empty-station", "k8s-inference", "slurm-resume", "adx-only", *CONTINUITY}
     needs_browser = bool(selected & browser_cases)
     if needs_browser or not (ROOT / "aidc_swarm/api/assets/console.js").is_file():
         def prepare():
@@ -200,7 +210,7 @@ def main():
                     command.append("--browser")
                 return [case_result(case, target, lambda: run_step(target, "scenario", command, environment=env))]
             futures.append(pool.submit(pilot))
-        field_selected = [name for name in FIELD if name in selected]
+        field_selected = [name for name in (*FIELD, "slurm-takeover") if name in selected]
         if field_selected:
             futures.append(pool.submit(field_cases, output, field_selected, env))
         if REAL_WORKLOADS in selected:
@@ -217,6 +227,17 @@ def main():
                 command = python(target_script, *extra_args, settings.resolve(strict=True), "--output", target)
                 return [case_result(case, target, lambda: run_step(target, "scenario", command, environment=env, timeout=900))]
             futures.append(pool.submit(extra))
+        for name in ("gitea-continuity", "adx-live-followup"):
+            if name not in selected:
+                continue
+            def continuation(case=name):
+                target = output / case
+                command = python("check_task_continuity.py", case, "--output", target)
+                if case == "adx-live-followup":
+                    command += ["--adx-profile", str(args.adx_profile.resolve(strict=True))]
+                return [case_result(case, target, lambda: run_step(target, "scenario", command,
+                                                                   environment=env, timeout=480))]
+            futures.append(pool.submit(continuation))
         for future in as_completed(futures):
             try:
                 completed = future.result()

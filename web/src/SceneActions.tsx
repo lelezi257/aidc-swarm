@@ -1,14 +1,16 @@
 import React,{useEffect,useState} from 'react';
 import type {CaseRights} from './CaseDuty';
 type Option={server:string;binding:string;command_required?:boolean;executable?:boolean;unavailable_reason?:string;description:string;scope:string;decision?:Record<string,string>};
-type Props={writesPaused:boolean;decision?:{reviewers:string[];observation?:{deadline:number;condition:string;due:boolean};unknown_action_ids:string[];verification?:{state:string;message?:string;seq?:number}};rights?:CaseRights;id:string; token:string; employeeName:(id:string)=>string; proposals:{seq:number;kind:string;payload:string}[]};
-export function SceneActions({id,token,proposals,rights,decision,writesPaused,employeeName}:Props){
+type Props={writesPaused:boolean;managePlan:boolean;decision?:{reviewers:string[];observation?:{deadline:number;condition:string;due:boolean};unknown_action_ids:string[];verification?:{state:string;message?:string;seq?:number}};rights?:CaseRights;id:string; token:string; employeeName:(id:string)=>string; proposals:{seq:number;kind:string;payload:string}[]};
+export function SceneActions({id,token,proposals,rights,decision,writesPaused,managePlan,employeeName}:Props){
   const [review,setReview]=useState(''),[reviewer,setReviewer]=useState(''),[when,setWhen]=useState(''),[condition,setCondition]=useState('');
   const [commands,setCommands]=useState<Record<string,string>>({});
   const [expected,setExpected]=useState<Record<string,string>>({});
   const [reviewAction,setReviewAction]=useState(''),[reviewSource,setReviewSource]=useState('');
   const [reviewReason,setReviewReason]=useState(''),[reviewResult,setReviewResult]=useState('unknown');
   const [diagnosis,setDiagnosis]=useState('');
+  const [goal,setGoal]=useState('');
+  const replanId=React.useRef<{goal:string;key:string}|undefined>(undefined);
   const [manualOptions, setManualOptions] = useState<{server:string;binding:string;scope:string;signature:string}[]>([]);
   const [manualBinding, setManualBinding] = useState('');
   const [manualReason, setManualReason] = useState('');
@@ -39,14 +41,25 @@ export function SceneActions({id,token,proposals,rights,decision,writesPaused,em
     ? {expired:'Proposal expired.',rejected:'Returned for investigation.',unknown:'Result unknown. Check the original command.', failed:'Command ended unsuccessfully. Check the exit result.', executed:'Execution confirmed. Verify the service next.', denied:'Blocked before dispatch.', closed:'Verification passed.'}
     : {expired:'提案已过期，请重新核实现场。',rejected:'已退回总控补查。',unknown:'现场结果未知，请核查原动作。', failed:'命令已结束，执行失败。请核对回执后重新提案。', executed:'动作已有执行回执，接下来请复验业务。', denied:'指令在下发前已被拦截。', closed:'独立复验通过。', manual_recorded:'已记录人工处置，等待 HyperAgent 派独立复验。'};
   function needsCheck(id:string) {
-    const changes=proposals.filter(e=>['action.unknown','action.executed','action.failed','action.denied','action.not_executed'].includes(e.kind) && JSON.parse(e.payload).id===id);
-    return changes.at(-1)?.kind==='action.unknown';
+    const changes=proposals.filter(e=>['action.unknown','action.background_started','action.background_unconfirmed','action.executed','action.failed','action.denied','action.not_executed'].includes(e.kind) && JSON.parse(e.payload).id===id);
+    return ['action.unknown','action.background_unconfirmed'].includes(changes.at(-1)?.kind||'');
   }
   const proposed=proposals.filter(e=>e.kind==='action.proposed').map(e=>JSON.parse(e.payload));
   const lastTransition=proposals.filter(e=>e.kind==='case.closed'||e.kind==='action.executed').at(-1);
   if(lastTransition?.kind==='case.closed')return <section><h2>现场处置</h2><p>本案已结案。可以在右侧追问归档证据。</p></section>;
   async function perform(f:()=>Promise<string>){setBusy(true);try{setNote(await f());}catch(e){setNote(String(e));}finally{setBusy(false);}}
   return <section className="decision-box"><h2>处置决策</h2>
+    {managePlan&&<details><summary>调整调查目标</summary>
+      <p>待审批方案会失效，已发出的动作仍按原编号核查。</p>
+      <label>新的调查目标<textarea value={goal} onChange={e=>setGoal(e.target.value)} maxLength={16000}/></label>
+      <button disabled={busy||!goal.trim()} onClick={()=>perform(async()=>{
+        const previous=replanId.current;
+        const change=previous?.goal===goal?previous:{goal,key:crypto.randomUUID()};
+        replanId.current=change;
+        await request('replan','POST',{key:change.key,text:change.goal});
+        replanId.current=undefined;setGoal('');return '已交给 HyperAgent 重新调查';
+      })}>提交新调查目标</button>
+    </details>}
     {writesPaused&&<p className="notice">交班或人工接管期间暂停新增处置。仍可核查已发出动作的原回执。</p>}
     {options.filter(o=>!proposed.some(p=>p.server===o.server&&p.binding===o.binding)).map(o=><div className="option" key={o.server+o.binding}><b>{o.description}</b><small>{o.scope} · {o.server}/{o.binding}</small>
       <details><summary>影响、代价与退路</summary>{[['basis','方案依据'],['prerequisite','前提'],['benefit','预期收益'],['cost','代价'],['inaction','继续等待的影响'],['rollback','退路'],['risk','风险']].map(([k,l])=><p key={k}>{l} · {o.decision?.[k]||'站点尚未提供依据'}</p>)}</details>
@@ -71,6 +84,7 @@ export function SceneActions({id,token,proposals,rights,decision,writesPaused,em
             return <li key={i}><code>{field}</code> {check.nonempty?'须有值':'须等于 '+JSON.stringify(check.equals)}</li>;
           })}</ul>
         </details>}
+        {proposals.some(e=>e.kind==='action.background_started'&&JSON.parse(e.payload).id===p.id)&&!result&&!needsCheck(p.id)&&<p>正在后台运行，退出后会把回执交回本案。</p>}
         {result&&<details><summary>命令回执 · 退出码 {result.exit_code??'无'} · {result.status}</summary><pre>{result.stdout}</pre>{result.stderr&&<pre>{result.stderr}</pre>}</details>}
         {p.reassessment&&<p className="proposal-evidence">申请依据 · {p.reassessment}</p>}
         <p>{p.decision?.benefit} {p.decision?.cost&&" · "+p.decision.cost}</p><details><summary>依据、风险与退路</summary>{["basis","prerequisite","risk","inaction","rollback"].map(k=>p.decision?.[k]&&<p key={k}>{p.decision[k]}</p>)}</details>
@@ -82,7 +96,7 @@ export function SceneActions({id,token,proposals,rights,decision,writesPaused,em
           <button disabled={busy||!reasons[p.id]?.trim()} onClick={()=>perform(async()=>{const r=await request('actions/'+p.id+'/reject','POST',{reason:reasons[p.id]});return stateLabels[r.state]||r.state;})}>确认退回总控</button></details>}
         {!terminal&&rights?.approve&&!selfApproval&&<button disabled={writesPaused} onClick={()=>setReview(p.id)}>审阅并批准</button>}
         {rights?.approve&&review===p.id&&!terminal&&<div><p>确认在本人工会话启用现场 Edit，并批准对 {p.scope} 的这一个动作？</p>
-          <button disabled={busy||writesPaused} onClick={()=>perform(async()=>{await request('scene?enabled=true','PUT');const r=await request('actions/'+p.id+'/approve','POST');setReview('');return stateLabels[r.state]||r.state;})}>确认批准此动作</button><button onClick={()=>setReview('')}>取消</button></div>}
+          <button disabled={busy||writesPaused} onClick={()=>perform(async()=>{await request('scene?enabled=true','PUT');const r=await request('actions/'+p.id+'/approve','POST');setReview('');return r.command_status?'命令已进入后台，员工可以继续处理线索。':stateLabels[r.state]||r.state;})}>确认批准此动作</button><button onClick={()=>setReview('')}>取消</button></div>}
         {!terminal&&rights?.edit&&(!rights.approve||selfApproval)&&<><select aria-label="审批人" value={reviewer} onChange={e=>setReviewer(e.target.value)}><option value="">选择有资格的审批人</option>{decision?.reviewers.filter(x=>!p.command_required||x!==p.by).map(x=><option key={x}>{x}</option>)}</select>
           <button disabled={busy||!reviewer} onClick={()=>perform(async()=>{await request('review','POST',{key:p.id,text:reviewer});return '已提请 '+reviewer+' 审批';})}>提请批准</button></>}
         {needsCheck(p.id)&&<>

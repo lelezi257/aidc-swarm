@@ -174,7 +174,8 @@ async def prepare_case_tools(spec, context, record, *, ledger: CaseLedger, libra
     case = intake["case"]
     snapshot = service.snapshot(record.namespace_id, record.agent_id, record.config_version)
     issued = {}
-    read_only_followup = intake["delivery_kind"] == "assignment_followup"
+    read_only_followup = intake["delivery_kind"] == "assignment_followup" or (
+        intake["delivery_kind"] == "command_result" and intake["assignment"] is not None)
     if chief and intake["delivery_kind"] == "followup":
         context.extras["aidc.case.receipt_followup"] = True
         issued["aidc.case.input"] = "read_case_input"
@@ -185,7 +186,7 @@ async def prepare_case_tools(spec, context, record, *, ledger: CaseLedger, libra
             issued[PROVIDER] = "delegate_task"
         else:
             issued["aidc.case.input"] = "read_case_input"
-            if intake["delivery_kind"] != "assignment_followup":
+            if not read_only_followup:
                 issued["aidc.case.attachment"] = "deliver_case_attachment"
             if intake["delivery_kind"] in {"delegation", "assignment_followup"}:
                 issued["aidc.case.ask_operator"] = "ask_case_operator"

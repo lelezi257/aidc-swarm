@@ -57,6 +57,7 @@ export function CaseConversation({entries, assignments, employeeName, origin, op
     const plan=JSON.parse(e.payload);return [plan.id,plan] as const;
   }));
   const approved=new Set(entries.filter(e=>['action.approved','action.rejected','action.expired','action.denied','action.failed'].includes(e.kind)).map(e=>JSON.parse(e.payload).id));
+  const followups=new Map(entries.filter(e=>e.kind==='assignment_followup.queued').map(e=>[e.delivery,JSON.parse(e.payload)]));
   const answered=new Set(entries.filter(e=>e.kind==='attention.answered').map(e=>JSON.parse(e.payload).request));
   const closed=entries.some(e=>e.kind==='case.closed');
   return <>{entries.map(event=>{
@@ -78,6 +79,20 @@ export function CaseConversation({entries, assignments, employeeName, origin, op
         role=data.by;caption='退回总控补查';text=action+' · '+data.reason;kind='decision';break;
       case 'action.expired':
         role='现场处置';caption='提案过期';text=action+' · 需重新核实现状';kind='decision';break;
+      case 'case.replanned':
+        role=data.actor;caption='调整调查目标';text=data.goal;kind='decision';break;
+      case 'action.background_started':
+        role='ADX 沙箱';caption='后台命令已启动';text=action+' · '+data.id;kind='decision';
+        assignment=assignments.find(a=>a.id===data.assignment);break;
+      case 'action.background_unconfirmed':
+        role='ADX 沙箱';caption='需要按原编号核查';text=data.id;kind='decision';break;
+      case 'command_result.queued':
+        role='ADX 沙箱';caption='退出回执已排队送给原员工';text=data.source_event?.id||'';kind='decision';break;
+      case 'ticket.bound':
+        role='外部工单';caption='已绑定原委派';text=data.source+' / '+data.object;kind='decision';
+        assignment=assignments.find(a=>a.id===data.assignment);break;
+      case 'ticket.evidence':
+        role='外部工单';caption='已留存线索，未派给员工';text=data.text;kind='decision';break;
       case 'action.checked':
         role=data.actor;caption='核查原动作';text=data.id;kind='decision';break;
       case 'action.executed':
@@ -122,7 +137,8 @@ export function CaseConversation({entries, assignments, employeeName, origin, op
         </div>;
       }
       case 'assignment_followup.queued': {
-        kind='request'; role=data.sender; caption='补充给 '+employeeName(data.agent)+' 的原任务';
+        kind='request'; role=data.sender; caption=(data.source_event?.kind==='ticket.updated'
+          ?data.source_event.source+' / '+data.source_event.object+' · ':'')+'补充给 '+employeeName(data.agent)+' 的原任务';
         text=data.text;assignment=assignments.find(a=>a.id===data.assignment);break;
       }
       case 'followup.queued':
@@ -143,8 +159,18 @@ export function CaseConversation({entries, assignments, employeeName, origin, op
         kind='decision'; role='权限检查'; caption='已拒绝工具调用'; text=(data.tools||[]).join('、'); break;
       case 'host.scope_changed':
         kind='decision'; role=employeeName(data.worker); caption='按最新授权继续'; text='暂停的调用已取消，系统自动重试本项调查。'; break;
+      case 'host.accepted': {
+        const followup=followups.get(event.delivery);
+        if(!followup)return null;
+        role=employeeName(followup.agent);caption='已受理原委派补充线索';text='';kind='decision';break;
+      }
       case 'host.ended': {
         assignment = assignments.find(a=>a.id===event.delivery);
+        const followup=followups.get(event.delivery);
+        if(followup){
+          const original=assignments.find(a=>a.id===followup.assignment);
+          if(original)assignment={...original,request_id:data.request_id};
+        }
         const isChief = data.worker===chief;
         kind = isChief?'chief':'reply'; role = isChief?'HyperAgent':employeeName(data.worker);
         caption = isChief?'回复':data.outcome==='completed'?'回报给总控':'执行反馈';

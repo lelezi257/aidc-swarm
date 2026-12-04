@@ -26,6 +26,10 @@ export function caseNextStep(c: CaseSummary, member: string): NextStep {
     return step('确认接班', '接班前核对调查进度、未完成动作和复查条件。', '交班与报告', { mine: true });
   }
   if (c.closed) return step('查看归档与验证报告', '可以查看结论、现场回执和历史证据。', '交班与报告', { target: 'case-report' });
+  if (c.background_action) {
+    return step('查看后台命令', '等待同一动作的退出回执。可继续从派工记录给原专项员工补充线索。',
+      '处置与复验', {action:c.background_action});
+  }
   if (c.unknown_action) {
     return step(c.can_approve ? '按原动作编号核查' : '查看待核查动作',
       '现场结果未知。核查原动作的回执，避免重复下发。', '处置与复验',

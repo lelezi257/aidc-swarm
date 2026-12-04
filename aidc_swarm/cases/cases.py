@@ -372,8 +372,8 @@ class CaseLedger:
             return text
 
     def reply(self, tenant: str, case_id: str, source: str, message: str, sender: str | None = None,
-              *, source_event: dict | None = None) -> str:
-        with self.transaction() as db:
+              *, source_event: dict | None = None, transaction=None) -> str:
+        with (self.transaction() if transaction is None else nullcontext(transaction)) as db:
             case = db.execute("SELECT chief FROM cases WHERE tenant=? AND id=?", (tenant, case_id)).fetchone()
             if not case:
                 raise KeyError("Unknown incident")
@@ -384,8 +384,9 @@ class CaseLedger:
             return self.enqueue(db, case_id, key, case["chief"], case_id, message, None, "followup", sender, source_event)
 
     def assignment_followup(self, tenant: str, case: str, assignment: str, source: str,
-                            message: str, sender: str, *, site_admin: bool = False) -> str:
-        with self.transaction() as db:
+                            message: str, sender: str, *, site_admin: bool = False,
+                            source_event: dict | None = None, transaction=None) -> str:
+        with (self.transaction() if transaction is None else nullcontext(transaction)) as db:
             row = db.execute("""
                 SELECT d.* FROM deliveries d JOIN cases c ON c.id=d.case_id
                 WHERE c.tenant=? AND d.case_id=? AND d.id=? AND d.kind='delegation'
@@ -404,7 +405,7 @@ class CaseLedger:
                 return key
             self.require_open(db, case)
             key = self.enqueue(db, case, key, row["agent"], row["conversation"], message, assignment,
-                               "assignment_followup", sender)
+                               "assignment_followup", sender, source_event)
             waiting_rows = db.execute("SELECT * FROM case_attention WHERE assignment=? AND answered_by IS NULL",
                                       (assignment,)).fetchall()
             for waiting in waiting_rows:
@@ -492,12 +493,13 @@ class CaseLedger:
 
     def read_intake(self, tenant: str, request_id: str, employee: str) -> dict:
         with self.transaction() as db:
-            row = db.execute("SELECT c.id,c.goal,c.origin,c.chief,d.kind AS delivery_kind FROM cases c JOIN deliveries d "
+            row = db.execute("SELECT c.id,c.goal,c.origin,c.chief,d.parent,d.kind AS delivery_kind FROM cases c JOIN deliveries d "
                              "ON c.id=d.case_id WHERE c.tenant=? AND d.request_id=? AND d.agent=? AND d.terminal IS NULL",
                              (tenant,request_id,employee)).fetchone()
             if not row:
                 raise PermissionError("No active employee delivery")
             intake = {"source":"incident intake", "case":row["id"],"origin":row["origin"],"text":row["goal"],"delivery_kind":row["delivery_kind"]}
+            intake["assignment"] = row["parent"] if row["delivery_kind"] in {"assignment_followup", "command_result"} else None
             matched = db.execute("SELECT payload FROM events WHERE case_id=? AND kind='site.matched' ORDER BY seq LIMIT 1",
                                  (row["id"],)).fetchone()
             if matched and (alert_data := json.loads(matched["payload"]).get("alert")):
@@ -532,6 +534,10 @@ class CaseLedger:
                                          "verification_binding": proposal["verification"].get("binding")})
                 if receipts:
                     intake["action_receipts"] = receipts[-5:]
+            change = db.execute("SELECT payload FROM events WHERE case_id=? AND kind='case.replanned' "
+                                "ORDER BY seq DESC LIMIT 1", (row["id"],)).fetchone()
+            if change:
+                intake["current_goal"] = json.loads(change["payload"])["goal"]
             intake["decision_state"] = decision_snapshot(db,row["id"])
             return intake
 

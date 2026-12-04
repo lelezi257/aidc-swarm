@@ -7,7 +7,7 @@ import type {Worker} from './WorkerRole';
 export type CaseSummary = {id:string; goal:string; opened:string; unstaffed?:boolean;duty_recipient?:string;review_due?:boolean;inaction?:string;reviewer?:string;handoff_to?:string; updated:string; origin:string; pending:number; waiting:boolean;
   scope:string[]; evidence_count:number; active:number; handoff:boolean; unsettled:number; closed:boolean;
   has_execution:boolean; mine:boolean; owner:string|null; editable?:boolean; can_approve?:boolean; can_accept_handoff?:boolean;
-  unknown_action?:string; takeover?:boolean; verification_seq?:number; review_deadline?:number;
+  unknown_action?:string; background_action?:string; takeover?:boolean; verification_seq?:number; review_deadline?:number;
   expired_action?:string; interrupted_seq?:number; next_owner?:string|null;
   attention?:{seq:number;assignment:string;question:string;deadline:number};
   notification_problem?:boolean; verification_overdue?:boolean;
@@ -51,7 +51,7 @@ export function Navigation({page,go,open}:{page:Page;go:(p:Page)=>void;open:bool
 
 }
 export function status(c:CaseSummary){
-  if(c.closed)return '已结案'; if(c.unknown_action)return '待核查现场'; if(c.unsettled)return '动作在途';
+  if(c.closed)return '已结案'; if(c.background_action)return '沙箱后台运行'; if(c.unknown_action)return '待核查现场'; if(c.unsettled)return '动作在途';
   if(c.handoff)return '待接班'; if(c.takeover)return '人工接管';
   if(c.interrupted_seq&&!c.active)return '调查中断'; if(c.verification?.state==='failed')return '复验未通过';
   if(c.expired_action&&!c.proposals?.length)return '提案已过期';

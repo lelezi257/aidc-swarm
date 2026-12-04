@@ -1,11 +1,12 @@
 # AIDC Swarm 一键端到端回归
 
-在测试工作区的仓库根目录运行。默认启动 13 个用例，并为每次运行生成新的证据目录。任何已选用例或现场清理失败，命令返回非零。
+在测试工作区的仓库根目录运行。默认启动 13 个用例。加上 `--with-continuity` 同时运行 3 个续办与接管用例。每次运行都生成新的证据目录。任何已选用例或现场清理失败，命令返回非零。
 
 ```sh
 ./scripts/test-e2e.sh \
   --model-profile .local/e2e-model.json \
-  --adx-profile .local/e2e-adx.json
+  --adx-profile .local/e2e-adx.json \
+  --with-continuity
 ```
 
 ## 环境
@@ -63,9 +64,29 @@ Kubernetes 与 Slurm 主流程共享一个浏览器工作台。选择其中任�
 
 可选用例 `--case real-workloads --model-profile .local/e2e-model.json` 使用一套新建并独立清理的 K8s 命名空间和 Slurm 容器。真实模型通过 HyperAgent 派工、申请固定的恢复动作并复验。测试操作员按现有接口认领、授权并签收，结果和工具轨迹在 `real-workloads/real-replay.json`。可与各个 `--case` 一起运行，或用 `--with-real-workloads` 将它加到默认 13 项。
 
+## 跨渠道续办、后台命令与人工接管
+
+| 用例 | 在哪里操作 | 通过时能看到什么 |
+| --- | --- | --- |
+| `gitea-continuity` | 打开任一工单的「调查 → 外部工单续办」，选择工单连接、Issue 编号和原委派。在派工卡点「补充线索给本任务」，再从 Gitea Issue 评论。 | 右侧时序连续显示 Web 和 Gitea 线索。回报下的「查看本次调查依据」打开该轮员工轨迹。测试实际启动本地 Gitea 容器，签名 Webhook 重送、重启、无权限评论、相似标题及显式编号各有独立断言。 |
+| `adx-live-followup` | 员工在获授权的 ADX 沙箱提案，审批人从「处置与复验」批准。显示「查看后台命令」后，从原派工卡继续补充线索。 | 同一员工的受理和回报位于「后台命令已启动」之后、退出回执之前。重启后的 ADX 实时查询仍返回 `RUNNING`，终态返回原员工。沙箱记录只启动了一次。 |
+| `slurm-takeover` | 在「处置与复验」改调查目标并重新提案。批准后从顶部「人工接管 → 人工接管现场」接手。换班后用「按原动作编号核查现场」。 | 旧提案不能批准。接管先于回执丢失，接班人仍能对账。现场只收到一次重排，按原作业、原检查点继续运行。恢复审批处置后，独立员工复验并出具报告。 |
+
+这三条用例让测试模型固定派工选择，真实运行 Gitea、ADX 和 Slurm。加跑 `experience-impact` 会另外验证真实模型选择经验后调用的实际工具。Gitea 默认使用容器镜像 `ghcr.io/go-gitea/gitea:28.4.0-rootless`。桥接配置见 [Gitea 工单桥接](../../examples/gitea-ticket-bridge/README.md)。
+
+ADX 后台命令沿用沙箱动作审批。在站点已有的 ADX 动作绑定里，给 `command_run` 的 `arguments` 增加 `"background_receipt": true`。绑定须固定 `environment_id`，并以 `action_id_argument: "command_id"` 注入已审批动作编号。Swarm 通过独立的 `command_status` 查原 ID。若结果一直无法核实，工作台提示按原编号对账。员工收到补充线索时仍使用本案有权读取的工具。
+
+```sh
+./scripts/test-e2e.sh --case gitea-continuity
+./scripts/test-e2e.sh --case adx-live-followup --adx-profile .local/e2e-adx.json
+./scripts/test-e2e.sh --case slurm-takeover
+```
+
 ## 失败时先看什么
 
 1. 运行开始时终端显示 `Evidence:` 目录。先打开根目录的 `summary.json`，找到失败用例的 `detail` 和 `evidence`。用 `--output` 指定新的目录也可以。
 2. 看用例的 `scenario.log` 或 `browser.log`。浏览器断言会写出未满足的条件；初始化页面和双工作负载浏览器会在失败时保留截图。API 异常用例用 `events.json` 对照工单事件序号、执行轨迹和 `lab-journal.jsonl` 的实际调用。
 3. 现场连不上先看 `field/prepare.log`、`field/resources.json` 与 `field/cleanup.json`。完整通过的双案回执和截图在 `workloads/`，包括接单判断、原任务线索和重启后状态。若失败，`failed-events.json` 会保留浏览器退出时采到的工单状态。
 4. 查经验对照时先看 `experience-impact/receipts.json` 的判定项。中途失败也可从 `runs.json` 看已经完成的轮次、读取版本、MCP 绑定、回执序号和事务 ID。
+
+5. 查续办先看对应目录的 `continuity.json` 和 `case-timeline.json`。对照原工单、委派记录、宿主会话和本轮请求编号。ADX 同时核对启动、员工回报、退出事件的先后。Slurm 在 `workloads/receipts.json` 同时列出重排和按原编号查账的现场记录、复验结果与事件序号。

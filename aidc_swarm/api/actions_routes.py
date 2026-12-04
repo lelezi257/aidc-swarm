@@ -75,6 +75,20 @@ def register(app, *, actions, case_access, executions, ledger, principal, review
         except (ValueError,PermissionError) as exc:
             raise HTTPException(409,str(exc)) from exc
 
+    @app.post("/api/cases/{case_id}/replan")
+    def replan_case(case_id: str, body: Input, person=Depends(principal)):
+        tenant = case_access(person, case_id, edit=True)
+        if person["role"] != "admin" and ledger.level(tenant, case_id, person["id"]) != "owner":
+            raise HTTPException(403, "只有本案负责人或站点管理员能调整调查目标")
+        if not body.text.strip():
+            raise HTTPException(422, "请填写新的调查目标")
+        try:
+            return actions.replan(case_id, person["id"], body.key, body.text.strip())
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
     @app.post("/api/cases/{case_id}/observe")
     def schedule_observation(case_id:str,body:Observation,person=Depends(principal)):
         case_access(person,case_id,edit=True)

@@ -57,7 +57,15 @@ class DispatchControl:
                     SELECT d.id,d.rowid AS position,c.tenant, d.kind='assignment_followup' AS priority,
                            (a.delivery IS NOT NULL OR d.request_id IS NOT NULL) AS active
                     FROM deliveries d JOIN cases c ON c.id=d.case_id
-                    LEFT JOIN dispatch_admissions a ON a.delivery=d.id WHERE d.terminal IS NULL
+                    LEFT JOIN dispatch_admissions a ON a.delivery=d.id WHERE d.terminal IS NULL AND (
+                        a.delivery IS NOT NULL OR d.request_id IS NOT NULL OR NOT (
+                            d.kind='followup' AND EXISTS(
+                                SELECT 1 FROM events e WHERE e.delivery=d.id AND e.kind='followup.queued'
+                                AND json_extract(e.payload,'$.source_event.kind')='action.verify')
+                            AND (EXISTS(SELECT 1 FROM site_takeovers WHERE case_id=d.case_id)
+                                 OR EXISTS(SELECT 1 FROM shift_offers WHERE case_id=d.case_id))
+                        )
+                    )
                 ), ranked AS (
                     SELECT *, SUM(active) OVER (PARTITION BY tenant) AS occupied,
                            ROW_NUMBER() OVER (PARTITION BY tenant,active ORDER BY priority DESC,position) AS rank

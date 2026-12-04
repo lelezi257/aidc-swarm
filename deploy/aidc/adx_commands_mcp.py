@@ -20,12 +20,16 @@ def sandbox(environment_id: str):
 
 
 @server.tool()
-def command_run(environment_id: str, command: str, command_id: str, timeout_seconds: int = 30) -> dict:
+def command_run(environment_id: str, command: str, command_id: str, timeout_seconds: int = 30, background_receipt: bool = False) -> dict:
     """Run the approved site command in the assigned ADX environment."""
     if not 1 <= timeout_seconds <= 300:
         raise ValueError("Site command timeout must be between 1 and 300 seconds")
     with sandbox(environment_id) as target:
         handle = target.commands.run(command, background=True, command_id=command_id, timeout=timeout_seconds)
+        if background_receipt:
+            status = handle.poll().value
+            if status in {"PENDING", "RUNNING"}:
+                return {"environment_id": target.id, "command_id": handle.id, "status": status}
         result = handle.wait(timeout=min(timeout_seconds + 5, 45))
         return report(target.id, command_id, result)
 
@@ -39,9 +43,13 @@ def report(environment_id, command_id, result):
 
 @server.tool(annotations=ToolAnnotations(readOnlyHint=True))
 def command_status(environment_id: str, command_id: str) -> dict:
-    """Read the existing command ID. A short wait never submits another command."""
+    """Read the existing command ID and its observed ADX process state."""
     with sandbox(environment_id) as target:
-        return report(target.id, command_id, target.commands.get(command_id).wait(timeout=2))
+        handle = target.commands.get(command_id)
+        status = handle.poll().value
+        if status in {"PENDING", "RUNNING"}:
+            return {"environment_id": target.id, "command_id": handle.id, "status": status}
+        return report(target.id, command_id, handle.wait(timeout=2))
 
 
 @server.tool(annotations=ToolAnnotations(readOnlyHint=True))
