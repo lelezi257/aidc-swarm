@@ -2,12 +2,13 @@
 from importlib.resources import files
 
 VERSION = "1.0"
+REVISED = {key: "1.1" for key in ("independent-verification", "evidence-practice", "recovery-report")}
 ROOT = files("aidc_swarm.site").joinpath("starter")
 SKILLS = {
     "incident-triage": ("告警受理与影响定界", "核实告警对象、时间窗、影响范围和首批取证方向。"),
     "evidence-investigation": ("多源取证与根因排查", "发生故障时并行查指标、日志和状态，用反证区分根因和伴随现象。"),
     "recovery-planning": ("恢复方案与风险评估", "基于已验证前提提出授权范围内的恢复方案、影响、回退和验收条件。"),
-    "independent-verification": ("独立恢复复验", "复验动作完成或人工恢复后，用新样本确认业务恢复并交付原始证据。"),
+    "independent-verification": ("独立恢复复验", "复验动作完成或人工恢复后，沿故障前的用户路径复验，核对最新回执，区分业务失败与现场取证失败。"),
     "takeover-handoff": ("人工接管与交班", "交接已知事实、动作回执、未决风险和下一位负责人。"),
 }
 MEMORY = {
@@ -27,7 +28,8 @@ def documents() -> dict:
     return {
         key: {
             "id": key, "kind": kind, "title": title, "summary": summary,
-            "source": f"AIDC Swarm 通用资产 {VERSION} · {title}", "version": VERSION,
+            "source": f"AIDC Swarm 通用资产 {REVISED.get(key, VERSION)} · {title}",
+            "version": REVISED.get(key, VERSION),
             "body": ROOT.joinpath(key + ".md").read_text(encoding="utf-8"),
         }
         for kind, entries in (("skill", SKILLS), ("memory", MEMORY))

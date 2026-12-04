@@ -70,3 +70,53 @@ def test_effect_requires_current_independent_evidence(tmp_path):
     assert ledger.archive("west", case)[1] == original
     assert "second-shift" not in original
     assert not matches({}, [])
+
+
+@pytest.mark.parametrize(
+    ("server", "binding", "scope", "check", "success", "regression"),
+    [
+        ("service", "request", "public/inference", "http", 200, 503),
+        ("jobs", "progress", "train/job-42", "resumed", True, False),
+        ("volumes", "readback", "storage/data-a", "checksum", "expected", "mismatch"),
+    ],
+)
+def test_only_latest_matching_independent_attempt_can_close(
+    tmp_path, server, binding, scope, check, success, regression,
+):
+    ledger = CaseLedger(tmp_path / "db")
+    case = ledger.open("west", "web", "a", "recover", "chief", {"reviewer": {"version": "v1"}})
+    (initial,) = ledger.outstanding()
+    ledger.accepted(initial["id"], "chief-turn")
+    worker = ledger.delegate("west", "chief-turn", "chief", "reviewer", "verify")
+    ledger.accepted(worker, "review-turn")
+    contract = {"server": server, "binding": binding, "employees": ["reviewer"],
+                "checks": [{"path": [check], "equals": success}]}
+    with ledger.transaction() as db:
+        ledger.event(db, case, initial["id"], "action.proposed",
+                     {"id": "action", "scope": scope, "verification": contract})
+        start = ledger.event(db, case, initial["id"], "action.executed", {"id": "action"})
+    identity = {"server": server, "binding": binding, "method": binding, "scope": scope, "sha256": "receipt"}
+
+    def record(result=None, *, failed=False, from_seq=None, **extra):
+        latest = ledger.history("west", case)[-1]["seq"]
+        return ledger.evidence("west", "review-turn", "reviewer", {
+            **identity, "result": result, "read_started_after_seq": latest if from_seq is None else from_seq, **extra,
+        }, failed=failed)
+
+    record({check: success})
+    record(failed=True, reason="mcp_transport_error")
+    with pytest.raises(ValueError, match="未取得现场回执"):
+        verify(ledger, "west", case, "lead")
+    record({check: success}, from_seq=start)  # A pre-existing request finished late.
+    with pytest.raises(ValueError, match="未取得现场回执"):
+        verify(ledger, "west", case, "lead")
+    record({check: regression})
+    with pytest.raises(ValueError, match="未通过本案验收条件"):
+        verify(ledger, "west", case, "lead")
+    record({check: success}, evidence_gap="wrong_time")
+    with pytest.raises(ValueError, match="证据缺口"):
+        verify(ledger, "west", case, "lead")
+    record({check: success})
+    expected = ledger.history("west", case)[-1]["seq"]
+    record(failed=True, scope="other", reason="mcp_transport_error")
+    assert verify(ledger, "west", case, "lead")["receipt_seq"] == expected

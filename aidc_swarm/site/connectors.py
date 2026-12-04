@@ -116,45 +116,50 @@ async def collect(ledger, execution, server, binding, *, expected_signature=None
         raise PermissionError("Evidence source outside this incident")
     policy = evidence_policy(item)
     args=item.get("arguments",{})
-    async with asyncio.timeout(35), connected(config) as session:
-        def check_binding():
-            current = configured(tenant).get(server, {})
-            authorized = available(ledger, server, current, employee, case, signatures).get(binding)
-            if (not authorized or signature(server, current, "reads", authorized)
-                    != signature(server, config, "reads", item)):
-                raise PermissionError("Evidence authorization changed during the read")
+    def check_binding():
+        current = configured(tenant).get(server, {})
+        authorized = available(ledger, server, current, employee, case, signatures).get(binding)
+        if (not authorized or signature(server, current, "reads", authorized)
+                != signature(server, config, "reads", item)):
+            raise PermissionError("Evidence authorization changed during the read")
+    check_binding()
+    with ledger.transaction() as db:
+        ledger.require_open(db, case)
+        starting_seq = db.execute("SELECT MAX(seq) FROM events WHERE case_id=?", (case,)).fetchone()[0]
+    identity = {"server": server, "binding": binding, "method": item["method"], "scope": item.get("scope"),
+                "read_started_after_seq": starting_seq, "binding_signature": signature(server, config, "reads", item)}
+    try:
+        async with asyncio.timeout(35), connected(config) as session:
+            result = await session.call_tool(item["method"], arguments=args)
+    except Exception:
         check_binding()
-        with ledger.transaction() as db:
-            ledger.require_open(db, case)
-            starting_seq = db.execute("SELECT MAX(seq) FROM events WHERE case_id=?", (case,)).fetchone()[0]
-        result=await session.call_tool(item["method"],arguments=args)
-        check_binding()
-        if result.isError:
-            text = getattr(result.content[0], "text", "") if result.content else ""
-            missing = re.fullmatch(r"([A-Za-z][A-Za-z0-9_]{0,63}) is required", text.strip())
-            failure = {"status":"failed","server":server,"binding":binding,"method":item["method"],
-                       "scope":item.get("scope"),"reason":"mcp_tool_error"}
-            if missing:
-                failure.update(reason="missing_required_argument", field=missing.group(1))
-            ledger.evidence(tenant, execution.request_id, employee, failure, failed=True)
-            return failure
-        body=result.model_dump(mode="json",by_alias=True,exclude_none=True)
-        encoded=json.dumps(body,ensure_ascii=False).encode()
-        if len(encoded)>512000:
-            raise ValueError("Evidence exceeds the configured record limit")
-        receipt={"server":server,"method":item["method"],"binding":binding,"scope":item.get("scope"),
-                 "read_started_after_seq": starting_seq, "binding_signature": signature(server,config,"reads",item),
-             "arguments":args,"sha256":hashlib.sha256(encoded).hexdigest(),"result":body}
-        shared, original = shared_receipt(body, encoded, policy)
-        if original:
-            receipt.pop("arguments")
-            receipt["restricted_original"] = True
-            receipt["result"] = shared
-        fact = observation(tenant,server,item,receipt["result"])
-        if fact:
-            receipt["observation"] = fact
-        gap=quality(item,fact,time.time())
-        if gap:
-            receipt["evidence_gap"]=gap
-        ledger.evidence(tenant,execution.request_id,employee,receipt,original=original)
-        return receipt
+        failure = {**identity, "status": "failed", "reason": "mcp_transport_error"}
+        ledger.evidence(tenant, execution.request_id, employee, failure, failed=True)
+        return failure
+    check_binding()
+    if result.isError:
+        text = getattr(result.content[0], "text", "") if result.content else ""
+        missing = re.fullmatch(r"([A-Za-z][A-Za-z0-9_]{0,63}) is required", text.strip())
+        failure = {**identity, "status": "failed", "reason": "mcp_tool_error"}
+        if missing:
+            failure.update(reason="missing_required_argument", field=missing.group(1))
+        ledger.evidence(tenant, execution.request_id, employee, failure, failed=True)
+        return failure
+    body = result.model_dump(mode="json", by_alias=True, exclude_none=True)
+    encoded = json.dumps(body, ensure_ascii=False).encode()
+    if len(encoded) > 512000:
+        raise ValueError("Evidence exceeds the configured record limit")
+    receipt = {**identity, "arguments": args, "sha256": hashlib.sha256(encoded).hexdigest(), "result": body}
+    shared, original = shared_receipt(body, encoded, policy)
+    if original:
+        receipt.pop("arguments")
+        receipt["restricted_original"] = True
+        receipt["result"] = shared
+    fact = observation(tenant, server, item, receipt["result"])
+    if fact:
+        receipt["observation"] = fact
+    gap = quality(item, fact, time.time())
+    if gap:
+        receipt["evidence_gap"] = gap
+    ledger.evidence(tenant, execution.request_id, employee, receipt, original=original)
+    return receipt

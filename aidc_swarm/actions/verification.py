@@ -76,42 +76,55 @@ def verify(ledger, tenant, case, actor, *, host_reads=()):
         required = proposal.get("verification", {})
         if proposal.get("command_required") and not proposal.get("expected"):
             raise ValueError("此自拟命令缺少随审批冻结的预期结果")
-        for row in reversed(rows):
-            if row["seq"] <= baseline["seq"] or row["kind"] != "evidence.collected":
+        attempts = []
+        for row in rows:
+            if row["seq"] <= baseline["seq"] or row["kind"] not in {"evidence.collected", "evidence.failed"}:
                 continue
-            p = json.loads(row["payload"])
+            receipt = json.loads(row["payload"])
+            started = receipt.get("read_started_after_seq")
+            if started is None and row["kind"] == "evidence.failed":
+                # Receipts from older connectors record only when the failure arrived.
+                started = row["seq"]
             if (
-                p.get("evidence_gap")
-                or p.get("read_started_after_seq", -1) < baseline["seq"]
+                started is None
+                or started < baseline["seq"]
                 or row["agent"] == proposal.get("by")
                 or row["agent"] == case_row["chief"]
                 or row["agent"] not in required.get("employees", [])
-                or p.get("server") != required.get("server")
-                or p.get("binding") != required.get("binding")
-                or p.get("scope") != proposal.get("scope")
-                or (is_manual and p.get("binding_signature") != required.get("signature"))
+                or receipt.get("server") != required.get("server")
+                or receipt.get("binding") != required.get("binding")
+                or receipt.get("scope") != proposal.get("scope")
+                or (is_manual and receipt.get("binding_signature") != required.get("signature"))
             ):
                 continue
-            value = p.get("result")
-            if p.get("restricted_original"):
-                stored = db.execute("SELECT content FROM evidence_originals WHERE seq=?", (row["seq"],)).fetchone()
-                value = json.loads(stored["content"]) if stored else None
-            if matches(value, required.get("checks", [])):
-                proof = {
-                    **({"mode": "manual", "manual_record": baseline["seq"]} if is_manual else {"action": action_id}),
-                    "receipt_seq": row["seq"],
-                    "employee": row["agent"],
-                    "scope": p["scope"],
-                    "digest": p["sha256"],
-                    "accepted_by": actor,
-                }
-                closing_seq = ledger.event(db, case, ledger.key(case, "intake"), "case.closed", proof)
-                events = db.execute("SELECT * FROM events WHERE case_id=? AND seq<=? ORDER BY seq",
-                                    (case, closing_seq)).fetchall()
-                markdown = render_report(case, events, host_reads)
-                db.execute("INSERT INTO archived_reports VALUES(?,?)", (closing_seq, markdown))
-                return {"state": "closed", **proof}
-        raise ValueError("尚无符合提案验收条件的独立复验回执")
+            attempts.append((started, row["seq"], row["kind"], row["agent"], receipt))
+        if not attempts:
+            raise ValueError("尚无符合提案验收条件的独立复验回执")
+        _, seq, kind, employee, receipt = max(attempts, key=lambda item: (item[0], item[1]))
+        if kind == "evidence.failed":
+            raise ValueError(f"最新一次独立复验未取得现场回执（#{seq}）。请在原工单重新取证后结案。")
+        if receipt.get("evidence_gap"):
+            raise ValueError(f"最新一次独立复验存在证据缺口（#{seq}）。请按本案范围补采。")
+        value = receipt.get("result")
+        if receipt.get("restricted_original"):
+            stored = db.execute("SELECT content FROM evidence_originals WHERE seq=?", (seq,)).fetchone()
+            value = json.loads(stored["content"]) if stored else None
+        if not matches(value, required.get("checks", [])):
+            raise ValueError(f"最新一次独立复验未通过本案验收条件（#{seq}）。")
+        proof = {
+            **({"mode": "manual", "manual_record": baseline["seq"]} if is_manual else {"action": action_id}),
+            "receipt_seq": seq,
+            "employee": employee,
+            "scope": receipt["scope"],
+            "digest": receipt["sha256"],
+            "accepted_by": actor,
+        }
+        closing_seq = ledger.event(db, case, ledger.key(case, "intake"), "case.closed", proof)
+        events = db.execute("SELECT * FROM events WHERE case_id=? AND seq<=? ORDER BY seq",
+                            (case, closing_seq)).fetchall()
+        markdown = render_report(case, events, host_reads)
+        db.execute("INSERT INTO archived_reports VALUES(?,?)", (closing_seq, markdown))
+        return {"state": "closed", **proof}
 
 
 def close_diagnosis(ledger, tenant, case, actor, reason, *, host_reads=()):

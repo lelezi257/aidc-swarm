@@ -34,7 +34,9 @@ export function Evidence({entries,ask,token,caseId}:{token:string;caseId:string;
       const failure=JSON.parse(entry.payload);
       return <p key={entry.seq} data-testid={'aidc-evidence-error-'+entry.seq}>#{entry.seq} · {failure.scope} · {failure.method} · {
         failure.reason==='missing_required_argument' ? (english?'Missing argument ':'缺少参数 ')+failure.field :
-        (english?'Source returned an error':'现场工具返回错误')}</p>;
+        failure.reason==='mcp_transport_error' ?
+          (english?'Site connection failed. No new observation.':'现场连接异常，未取得新观测') :
+          (english?'Source returned an error':'现场工具返回错误，需重新取证')}</p>;
     })}
     {receipts.length>0&&<div className="case-filters"><button aria-pressed={!source} onClick={()=>setSource('')}>全部回执 · {receipts.length}</button>
       {[...new Set(receipts.map(e=>String(JSON.parse(e.payload).scope||'')))].filter(Boolean).map(k=><button key={k} aria-pressed={source===k} onClick={()=>setSource(k)}>{k}</button>)}</div>}

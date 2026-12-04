@@ -28,7 +28,10 @@ def render_report(case: str, events: list[dict], executions: list[dict]) -> str:
             if payload["id"] in actions:
                 actions[payload["id"]].update(state=state[kind],seq=seq)
         elif kind == "evidence.failed":
-            reason = f"缺少参数 {payload['field']}" if payload["reason"]=="missing_required_argument" else "现场工具返回错误"
+            reason = {
+                "missing_required_argument": f"缺少参数 {payload.get('field', '')}",
+                "mcp_transport_error": "现场连接或调用链路失败，未取得回执",
+            }.get(payload["reason"], "现场工具返回错误")
             evidence.append(f"- [记录 {seq}](#event-{seq}) · {payload['scope']} · {payload['method']} · 取证失败，{reason}")
         elif kind in {"evidence.collected","action.checked"}:
             evidence.append(f"- [记录 {seq}](#event-{seq}) · {payload.get('scope','')} · "
