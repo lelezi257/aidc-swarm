@@ -54,13 +54,13 @@ class DispatchControl:
         with self.ledger.transaction() as db:
             db.execute("""
                 WITH pending AS (
-                    SELECT d.id,d.rowid AS position,c.tenant,
+                    SELECT d.id,d.rowid AS position,c.tenant, d.kind='assignment_followup' AS priority,
                            (a.delivery IS NOT NULL OR d.request_id IS NOT NULL) AS active
                     FROM deliveries d JOIN cases c ON c.id=d.case_id
                     LEFT JOIN dispatch_admissions a ON a.delivery=d.id WHERE d.terminal IS NULL
                 ), ranked AS (
                     SELECT *, SUM(active) OVER (PARTITION BY tenant) AS occupied,
-                           ROW_NUMBER() OVER (PARTITION BY tenant,active ORDER BY position) AS rank
+                           ROW_NUMBER() OVER (PARTITION BY tenant,active ORDER BY priority DESC,position) AS rank
                     FROM pending
                 )
                 INSERT INTO dispatch_admissions(delivery)

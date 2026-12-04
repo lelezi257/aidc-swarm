@@ -30,6 +30,21 @@ def register(app, *, actions, case_access, case_rights, ledger, members, princip
         except ValueError as exc:
             raise HTTPException(409,str(exc)) from exc
 
+    @app.post("/api/cases/{case_id}/assignments/{assignment}/messages")
+    def reply_to_assignment(case_id: str, assignment: str, body: Input, person=Depends(principal)):
+        tenant = case_access(person, case_id, edit=True)
+        try:
+            message = ledger.assignment_followup(tenant, case_id, assignment,
+                                                ledger.key(person["id"], body.key), body.text, person["id"],
+                                                site_admin=person["role"] == "admin")
+            return {"id": message}
+        except KeyError as exc:
+            raise HTTPException(404, "找不到本案委派") from exc
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
     @app.put("/api/cases/{case_id}/members/{member}")
     def share(case_id: str, member: str, level: str, person=Depends(principal)):
         t = case_access(person,case_id,edit=True)

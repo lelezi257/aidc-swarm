@@ -6,7 +6,7 @@ export type Assignment = {
   awaiting_input:boolean; report:{missing_report:boolean; replies:string[]}|null;
   return_delivery:string|null; return_request:string|null; return_outcome:string|null;
 };
-type Props = {items:Assignment[]; inspect:(item:Assignment)=>void; ask:(message:string)=>void};
+type Props = {items:Assignment[]; inspect:(item:Assignment)=>void; ask:(message:string)=>void; addClue?:(item:Assignment)=>void};
 const t = (zh:string,en:string) => document.documentElement.lang === 'en' ? en : zh;
 
 function progress(item:Assignment) {
@@ -20,7 +20,7 @@ function progress(item:Assignment) {
   return t('已派工，等待员工受理','Queued for worker');
 }
 
-export function Assignments({items,inspect,ask}:Props){
+export function Assignments({items,inspect,ask,addClue}:Props){
   return <section data-testid="aidc-assignments"><h2>{t('HyperAgent 派工','HyperAgent assignments')}</h2>
     {items.length===0 && <p>{t('本案尚无子 Agent 委派记录。','No worker assignment has been recorded for this case.')}</p>}
     <div className="assignment-grid">{items.map(item=><div className="assignment-card" key={item.id}>
@@ -33,5 +33,6 @@ export function Assignments({items,inspect,ask}:Props){
       <button onClick={()=>ask(t('请根据本案的委派记录，说明为什么请','Using this case’s assignment record, explain why you asked ')+
         item.employee_name+t(' 调查以下问题，以及还缺哪些证据。',' to investigate this question and what evidence is missing.')+'\n'+item.question)}>
         {t('向总控追问','Ask HyperAgent')}</button>
+      {addClue&&<button onClick={()=>addClue(item)}>补充线索给本任务</button>}
     </div>)}</div></section>;
 }

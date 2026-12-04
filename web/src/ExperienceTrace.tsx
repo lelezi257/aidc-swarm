@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
 
 type Doc = {ref:string;kind:string;name:string;title?:string;number?:number;summary:string};
-type Step = {event:string;tool:string;status:string;occurred_at:string;referenced_documents:string[]};
+type Step = {event:string;kind:'tool.intent'|'tool.completed';tool:string;status:string;occurred_at:string;referenced_documents:string[]};
 type Result = {version:string;knowledge_copy_available:boolean;documents:Doc[];
-  reads:Step[];steps?:Step[]};
+  reads:Step[];steps?:Step[];receipts?:{seq:number;kind:string;server?:string;binding?:string;scope?:string}[]};
 const t=(zh:string,en:string)=>document.documentElement.lang==='en'?en:zh;
 
-export function ExperienceTrace({request,path,api}:{request:string;path:string;api:(p:string)=>Promise<Result>}){
+export function ExperienceTrace({request,path,api,openEvidence}:{request:string;path:string;api:(p:string)=>Promise<Result>;openEvidence?:(seq:number)=>void}){
   const [value,setValue]=useState<Result>(),[error,setError]=useState('');
   useEffect(()=>{
     let active=true;
@@ -26,6 +26,10 @@ export function ExperienceTrace({request,path,api}:{request:string;path:string;a
           <small>{d.ref}</small><p>{d.summary}</p>{reads.map(r=><small key={r.event}>{r.occurred_at} · {r.tool} · {r.event}</small>)}</details>;
       })}
       {value.steps?.some(step=>step.referenced_documents.length>0)&&<ol aria-label="读取与现场取证顺序">{value.steps.filter(s=>s.referenced_documents.length||/search_case_experience|read_site_evidence/.test(s.tool)).map(s=><li key={s.event}>
-        {s.referenced_documents.length?s.referenced_documents.map(ref=>{const doc=value.documents.find(d=>d.ref===ref);return doc?`${doc.title||doc.name} v${doc.number||'?'}`:ref;}).join('、'):s.tool==='read_site_evidence'?'查询现场证据':'搜索经验目录'} · {s.status==='succeeded'?'成功':s.status}
-        <small>{s.occurred_at} · {s.tool}</small></li>)}</ol>}</>}</section>;
+        {s.referenced_documents.length?s.referenced_documents.map(ref=>{const doc=value.documents.find(d=>d.ref===ref);return doc?`${doc.title||doc.name} v${doc.number||'?'}`:ref;}).join('、'):s.tool==='read_site_evidence'?'查询现场证据':'搜索经验目录'} · {s.kind==='tool.intent'?'开始':s.status==='succeeded'?'完成':s.status}
+        <small>{s.occurred_at} · {s.tool}</small></li>)}</ol>}
+      {value.receipts?.length ? <div><h4>本轮现场回执</h4>{value.receipts.map(receipt=><p key={receipt.seq}>
+        <span>{receipt.kind==='evidence.failed'?'读取失败':'已取证'} · {receipt.server} / {receipt.binding} · {receipt.scope}</span>
+        {openEvidence&&receipt.kind==='evidence.collected'&&<button onClick={()=>openEvidence(receipt.seq)}>打开现场回执 #{receipt.seq}</button>}
+      </p>)}</div> : null}</>}</section>;
 }

@@ -71,3 +71,18 @@ def test_write_publication_rejects_missing_or_cross_scope_receipt(tmp_path, monk
     read["scope"] = action["scope"]
     provider_catalog.station_connection(path, "demo", "site", "member", config, {})
     assert binding_rules.effective("demo")["site"] == config
+
+
+def test_existing_enabled_ingress_retains_automatic_intake(tmp_path):
+    from sqlite3 import connect
+
+    path = tmp_path / "binding_rules.sqlite3"
+    initialization.initialize(path)
+    old = initialization.template_dict(initialization.defaults())
+    old["ingress"] = {"enabled": True, "source": "monitor"}
+    with connect(path) as db:
+        db.execute("INSERT INTO station_templates VALUES(?,?)", ("site", json.dumps({"template": old, "results": {}})))
+    saved = initialization.saved(path, "site")["template"]
+    assert saved["ingress"] == {"enabled": True, "source": "monitor", "admission": "auto",
+                                "rules": [{"name": "沿用原自动接单", "labels": {}}]}
+    assert initialization.defaults().ingress.admission == "observe"

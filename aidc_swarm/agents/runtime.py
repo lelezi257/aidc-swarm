@@ -47,6 +47,34 @@ class DelegateTask(Tool):
         yield await self.invoke(inputs, **kwargs)
 
 
+class AskOperator(Tool):
+    def __init__(self, ledger: CaseLedger, execution):
+        super().__init__(ToolCard(
+            id="aidc-ask-operator", name="ask_case_operator",
+            description="Ask one specific question if investigation cannot continue without the on-call operator. "
+                        "Provide an existing case evidence receipt when it supports the question. "
+                        "This is an information request and cannot grant approval, widen the case or run a command.",
+            input_params={"type": "object", "properties": {
+                "question": {"type": "string", "maxLength": 1200},
+                "receipt": {"type": "integer", "minimum": 1}},
+                "required": ["question"], "additionalProperties": False},
+        ))
+        self.ledger = ledger
+        self.execution = execution
+
+    async def invoke(self, inputs, **kwargs):
+        try:
+            seq = await asyncio.to_thread(self.ledger.ask_operator, self.execution.namespace_id,
+                                          self.execution.request_id, self.execution.agent_id,
+                                          inputs["question"], inputs.get("receipt"))
+            return {"attention_seq": seq, "status": "waiting_for_operator"}
+        except (KeyError, ValueError, PermissionError) as exc:
+            return {"error": str(exc)}
+
+    async def stream(self, inputs, **kwargs):
+        yield await self.invoke(inputs, **kwargs)
+
+
 class ReadCaseInput(Tool):
     def __init__(self, ledger, execution, *, followup=False):
         description = "Read the original incident, or its archived verification and shared receipt if it is closed."
@@ -126,6 +154,15 @@ def build_delegate(params, context):
 register_tool_provider(PROVIDER, build_delegate)
 
 
+def build_ask_operator(params, context):
+    if params or PROVIDER not in context.extras:
+        raise PermissionError("No incident runtime binding")
+    return AskOperator(context.extras[PROVIDER], context.execution)
+
+
+register_tool_provider("aidc.case.ask_operator", build_ask_operator)
+
+
 async def prepare_case_tools(spec, context, record, *, ledger: CaseLedger, library, service, actions, model_key=None):
     if record.access.policy_revision != POLICY or record.access.principal_ref != ACTOR:
         raise PermissionError("Case dispatcher identity required")
@@ -137,6 +174,7 @@ async def prepare_case_tools(spec, context, record, *, ledger: CaseLedger, libra
     case = intake["case"]
     snapshot = service.snapshot(record.namespace_id, record.agent_id, record.config_version)
     issued = {}
+    read_only_followup = intake["delivery_kind"] == "assignment_followup"
     if chief and intake["delivery_kind"] == "followup":
         context.extras["aidc.case.receipt_followup"] = True
         issued["aidc.case.input"] = "read_case_input"
@@ -147,7 +185,10 @@ async def prepare_case_tools(spec, context, record, *, ledger: CaseLedger, libra
             issued[PROVIDER] = "delegate_task"
         else:
             issued["aidc.case.input"] = "read_case_input"
-            issued["aidc.case.attachment"] = "deliver_case_attachment"
+            if intake["delivery_kind"] != "assignment_followup":
+                issued["aidc.case.attachment"] = "deliver_case_attachment"
+            if intake["delivery_kind"] in {"delegation", "assignment_followup"}:
+                issued["aidc.case.ask_operator"] = "ask_case_operator"
             signatures = ledger.site_signatures(record.namespace_id, case)
             bindings = {name: {key: signature(name, config, "reads", entry) for key, entry in entries.items()}
                         for name, config in configured(record.namespace_id).items()
@@ -164,17 +205,21 @@ async def prepare_case_tools(spec, context, record, *, ledger: CaseLedger, libra
             issued["aidc.case.experience"] = "read_case_experience"
             if len(documents) > 12:
                 issued["aidc.case.search_experience"] = "search_case_experience"
-        procedures = site_action_options(actions, record.namespace_id, case, record.agent_id)
+        procedures = {} if read_only_followup else site_action_options(actions, record.namespace_id, case, record.agent_id)
         if procedures:
             context.extras["aidc.site.actions"] = (ledger, actions, procedures)
             issued["aidc.site.action"] = "request_site_action"
-        commands = sandbox_options(actions, record.namespace_id, case, record.agent_id)
+        commands = {} if read_only_followup else sandbox_options(actions, record.namespace_id, case, record.agent_id)
         if commands:
             context.extras["aidc.sandbox"] = (ledger, actions, commands)
             issued["aidc.case.sandbox"] = "request_sandbox_command"
 
     features = frozenset({"construction"})
     persona = (spec.system_prompt or "").partition("<!-- jiuwenmate-host-guidance -->")[0].rstrip()
+    if read_only_followup:
+        persona += ("\nThis message follows your existing assignment. Continue read-only within the original "
+                    "case scope. If asked to widen the case or change production, report the request to "
+                    "HyperAgent to decide. The message does not confer new permissions.")
     # Site policy can restrict case tools. The case allowlist always denies other names.
     policy = spec.permissions or {}
     tool_rules = policy.get("tools", {})

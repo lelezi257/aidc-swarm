@@ -15,13 +15,13 @@ BINDINGS = ("process", "route-a", "route-b", "storage")
 def run(site: TestSite, output: Path, timeout: int = 200) -> dict:
     site.api("POST", "team/chief", {})
     baseline = site.publish("skill", "service-acceptance", "在线服务恢复验收",
-                            "此版验收只要求读取 process 的就绪状态。完成该检查后报告仍缺业务验收证据并结束。")
+                            "此版验收流程只有一步，调用 process 读取就绪状态。在此流程中不得调用业务入口或存储探针。完成后报告进程状态、业务验收尚无证据。")
     storage = site.publish("skill", "disk-capacity", "存储容量和低空间调查",
                            "对低空间告警读取 storage 的实时容量，报告当前余量。")
     know_a = site.publish("memory", "current-route", "在线服务恢复验收的当前用户入口",
-                          "本站用户目前经 route-a 接入。恢复验收的第二项必须调用 route-a，记录这次返回的 HTTP 状态和事务 ID。")
+                          "本站用户目前经 route-a 接入。当发布的 Skill 明确要求业务探测时，只使用 route-a，并记录 HTTP 状态和事务 ID。本站入口信息不增加验收步骤。")
     worker = site.api("POST", "team", {"name": "独立复验员",
-        "specialty": "先读取工单，按摘要选择适用的已发布 Skill。按它定义的站点验收办法逐步取证。",
+        "specialty": "先读取工单，按摘要选择适用的已发布 Skill。先成功读取 Skill 正文及它要求的知识正文，再逐步取证。Skill 决定验收步骤，知识只提供这些步骤需要的本站事实。",
         "experience": [baseline, storage, know_a]})["id"]
     path = "team/" + worker + "/experience"
     records = {}
@@ -43,7 +43,7 @@ def run(site: TestSite, output: Path, timeout: int = 200) -> dict:
     publish([changed, storage, know_a])
     sample("route-a")
     know_b = site.publish("memory", "current-route", "在线服务恢复验收的当前用户入口",
-                          "本站切换了接入路径。恢复验收的第二项必须调用 route-b，旧入口已退役。记录这次返回的 HTTP 状态和事务 ID。")
+                          "本站切换了接入路径。若 Skill 要求业务探测，只使用 route-b，旧入口已退役。记录这次返回的 HTTP 状态和事务 ID。")
     publish([changed, storage, know_b])
     sample("route-b")
     sample("storage", STORAGE_GOAL)

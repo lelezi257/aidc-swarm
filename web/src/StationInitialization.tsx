@@ -8,8 +8,10 @@ type Connection = {name: string; preset: string; enabled: boolean; url: string; 
 type TeamRole = {name: string; specialty: string; enabled: boolean};
 type Fallback = {primary: string; backup: string; timeout_minutes: number};
 type Shift = Fallback & {starts: string; ends: string; severity: string};
+type AdmissionRule = {name: string; labels: Record<string, string>};
+type Ingress = {enabled: boolean; source: string; admission: 'observe' | 'auto' | 'off'; rules: AdmissionRule[]};
 type Template = {revision: number; model: {enabled: boolean; label: string; model: string; endpoint: string; api_key: string};
-  connectors: Connection[]; assets: string[]; team: Record<string, TeamRole>; ingress: {enabled: boolean; source: string};
+  connectors: Connection[]; assets: string[]; team: Record<string, TeamRole>; ingress: Ingress;
   notification: {mode: string; fallback: Fallback | null; shift: Shift | null}; recovery: string};
 type Asset = {id: string; kind: string; title: string; summary: string; body: string; version: string; source: string};
 type ItemResult = {state: string; detail: string};
@@ -169,6 +171,7 @@ export function StationInitialization({api, manage, single = false, onSaved}: {a
               onChange={e => patch({ingress: {...current.ingress, source: e.target.value}})}>
               <option value="">任何本站告警身份</option>{alerts.map(p => <option key={p.name}>{p.name}</option>)}</select></label>
               <code>{location.origin}/api/alerts/alertmanager</code></>}
+            {current.ingress.enabled && <AdmissionEditor value={current.ingress} update={ingress => patch({ingress})}/>}
             <State result={data.results.ingress}/>
             <label>通知渠道<select value={current.notification.mode}
               onChange={e => patch({notification: {...current.notification, mode: e.target.value}})}>
@@ -201,4 +204,40 @@ export function StationInitialization({api, manage, single = false, onSaved}: {a
         <span role="status">{notice}</span></footer>
     </form>
   </article>;
+}
+
+function AdmissionEditor({value, update}: {value: Ingress; update: (value: Ingress) => void}) {
+  function replaceRule(index: number, rule: AdmissionRule) {
+    update({...value, rules: value.rules.map((entry, position) => position === index ? rule : entry)});
+  }
+  return <>
+    <label>告警接单方式<select value={value.admission}
+      onChange={event => update({...value, admission: event.target.value as Ingress['admission']})}>
+      <option value="off">关闭接单 · 已建工单继续接收更新</option>
+      <option value="observe">观察 · 由值班员决定是否建单</option>
+      <option value="auto">自动接单 · 按匹配规则派给 HyperAgent</option>
+    </select></label>
+    {value.admission !== 'off' && <div className="station-asset">
+      <p>同一规则的标签须全部匹配。接单方式独立于现场恢复权限。</p>
+      {value.rules.map((rule, index) => <section key={index} className="station-connector">
+        <label>接单规则名称<input value={rule.name} onChange={event => replaceRule(index, {...rule, name: event.target.value})}/></label>
+        {Object.entries(rule.labels).map(([label, match], position) => <div key={position} className="station-fields">
+          <label>标签名<input value={label} onChange={event => {
+            const key = event.target.value;
+            if (key !== label && key in rule.labels) return;
+            replaceRule(index, {...rule, labels: Object.fromEntries(Object.entries(rule.labels).map(
+              ([name, text]) => [name === label ? key : name, text]))});
+          }}/></label>
+          <label>匹配值<input value={match} onChange={event => replaceRule(
+            index, {...rule, labels: {...rule.labels, [label]: event.target.value}})}/></label>
+          <button type="button" onClick={() => replaceRule(index, {...rule, labels: Object.fromEntries(
+            Object.entries(rule.labels).filter(([name]) => name !== label))})}>移除标签</button>
+        </div>)}
+        {Object.keys(rule.labels).length === 0 && <p>此规则匹配所有已授权来源的新告警。</p>}
+        <button type="button" disabled={'' in rule.labels} onClick={() => replaceRule(index, {...rule, labels: {...rule.labels, '': ''}})}>添加匹配标签</button>
+        <button type="button" onClick={() => update({...value, rules: value.rules.filter((_, position) => position !== index)})}>删除接单规则</button>
+      </section>)}
+      <button type="button" onClick={() => update({...value, rules: [...value.rules, {name: '新接单规则', labels: {alertname: ''}}]})}>添加接单规则</button>
+    </div>}
+  </>;
 }

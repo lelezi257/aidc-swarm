@@ -33,7 +33,7 @@ export function caseNextStep(c: CaseSummary, member: string): NextStep {
   }
   if (c.unsettled) return step('查看动作进度', '现场正在处理，等待当前动作的回执。', '处置与复验');
   if (c.handoff) return step('查看交班单', '等待 ' + c.handoff_to + ' 确认接班。', '交班与报告');
-  if (c.interrupted_seq && !c.active && !c.takeover) {
+  if (c.interrupted_seq && !c.active && !c.takeover && !c.attention) {
     return step('查看中断并重新调查', '上次调用未能完成。可从原记录重新发起调查。', '调查', {target:'interrupted-investigation'});
   }
   if (c.expired_action && !c.proposals?.length && !c.takeover) {
@@ -62,6 +62,8 @@ export function caseNextStep(c: CaseSummary, member: string): NextStep {
       : step('查看待批方案', proposal.reviewer ? '等待 ' + proposal.reviewer + ' 审批。' : '等待有批准资格的成员审阅。', '处置与复验',
         { action: proposal.id, deadline: proposal.deadline });
   }
+  if (c.attention) return step('回答本案待办', c.attention.question, '调查',
+    {mine: c.editable && mine, target:'attention-'+c.attention.seq, deadline:c.attention.deadline});
   if (c.waiting) return step('查看员工等待事项', '打开派工记录，核对待补的材料或确认。', '调查', { mine: c.editable && mine });
   if (c.verification_seq) {
     return step(c.editable ? '核对独立复验' : '查看独立复验', '已收到符合验收条件的新回执。可核对证据，或先整理交班。', '处置与复验',
@@ -69,6 +71,7 @@ export function caseNextStep(c: CaseSummary, member: string): NextStep {
   }
   if (c.has_execution) {
     return step(c.verification?.state==='failed' ? '查看复验失败' : c.active || !c.editable ? '跟进独立复验' : '请 HyperAgent 补充复验',
+      c.verification_overdue?'独立复验已超时。请核对连接器，取得新的业务回执。':
       c.verification?.message||'现场动作已有回执。还需要独立员工对原对象重新取证。', '处置与复验',
       { mine: !c.active && c.editable && mine,
         draft: !c.active && c.editable ? '请按本案获批处置冻结的验收条件，安排独立复验，由未提交本次处置的专项员工对同一对象重新取证，并将依据回报给我。' : undefined });

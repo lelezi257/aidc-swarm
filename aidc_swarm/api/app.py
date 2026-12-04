@@ -24,6 +24,7 @@ from aidc_swarm.actions.automatic import AutomaticActions
 from aidc_swarm.intake.channel_setup import ChannelSetup
 from aidc_swarm.intake.channels import ChannelBindings
 from aidc_swarm.cases.cases import CaseLedger
+from aidc_swarm.intake.admission import AlertAdmission
 from aidc_swarm.agents.experience import ExperienceLibrary
 from aidc_swarm.agents.models import ModelProfiles
 from aidc_swarm.site.connector_health import ConnectorHealth
@@ -59,6 +60,7 @@ def create_app() -> FastAPI:
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     binding_rules.initialize(root)
     ledger = CaseLedger(root / "aidc.sqlite3")
+    admission = AlertAdmission(ledger)
     control = DispatchControl(ledger)
     actions = Actions(ledger, reviewers=lambda tenant, case: reviewers(tenant, case))
     automatic = AutomaticActions(actions)
@@ -152,6 +154,7 @@ def create_app() -> FastAPI:
                 actions.expire_pending()
                 ledger.expire_handoffs(identities)
                 duty.advance(identities)
+                duty.queue_operator_questions(identities)
                 await duty.send_one(identities, notification_routes(), inbox_only=lambda t: bool(
                     (template := initialization.policy(t)) and template["notification"]["mode"] == "inbox"))
             except Exception as exc:
@@ -329,7 +332,7 @@ def create_app() -> FastAPI:
             raise HTTPException(403)
         return person["tenant"]
 
-    def intake(t, origin, body, owner, *, alert_snapshot=None, parent=None, severity="unspecified"):
+    def intake(t, origin, body, owner, *, alert_snapshot=None, parent=None, severity="unspecified", transaction=None):
         active = [w for w in published_team(t) if w["enabled"] and w["version"]]
         chief = next((w for w in active if w["chief"]), None)
         if not chief:
@@ -338,7 +341,7 @@ def create_app() -> FastAPI:
                   for w in active if not w["chief"]}
         try:
             return {"id":ledger.open(t, origin, body.key, body.text, chief["id"], roster, owner,
-                                     chief["version"], alert_snapshot=alert_snapshot, parent=parent,
+                                     chief["version"], alert_snapshot=alert_snapshot, parent=parent, transaction=transaction,
                                      on_open=(lambda db,c: duty.opened(db,t,c,severity,members())) if origin=="alert" else None)}
         except ValueError as exc:
             raise HTTPException(409,str(exc)) from exc
@@ -350,7 +353,7 @@ def create_app() -> FastAPI:
     ticket_routes.register(app, tickets=tickets, ledger=ledger, intake=intake, roles=roles, principal=principal, case_access=case_access)
     station = initialization.StationInitialization(profiles=profiles, selection=selection, service=service, library=library,
         duty=duty, members=members, worker_persona=worker_persona, health=connector_health)
-    initialization_routes.register(app, station=station, principal=principal, roles=roles)
+    initialization_routes.register(app, admission=admission, station=station, principal=principal, roles=roles)
     pack_routes.register(app, intake=intake, ledger=ledger, library=library, members=members, principal=principal, roles=roles,
                          selection=selection, service=service, worker_persona=worker_persona, signer=profiles.cipher)
     on_call_routes.register(app, duty=duty, members=members, principal=principal, roles=roles)
@@ -359,7 +362,7 @@ def create_app() -> FastAPI:
     experience_routes.register(app, case_access=case_access, experience_selection=experience_selection, ledger=ledger, library=library, principal=principal, roles=roles, service=service)
     market_routes.register(app, library=library, roles=roles, principal=principal, employees=employees)
     employees_routes.register(app, library=library, profiles=profiles, published_team=published_team, roles=roles, selection=selection, service=service, specialist=specialist, worker_persona=worker_persona)
-    intake_routes.register(app, case_access=case_access, intake=intake, ledger=ledger, principal=principal, roles=roles)
+    intake_routes.register(app, admission=admission, case_access=case_access, intake=intake, ledger=ledger, members=members, principal=principal, roles=roles)
     cases_routes.register(app, case_access=case_access, ledger=ledger, principal=principal, roles=roles, members=members)
     evidence_routes.register(app, case_access=case_access, ledger=ledger, principal=principal)
     ownership_routes.register(app, actions=actions, case_access=case_access, case_rights=case_rights, ledger=ledger, members=members, principal=principal, roles=roles)

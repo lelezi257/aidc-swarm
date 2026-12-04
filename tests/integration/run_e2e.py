@@ -18,7 +18,9 @@ from check_pilot_resilience import SCENARIOS
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 FIELD = ("empty-station", "k8s-inference", "slurm-resume")
-CASES = (*SCENARIOS, *FIELD, "adx-only", "experience-impact")
+DEFAULT_CASES = (*SCENARIOS, *FIELD, "adx-only", "experience-impact")
+REAL_WORKLOADS = "real-workloads"
+CASES = (*DEFAULT_CASES, REAL_WORKLOADS)
 
 
 class StepFailed(RuntimeError):
@@ -76,8 +78,9 @@ def case_result(name, directory: Path, work):
             "evidence": str(directory), "detail": detail}
 
 
-def field_cases(output, selected, env):
-    field = output / "field"
+def field_cases(output, selected, env, model_profile=None):
+    real = selected == [REAL_WORKLOADS]
+    field = output / ("field-real" if real else "field")
     field.mkdir(mode=0o700)
     suffix = secrets.token_hex(4)
     field_env = {**env, "AIDC_E2E_NAMESPACE": f"aidc-duty-e2e-{suffix}",
@@ -96,6 +99,12 @@ def field_cases(output, selected, env):
         if not job_id.isdecimal():
             return [{"case": name, "status": "failed", "evidence": str(field),
                      "detail": f"Unexpected Slurm job ID; {job}"} for name in selected]
+        if real:
+            target = output / REAL_WORKLOADS
+            return [case_result(REAL_WORKLOADS, target, lambda: run_step(
+                target, "scenario", python("check_real_workload_replay.py", "--job", job_id,
+                                           "--artifacts", target, "--model-profile", model_profile),
+                environment=field_env, timeout=1100))]
         if "empty-station" in selected:
             target = output / "empty-station"
             results.append(case_result("empty-station", target, lambda: run_step(
@@ -105,7 +114,7 @@ def field_cases(output, selected, env):
             target = output / "workloads"
             def run_workloads():
                 run_step(target, "browser", python("check_duty_workbench.py", "--job", job_id,
-                                                   "--artifacts", target), environment=field_env, timeout=520)
+                                                   "--artifacts", target), environment=field_env, timeout=720)
                 report = json.loads((target / "receipts.json").read_text())
                 if set(report["cases"]) != {"inference", "training"}:
                     raise StepFailed("The browser report is missing a workload case")
@@ -113,7 +122,7 @@ def field_cases(output, selected, env):
             results.extend({**result, "case": name} for name in workloads)
         return results
     finally:
-        cleanup = case_result("field-cleanup", field, lambda: run_step(
+        cleanup = case_result("field-real-cleanup" if real else "field-cleanup", field, lambda: run_step(
             field, "cleanup", [*shell, "down"], environment=field_env, timeout=220))
         save(field / "cleanup.json", cleanup)
 
@@ -125,7 +134,9 @@ def main():
     selection.add_argument("--faults-only", action="store_true", help="Run the eight loopback fault cases.")
     parser.add_argument("--list", action="store_true", help="List available cases and exit.")
     parser.add_argument("--output", type=Path, help="New evidence directory; otherwise create one under the system temporary directory.")
-    parser.add_argument("--model-profile", type=Path, help="Private JSON path for the real-model case.")
+    parser.add_argument("--model-profile", type=Path, help="Private JSON path for real-model checks.")
+    parser.add_argument("--with-real-workloads", action="store_true",
+                        help="Add a separate K8s and Slurm workload replay using the real model.")
     parser.add_argument("--adx-profile", type=Path, help="Private JSON path for the ADX lab case.")
     parser.add_argument("--kube-vm", default="aidc-customer-k8s", help="Existing Lima VM for the disposable Kubernetes fixtures.")
     parser.add_argument("--chromium", type=Path, help="Existing Chromium binary; otherwise use the Playwright-managed Chromium.")
@@ -133,9 +144,11 @@ def main():
     if args.list:
         print("\n".join(CASES))
         return 0
-    requested = set(SCENARIOS if args.faults_only else args.case or CASES)
-    if "experience-impact" in requested and not args.model_profile:
-        parser.error("--model-profile is required for experience-impact")
+    requested = set(SCENARIOS if args.faults_only else args.case or DEFAULT_CASES)
+    if args.with_real_workloads:
+        requested.add(REAL_WORKLOADS)
+    if requested & {"experience-impact", REAL_WORKLOADS} and not args.model_profile:
+        parser.error("--model-profile is required for experience-impact and real-workloads")
     if "adx-only" in requested and not args.adx_profile:
         parser.error("--adx-profile is required for adx-only")
     # The two live drills share one browser session and shift calendar.
@@ -190,6 +203,8 @@ def main():
         field_selected = [name for name in FIELD if name in selected]
         if field_selected:
             futures.append(pool.submit(field_cases, output, field_selected, env))
+        if REAL_WORKLOADS in selected:
+            futures.append(pool.submit(field_cases, output, [REAL_WORKLOADS], env, args.model_profile.resolve(strict=True)))
         for name, profile, script in (
             ("adx-only", args.adx_profile, "check_regression_station.py"),
             ("experience-impact", args.model_profile, "check_experience_impact.py"),
@@ -213,16 +228,17 @@ def main():
                     print(f"       {row['detail']}", flush=True)
             rows.extend(completed)
             summary()
-    cleanup = output / "field/cleanup.json"
-    if cleanup.is_file():
-        result = json.loads(cleanup.read_text())
-        rows.append(result)
-        print(f"{result['status'].upper():6s} {result['case']}  {result['evidence']}", flush=True)
-        if result["detail"]:
-            print(f"       {result['detail']}", flush=True)
-    elif selected & set(FIELD):
-        rows.append({"case": "field-cleanup", "status": "failed", "evidence": str(output / "field"),
-                     "detail": "No cleanup result found"})
+    for field, required in (("field", bool(selected & set(FIELD))), ("field-real", REAL_WORKLOADS in selected)):
+        cleanup = output / field / "cleanup.json"
+        if cleanup.is_file():
+            result = json.loads(cleanup.read_text())
+            rows.append(result)
+            print(f"{result['status'].upper():6s} {result['case']}  {result['evidence']}", flush=True)
+            if result["detail"]:
+                print(f"       {result['detail']}", flush=True)
+        elif required:
+            rows.append({"case": field + "-cleanup", "status": "failed", "evidence": str(output / field),
+                         "detail": "No cleanup result found"})
     summary(finished=True)
     passed = {row["case"] for row in rows if row["status"] == "passed"}
     return int(not selected <= passed or any(row["status"] == "failed" for row in rows))

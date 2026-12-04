@@ -43,8 +43,12 @@ def training(job):
     fields = dict(part.split("=", 1) for part in status.split() if "=" in part)
     checkpoint = json.loads(slurm("cat", "/lab/checkpoint.json"))
     resumed = json.loads(slurm("cat", "/lab/resumed.json"))
+    checkpoint_mtime = int(slurm("stat", "-c", "%Y", "/lab/checkpoint.json"))
+    sampled_at = time.time()
     return {"job": int(job), "status": fields["JobState"], "restarts": int(fields["Restarts"]),
-            "step": checkpoint["step"], "resumed_from": resumed["resumed_from"], "sampled_at": time.time()}
+            "step": checkpoint["step"], "resumed_from": resumed["resumed_from"], "sampled_at": sampled_at,
+            "checkpoint_written_at": checkpoint_mtime,
+            "checkpoint_age_seconds": round(max(0, sampled_at - checkpoint_mtime), 2)}
 
 
 @app.tool()
@@ -103,10 +107,14 @@ def training_requeue(operation: str, job: int) -> dict:
     slurm("scontrol", "requeue", str(job))
     receipt = {"operation": operation, "target": f"slurm/job/{job}", "state": "executed",
                "checkpoint": before["step"], "method": "slurm_requeue"}
-    with (Path(sys.argv[1]) / "training-writes.jsonl").open("a", encoding="utf8") as stream:
+    root = Path(sys.argv[1])
+    with (root / "training-writes.jsonl").open("a", encoding="utf8") as stream:
         stream.write(json.dumps(receipt) + "\n")
         stream.flush()
         os.fsync(stream.fileno())
+    if (root / "hold-training-receipt").is_file():
+        # The controller kills this test Swarm after the durable write and before it can receive an MCP response.
+        time.sleep(25)
     os._exit(0)
 
 

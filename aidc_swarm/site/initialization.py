@@ -65,9 +65,22 @@ class Connection(Config):
     _url_safe = field_validator("url")(forbid_inline_credentials)
 
 
+class AdmissionRule(Config):
+    name: str = Field(min_length=1, max_length=100)
+    labels: dict[str, str] = Field(default_factory=dict, max_length=20)
+
+
 class Ingress(Config):
     enabled: bool = False
     source: str = Field(default="", max_length=150)
+    admission: Literal["off", "observe", "auto"] = "observe"
+    rules: list[AdmissionRule] = Field(default_factory=list, max_length=30)
+
+    @model_validator(mode="after")
+    def unique_rules(self):
+        if len({rule.name for rule in self.rules}) != len(self.rules):
+            raise ValueError("接单规则名称须唯一")
+        return self
 
 
 class Notifications(Config):
@@ -120,7 +133,18 @@ def saved(path: Path, tenant: str) -> dict | None:
         if not present:
             return None
         row = db.execute("SELECT value FROM station_templates WHERE tenant=?", (tenant,)).fetchone()
-        return json.loads(row[0]) if row else None
+        if not row:
+            return None
+        data = json.loads(row[0])
+        ingress = data["template"]["ingress"]
+        if "admission" not in ingress:
+            ingress["admission"] = "auto" if ingress["enabled"] else "observe"
+            ingress["rules"] = [legacy_admission_rule()] if ingress["enabled"] else []
+        return data
+
+
+def legacy_admission_rule():
+    return {"name": "沿用原自动接单", "labels": {}}
 
 
 def policy(tenant: str) -> dict | None:
@@ -211,6 +235,8 @@ class StationInitialization:
         # Single edits leave legacy alert, notification and automatic policies alone.
         if not data and "chief" in self.team_ids(tenant):
             existing.ingress.enabled = True
+            existing.ingress.admission = "auto"
+            existing.ingress.rules = [AdmissionRule.model_validate(legacy_admission_rule())]
             existing.notification.mode = "site"
             existing.recovery = "preauthorized"
         return self.write(tenant, existing, results)
@@ -359,7 +385,14 @@ class StationInitialization:
         available = {p["id"] for p in self.members() if p["tenant"] == tenant and p["role"] == "alert"}
         if not available or (ingress.source and ingress.source not in available):
             return result("failed", "请选用本站已登记的告警来源")
-        return result("enabled", "入口已启用，等待真实告警回执")
+        if ingress.admission == "auto" and not ingress.rules:
+            return result("failed", "自动接单至少需要一条接单规则")
+        descriptions = {
+            "off": "只更新已建立的工单，暂不接收新告警",
+            "observe": "记录告警和接单判断，等待值班员决定",
+            "auto": "符合规则的新告警自动交给 HyperAgent",
+        }
+        return result("enabled", descriptions[ingress.admission])
 
     def apply_notifications(self, tenant, config):
         try:

@@ -5,7 +5,7 @@ const path = require('node:path');
 const { chromium } = require('playwright');
 
 async function run() {
-  const { url, operator, relief, observer, cases, artifacts } = JSON.parse(fs.readFileSync(0, 'utf8'));
+  const { url, operator, relief, observer, cases, artifacts, mode, model_endpoint } = JSON.parse(fs.readFileSync(0, 'utf8'));
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   const errors = [];
 
@@ -19,7 +19,7 @@ async function run() {
   async function login(credential, width = 1360) {
     const page = await browser.newPage({ viewport: { width, height: 896 }, acceptDownloads: true });
     page.on('pageerror', error => errors.push(error.message));
-    page.setDefaultTimeout(40000);
+    page.setDefaultTimeout(95000);
     await page.goto(url);
     await page.getByLabel('站点访问凭据').fill(credential);
     await button(page, '进入').click();
@@ -49,6 +49,63 @@ async function run() {
     await timeline(page, 'case.handoff_offered').last().waitFor();
   }
 
+  async function restartSite(page, name) {
+    fs.writeFileSync(path.join(artifacts, name + '.restart'), '');
+    await page.waitForFunction(async () => {
+      // The test controller restarts the process outside the browser. Wait until the replacement is healthy.
+      try { return (await fetch('/api/me', {cache:'no-store'})).status === 401; }
+      catch { return false; }
+    }, null, {timeout:30000, polling:500});
+    for (let i = 0; i < 120 && !fs.existsSync(path.join(artifacts, name + '.restarted')); i++) {
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    assert.ok(fs.existsSync(path.join(artifacts, name + '.restarted')), 'Expected a new Swarm process');
+    await page.reload();
+    await page.getByLabel('站点访问凭据').fill(operator);
+    await button(page, '进入').click();
+    await header(page, 'HyperAgent · 运维总控').waitFor();
+  }
+
+  async function configure(page, activate) {
+    await page.goto(url + '#initialization');
+    const save = button(page, '保存并启用');
+    await save.waitFor();
+    if (!activate) {
+      assert.equal(await page.getByLabel('模型 ID').inputValue(), 'deepseek-chat');
+      await page.getByLabel('模型 ID').fill('wiretest');
+      await page.getByLabel('模型 API 地址').fill(model_endpoint);
+      await page.getByLabel('模型 API Key').fill('fixture-only');
+      const connector = page.getByRole('region', {name:'Kubernetes 连接器',exact:true});
+      await connector.getByRole('checkbox', {name:'启用 Kubernetes'}).check();
+      await connector.getByLabel('预登记现场连接').selectOption('workload-observation');
+      await page.getByLabel('启用 Alertmanager Webhook').check();
+      await page.getByLabel('已登记告警来源').selectOption('duty-monitor');
+      assert.equal(await page.getByLabel('告警接单方式').inputValue(), 'observe');
+      await button(page,'添加接单规则').click();
+      await page.getByLabel('接单规则名称').fill('检查点停滞');
+      await page.getByLabel('匹配值').fill('TrainingCheckpointStalled');
+      await button(page,'添加接单规则').click();
+      await page.getByLabel('接单规则名称').last().fill('推理请求失败');
+      await page.getByLabel('匹配值').last().fill('InferenceRequestFailed');
+      await page.getByLabel('配置兜底与超时升级').check();
+      await page.getByLabel('主班', {exact:true}).selectOption('operator');
+      await page.getByLabel('升级接收人').selectOption('relief');
+    } else {
+      await page.getByLabel('告警接单方式').selectOption('auto');
+    }
+    const saved = page.waitForResponse(response=>response.url().endsWith('/api/site/initialization') &&
+      response.request().method()==='POST');
+    await save.click();
+    const response = await saved;
+    const result = await response.json();
+    assert.equal(result.results.ingress.state, 'enabled');
+    assert.equal(result.results.team.state, 'enabled');
+    assert.equal(result.results['mcp:kubernetes'].state, 'enabled');
+    assert.equal(result.template.ingress.admission, activate?'auto':'observe');
+    assert.equal(result.template.recovery, 'approval');
+    await screenshot(page, activate?'auto-config':'observe-config');
+  }
+
   async function assertArchive(page, service) {
     await button(page, '打开验证报告').click();
     const report = page.locator('.report-body');
@@ -72,6 +129,18 @@ async function run() {
 
   try {
     const oncall = await login(operator);
+    if (mode === 'configure' || mode === 'enable-auto') {
+      await configure(oncall, mode === 'enable-auto');
+      return;
+    }
+    if (mode === 'promote') {
+      const pending = oncall.getByRole('region', {name:'告警接单记录'});
+      await pending.getByText(/监控告警 · InferenceRequestFailed/).waitFor();
+      await screenshot(oncall, 'observed-before-case');
+      await button(pending,'交给 HyperAgent').click();
+      await oncall.waitForURL('**/#case/OPS-*');
+      return;
+    }
     const next = await login(relief);
     const readOnly = await login(observer, 1144);
     await screenshot(oncall, 'duty-home');
@@ -89,6 +158,22 @@ async function run() {
         { headers: { Authorization: 'Bearer ' + observer } })).status(), 403);
       await timeline(oncall, 'delegation.queued').first().waitFor();
       await timeline(oncall, 'evidence.collected').first().waitFor();
+      if (service === 'inference') {
+        const attention = timeline(oncall, 'attention.requested');
+        await attention.getByText('请确认当前是否有计划停机。').waitFor();
+        await restartSite(oncall, 'inference-pending-clue');
+        await attention.getByText('请确认当前是否有计划停机。').waitFor();
+        await screenshot(oncall, 'inference-attention-after-restart');
+        const assignment = (await (await oncall.request.get(url+'/api/cases/'+caseId+'/assignments',
+          {headers:{Authorization:'Bearer '+operator}})).json())[0];
+        const denied = await readOnly.request.post(url+'/api/cases/'+caseId+'/assignments/'+assignment.id+'/messages',
+          {headers:{Authorization:'Bearer '+observer},data:{key:'cannot-edit',text:'不得修改原任务'}});
+        assert.equal(denied.status(),403);
+        await button(attention, '回复这项待办').click();
+        await ask(oncall, '值班线索：确认没有计划停机。');
+        await timeline(oncall,'assignment_followup.queued').getByText('值班线索：确认没有计划停机。').waitFor();
+        await attention.getByText('已收到答复').waitFor();
+      }
       await timeline(oncall, 'action.proposed').first().waitFor();
       const dialog = oncall.locator('.dialog-history');
       await button(dialog, '查看这次派工轨迹').first().click();
@@ -128,14 +213,22 @@ async function run() {
       assert.match(await proposal.locator('.verification-contract').innerText(),
         service === 'training' ? /observed_recovery.*true/ : /status.*200/);
       await button(proposal, '审阅并批准').click();
-      const approve = oncall.waitForResponse(response => response.url().endsWith('/' + actionId + '/approve')
-          && response.request().method() === 'POST');
-      await button(oncall, '确认批准此动作').click();
-      const approval = await approve;
-      assert.equal(approval.status(), 200, await approval.text());
-      assert.equal((await approval.json()).state, service === 'training' ? 'unknown' : 'executed');
-      await timeline(oncall, service === 'training' ? 'action.unknown' : 'action.executed').waitFor();
       const unknown = service === 'training';
+      if (unknown) {
+        await button(oncall, '确认批准此动作').click();
+        await timeline(oncall, 'action.proposed').waitFor();
+        await restartSite(oncall, 'training-unknown-action');
+        await timeline(oncall, 'action.unknown').waitFor();
+        await screenshot(oncall, 'training-unknown-after-restart');
+      } else {
+        const approve = oncall.waitForResponse(response => response.url().endsWith('/' + actionId + '/approve')
+            && response.request().method() === 'POST');
+        await button(oncall, '确认批准此动作').click();
+        const approval = await approve;
+        assert.equal(approval.status(), 200, await approval.text());
+        assert.equal((await approval.json()).state, 'executed');
+        await timeline(oncall, 'action.executed').waitFor();
+      }
       await handoff(oncall, unknown ? '执行回执未知，接班后按记录的原编号核查，不要重发。' : '副本已经恢复。请再用独立请求验收。');
       await open(next, caseId, '确认接班');
       if (unknown) {

@@ -77,7 +77,18 @@ def overview(ledger, tenant, member, admin, *, editable_role=True, approval_gran
         for row in rows:
             item = dict(row)
             item["scope"] = json.loads(item.pop("scopes"))
-            item["waiting"] = bool(item["waiting"])
+            wait = None if item["closed"] else db.execute("""
+                SELECT seq,assignment,question,deadline FROM case_attention
+                WHERE case_id=? AND answered_by IS NULL ORDER BY seq DESC LIMIT 1
+            """, (item["id"],)).fetchone()
+            item["attention"] = dict(wait) if wait else None
+            item["waiting"] = bool(item["waiting"] or wait)
+            item["notification_problem"] = bool(db.execute("""
+                SELECT 1 FROM events n WHERE n.case_id=? AND n.kind='duty.transport'
+                AND json_extract(n.payload,'$.recipient')=? AND json_extract(n.payload,'$.state') IN ('unknown','failed')
+                AND NOT EXISTS(SELECT 1 FROM events newer WHERE newer.case_id=n.case_id AND newer.kind=n.kind
+                    AND newer.seq>n.seq AND json_extract(newer.payload,'$.notice')=json_extract(n.payload,'$.notice'))
+            """, (item["id"], member)).fetchone())
             item["mine"] = item["owner"] == member
             level = item.pop("viewer_level")
             item["editable"] = admin or (editable_role and level in {"owner", "edit"})
@@ -88,6 +99,11 @@ def overview(ledger, tenant, member, admin, *, editable_role=True, approval_gran
             if item["has_execution"] and not item["closed"] and not item["unsettled"]:
                 progress = verification_progress(db, item["id"], chief)
                 item["verification"] = progress
+                item["verification_overdue"] = progress["state"] == "pending" and bool(db.execute("""
+                    SELECT 1 FROM events WHERE seq=(SELECT MAX(seq) FROM events
+                        WHERE case_id=? AND kind IN ('action.executed','case.manual_recovery_recorded'))
+                        AND CAST(strftime('%s',at) AS INTEGER) < ?
+                """, (item["id"], time.time() - 300)).fetchone())
                 if progress["state"] == "passed":
                     item["verification_seq"] = progress["seq"]
             if identities:

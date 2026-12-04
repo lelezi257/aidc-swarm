@@ -9,6 +9,8 @@ export type CaseSummary = {id:string; goal:string; opened:string; unstaffed?:boo
   has_execution:boolean; mine:boolean; owner:string|null; editable?:boolean; can_approve?:boolean; can_accept_handoff?:boolean;
   unknown_action?:string; takeover?:boolean; verification_seq?:number; review_deadline?:number;
   expired_action?:string; interrupted_seq?:number; next_owner?:string|null;
+  attention?:{seq:number;assignment:string;question:string;deadline:number};
+  notification_problem?:boolean; verification_overdue?:boolean;
   verification?:{state:'pending'|'passed'|'failed';seq?:number;message?:string};
   proposals?:{id:string; deadline:number; command:boolean; requester:string; reviewer?:string}[]};
 export type Entry = {seq:number;delivery:string;kind:string;at:string;payload:string};

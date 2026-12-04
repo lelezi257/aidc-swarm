@@ -7,7 +7,7 @@ import json
 import re
 import sqlite3
 import time
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from aidc_swarm.cases.decisions import snapshot as decision_snapshot
 from pathlib import Path
 from uuid import uuid4
@@ -53,6 +53,14 @@ class CaseLedger:
                     payload TEXT NOT NULL, at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
                 CREATE INDEX IF NOT EXISTS case_event_kinds ON events(case_id, kind, seq);
                 CREATE INDEX IF NOT EXISTS delivery_event_kinds ON events(delivery, kind);
+                CREATE TABLE IF NOT EXISTS case_attention (
+                    delivery TEXT PRIMARY KEY REFERENCES deliveries(id),
+                    assignment TEXT NOT NULL REFERENCES deliveries(id),
+                    case_id TEXT NOT NULL REFERENCES cases(id),
+                    seq INTEGER NOT NULL REFERENCES events(seq),
+                    question TEXT NOT NULL, deadline INTEGER NOT NULL,
+                    answered_by TEXT REFERENCES deliveries(id));
+                CREATE INDEX IF NOT EXISTS case_attention_open ON case_attention(case_id,answered_by);
                 CREATE TABLE IF NOT EXISTS archived_reports (
                     closing_seq INTEGER PRIMARY KEY REFERENCES events(seq), markdown TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS evidence_originals (
@@ -115,7 +123,7 @@ class CaseLedger:
             return seq, entry[0] if entry else None
 
     def enqueue(self, db, case_id: str, key: str, agent: str, conversation: str,
-                message: str, parent: str | None, kind: str, sender: str | None = None) -> str:
+                message: str, parent: str | None, kind: str, sender: str | None = None, source_event: dict | None = None) -> str:
         inserted = db.execute("INSERT INTO deliveries(id,case_id,agent,conversation,text,parent,kind) "
                               "VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING",
                               (key, case_id, agent, conversation, message, parent, kind)).rowcount
@@ -123,13 +131,17 @@ class CaseLedger:
             details = {"agent": agent, "text": message}
             if sender:
                 details["sender"] = sender
+            if kind == "assignment_followup":
+                details["assignment"] = parent
+            if source_event:
+                details["source_event"] = source_event
             self.event(db, case_id, key, kind + ".queued", details)
         return key
 
-    def open(self, tenant: str, origin: str, intake_key: str, goal: str, chief: str, roster: dict, owner: str | None = None, chief_version: str | None = None, *, alert_snapshot: dict | None = None, parent: str | None = None, on_open=None) -> str:
+    def open(self, tenant: str, origin: str, intake_key: str, goal: str, chief: str, roster: dict, owner: str | None = None, chief_version: str | None = None, *, alert_snapshot: dict | None = None, parent: str | None = None, on_open=None, transaction=None) -> str:
         if not all([tenant, origin, intake_key, goal.strip(), chief]) or chief in roster:
             raise ValueError("Invalid incident or worker roster")
-        with self.transaction() as db:
+        with (self.transaction() if transaction is None else nullcontext(transaction)) as db:
             if parent and not db.execute("SELECT 1 FROM cases WHERE id=? AND tenant=?", (parent,tenant)).fetchone():
                 raise KeyError("Unknown parent incident")
             old = db.execute("SELECT * FROM cases WHERE tenant=? AND origin=? AND intake_key=?",
@@ -227,7 +239,9 @@ class CaseLedger:
                 self.event(db, row["case_id"], delivery, "host.interrupted", {
                     "worker":row["agent"], "request_id":row["request_id"], "outcome":outcome,
                 })
-            if row["kind"] in {"delegation", "command_result"}:
+            if row["kind"] in {"delegation", "assignment_followup", "command_result"}:
+                if row["kind"] == "assignment_followup":
+                    report["assignment"] = row["parent"]
                 self.enqueue(db, row["case_id"], self.key(delivery, "report"), row["chief"], row["case_id"],
                              json.dumps(report, ensure_ascii=False), delivery, "report")
 
@@ -261,7 +275,8 @@ class CaseLedger:
                 "UNION ALL SELECT 1 FROM shift_offers WHERE case_id=? UNION ALL SELECT 1 FROM site_takeovers WHERE case_id=?",
                 (case,case,case)).fetchone()
             delegated = db.execute("SELECT 1 FROM deliveries WHERE parent=? AND kind='delegation'", (delivery,)).fetchone()
-            if not blocked and not delegated:
+            needs_operator = db.execute("SELECT 1 FROM case_attention WHERE delivery=?", (delivery,)).fetchone()
+            if not blocked and not delegated and not needs_operator:
                 self._queue_investigation_retry(db,case,row,seq,"站点重启恢复")
             return True
 
@@ -281,11 +296,14 @@ class CaseLedger:
                 raise ValueError("请先确认交班或结束人工接管")
             if db.execute("SELECT 1 FROM site_actions WHERE case_id=? AND state IN ('sending','unknown')", (case,)).fetchone():
                 raise ValueError("请先核对原现场动作，再重新调查")
+            if db.execute("SELECT 1 FROM case_attention WHERE delivery=?", (row["id"],)).fetchone():
+                raise ValueError("此任务已留下待办，请沿原任务回复")
             return self._queue_investigation_retry(db,case,row,seq,actor)
 
     def _queue_investigation_retry(self, db, case, row, seq, actor):
         key = self.key(row["id"], "retry_interrupted")
-        kind = "followup" if row["agent"] == row["chief"] else "delegation"
+        kind = row["kind"] if row["kind"] == "assignment_followup" else (
+            "followup" if row["agent"] == row["chief"] else "delegation")
         text = "恢复中断的调查。先核对已取得的证据和动作回执，只补齐缺失的调查。\n" + row["text"]
         self.enqueue(db, case, key, row["agent"], row["conversation"], text, row["parent"], kind, actor)
         self.event(db, case, key, "host.retried", {"interruption":seq,"original":row["id"],"by":actor})
@@ -353,7 +371,8 @@ class CaseLedger:
             db.execute("INSERT INTO prepared_followups VALUES(?,?)",(row["id"],text))
             return text
 
-    def reply(self, tenant: str, case_id: str, source: str, message: str, sender: str | None = None) -> str:
+    def reply(self, tenant: str, case_id: str, source: str, message: str, sender: str | None = None,
+              *, source_event: dict | None = None) -> str:
         with self.transaction() as db:
             case = db.execute("SELECT chief FROM cases WHERE tenant=? AND id=?", (tenant, case_id)).fetchone()
             if not case:
@@ -362,7 +381,73 @@ class CaseLedger:
             old = db.execute("SELECT text FROM deliveries WHERE id=?", (key,)).fetchone()
             if old and old["text"] != message:
                 raise ValueError("Message identity conflict")
-            return self.enqueue(db, case_id, key, case["chief"], case_id, message, None, "followup", sender)
+            return self.enqueue(db, case_id, key, case["chief"], case_id, message, None, "followup", sender, source_event)
+
+    def assignment_followup(self, tenant: str, case: str, assignment: str, source: str,
+                            message: str, sender: str, *, site_admin: bool = False) -> str:
+        with self.transaction() as db:
+            row = db.execute("""
+                SELECT d.* FROM deliveries d JOIN cases c ON c.id=d.case_id
+                WHERE c.tenant=? AND d.case_id=? AND d.id=? AND d.kind='delegation'
+            """, (tenant, case, assignment)).fetchone()
+            if not row:
+                raise KeyError("Unknown assignment")
+            if not site_admin and not db.execute(
+                    "SELECT 1 FROM members WHERE case_id=? AND principal=? AND level IN ('owner','edit')",
+                    (case, sender)).fetchone():
+                raise PermissionError("当前值班员没有本案编辑权限")
+            key = self.key(case, "assignment_followup", source)
+            old = db.execute("SELECT text,parent FROM deliveries WHERE id=?", (key,)).fetchone()
+            if old:
+                if (old["text"], old["parent"]) != (message, assignment):
+                    raise ValueError("消息编号已用于另一条线索")
+                return key
+            self.require_open(db, case)
+            key = self.enqueue(db, case, key, row["agent"], row["conversation"], message, assignment,
+                               "assignment_followup", sender)
+            waiting_rows = db.execute("SELECT * FROM case_attention WHERE assignment=? AND answered_by IS NULL",
+                                      (assignment,)).fetchall()
+            for waiting in waiting_rows:
+                db.execute("UPDATE case_attention SET answered_by=? WHERE delivery=?", (key, waiting["delivery"]))
+                self.event(db, case, key, "attention.answered", {"request": waiting["seq"], "actor": sender})
+            return key
+
+    def ask_operator(self, tenant: str, request: str, worker: str,
+                     question: str, receipt: int | None) -> int:
+        if not isinstance(question, str) or not question.strip() or len(question) > 1200:
+            raise ValueError("请提供一条需要值班员回答的具体问题")
+        question = question.strip()
+        with self.transaction() as db:
+            row = db.execute("""
+                SELECT d.* FROM deliveries d JOIN cases c ON c.id=d.case_id
+                WHERE c.tenant=? AND d.request_id=? AND d.agent=? AND d.terminal IS NULL
+                  AND d.kind IN ('delegation','assignment_followup')
+            """, (tenant, request, worker)).fetchone()
+            if not row:
+                raise PermissionError("只有本案领到委派的员工可以请求值班员确认")
+            case = row["case_id"]
+            self.require_open(db, case)
+            if receipt is not None and (type(receipt) is not int or not db.execute(
+                    "SELECT 1 FROM events WHERE case_id=? AND seq=? AND kind='evidence.collected'", (case, receipt)
+            ).fetchone()):
+                raise ValueError("请引用本案的现场回执")
+            old = db.execute("SELECT seq,question FROM case_attention WHERE delivery=?", (row["id"],)).fetchone()
+            if old:
+                if old["question"] != question:
+                    raise ValueError("这一轮已提交了待办，先等待答复")
+                return old["seq"]
+            if receipt is None:
+                latest = db.execute("SELECT seq FROM events WHERE delivery=? AND kind='evidence.collected' "
+                                    "ORDER BY seq DESC LIMIT 1", (row["id"],)).fetchone()
+                receipt = latest["seq"] if latest else None
+            assignment = row["parent"] if row["kind"] == "assignment_followup" else row["id"]
+            deadline = int(time.time()) + 600
+            seq = self.event(db, case, row["id"], "attention.requested",
+                             {"assignment": assignment, "worker": worker, "question": question,
+                              "receipt": receipt, "deadline": deadline})
+            db.execute("INSERT INTO case_attention VALUES(?,?,?,?,?,?,NULL)",
+                       (row["id"], assignment, case, seq, question, deadline))
+            return seq
 
     def membership(self, tenant: str, case_id: str, principal: str) -> dict | None:
         with self.transaction() as db:
@@ -479,8 +564,9 @@ class CaseLedger:
                 SELECT d.id,d.agent,d.text AS question,d.request_id,d.terminal AS outcome,
                        p.request_id AS chief_request,r.id AS return_delivery,
                        r.request_id AS return_request,r.terminal AS return_outcome,r.text AS report_text,
-                       EXISTS(SELECT 1 FROM events e WHERE e.delivery=d.id AND e.kind='host.paused'
-                              AND d.terminal IS NULL) AS awaiting_input
+                       (EXISTS(SELECT 1 FROM events e WHERE e.delivery=d.id AND e.kind='host.paused'
+                              AND d.terminal IS NULL) OR EXISTS(SELECT 1 FROM case_attention w
+                                WHERE w.assignment=d.id AND w.answered_by IS NULL)) AS awaiting_input
                 FROM deliveries d JOIN cases c ON c.id=d.case_id
                 JOIN deliveries p ON p.id=d.parent AND p.case_id=d.case_id
                 LEFT JOIN deliveries r ON r.parent=d.id AND r.case_id=d.case_id AND r.kind='report'

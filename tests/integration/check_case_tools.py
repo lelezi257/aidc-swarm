@@ -183,7 +183,7 @@ def run(old, connector, environment, browser=False):
                         "read_case_experience", "deliver_case_attachment"}}
             for stage in ("operate", "verify", "unbound"):
                 for role in ("chief", stage + "-worker"):
-                    assert model.wire[stage + "/" + role] == {tuple(sorted(expected[role]))}, (stage, role, model.wire)
+                    assert model.wire[stage + "/" + role] == {tuple(sorted(expected[role] | ({"ask_case_operator"} if role.endswith("-worker") else set())))}, (stage, role, model.wire)
             assert all(fingerprints(root)[k] == v for k, v in legacy.items())
             assert len(events("action.dispatching")) == len(events("action.executed")) == 1
             return {"case": case, "tools_on_model_requests": {k: sorted(map(list,v)) for k,v in model.wire.items()},

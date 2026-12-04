@@ -9,6 +9,7 @@ type Inventory = {connectors: Connection[]; alert: {enabled: boolean; received: 
   latest: {source: string; status: string; at: string} | null}};
 type Props = {api: (path: string, body?: unknown) => Promise<any>; manage: boolean; configure: () => void; compact?: boolean};
 const categories: Record<string, string> = {resource: '资源', observation: '观测', event: '事件', tool: '工具'};
+const alertState: Record<string, string> = {resolved:'已解除', observe:'观察待接单', unmatched:'未匹配接单规则'};
 const access: Record<string, string> = {read: '可按案授权读取', approval: '需处置授权', discovered: '仅工具发现'};
 
 export function WorkspaceInventory({api, manage, configure, compact = false}: Props) {
@@ -62,7 +63,7 @@ export function WorkspaceInventory({api, manage, configure, compact = false}: Pr
       })}
       <section className="inventory-source"><h3><Bell size={15}/> 事件入口</h3>
         <p>{value.alert.enabled ? value.alert.latest ? '已收到真实告警' : '入口已启用，等待首条告警' : '告警入口未启用'}</p>
-        {value.alert.latest && <small>最近来源 {value.alert.latest.source} · {value.alert.latest.status === 'resolved' ? '已解除' : '告警触发'} · {value.alert.latest.at} UTC</small>}
+        {value.alert.latest && <small>最近来源 {value.alert.latest.source} · {alertState[value.alert.latest.status] || '告警触发'} · {value.alert.latest.at} UTC</small>}
       </section>
       {manage && !compact && value.connectors.length > 0 && <button disabled={busy} onClick={async () => {
         setBusy(true);

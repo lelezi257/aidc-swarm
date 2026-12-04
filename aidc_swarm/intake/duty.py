@@ -173,11 +173,69 @@ class Duty:
                 else:
                     self._event(db,case,"duty.unavailable",{"recipient":row["backup"]})
 
+    def queue_operator_questions(self, members, now=None):
+        now = int(time.time()) if now is None else now
+        with self.ledger.transaction() as db:
+            rows = db.execute("""
+                SELECT w.case_id,w.seq,w.deadline,c.tenant,
+                    (SELECT principal FROM members WHERE case_id=w.case_id AND level='owner') AS owner,
+                    COALESCE(p.fallback_backup,s.backup,f.backup) AS backup,
+                    (SELECT json_extract(e.payload,'$.recipient') FROM events e WHERE e.case_id=w.case_id
+                     AND e.kind IN ('duty.paged','duty.fallback','duty.escalated') ORDER BY e.seq DESC LIMIT 1) AS current_duty
+                FROM case_attention w JOIN cases c ON c.id=w.case_id
+                LEFT JOIN duty_pages p ON p.case_id=w.case_id
+                LEFT JOIN duty_shifts s ON s.id=p.shift_id
+                LEFT JOIN duty_fallbacks f ON f.tenant=c.tenant
+                WHERE w.answered_by IS NULL
+                  AND NOT EXISTS(SELECT 1 FROM events e WHERE e.case_id=w.case_id AND e.kind='case.closed')
+                ORDER BY w.seq DESC
+            """)
+            for row in rows:
+                primary = row["owner"] or row["current_duty"]
+                targets = [(primary, "question-")]
+                if row["deadline"] <= now and row["backup"] != primary:
+                    targets.append((row["backup"], "question-escalated-"))
+                for member, phase in targets:
+                    permission = db.execute("SELECT level FROM members WHERE case_id=? AND principal=?",
+                                            (row["case_id"], member)).fetchone()
+                    if (not member or not permission or permission["level"] not in {"edit","owner"}
+                            or not self._active(members, row["tenant"], member)):
+                        continue
+                    # A handoff can introduce a new owner for the same outstanding question.
+                    seq = str(row["seq"])
+                    notice = self.ledger.key(row["case_id"], phase + seq, member)
+                    inserted = db.execute("""
+                        INSERT OR IGNORE INTO duty_notices(id,case_id,member,phase,created)
+                        VALUES(?,?,?,?,?)
+                    """, (notice, row["case_id"], member, phase + seq + ":" + member, now)).rowcount
+                    if inserted:
+                        self._event(db, row["case_id"], "duty.question", {
+                            "recipient": member, "notice": notice, "attention": row["seq"],
+                            "deadline": row["deadline"], "escalated": phase != "question-",
+                        })
+
+    @staticmethod
+    def valid_notice(db, row):
+        case = row["case_id"]
+        if row["phase"].startswith("question-"):
+            seq = row["phase"].split(":")[0].rsplit("-", 1)[1]
+            question = db.execute("SELECT 1 FROM case_attention WHERE case_id=? AND seq=? AND answered_by IS NULL",
+                                  (case, seq)).fetchone()
+            if not question:
+                return False
+            if row["phase"].startswith("question-escalated-"):
+                return True
+            owner = db.execute("SELECT principal FROM members WHERE case_id=? AND level='owner'", (case,)).fetchone()
+            return not owner or owner["principal"] == row["member"]
+        return not db.execute("SELECT 1 FROM members WHERE case_id=? AND level='owner'", (case,)).fetchone()
+
     def inbox(self, tenant, member):
         with self.ledger.transaction() as db:
             return [dict(r) for r in db.execute("""
-                SELECT n.id,n.case_id,n.phase,n.state,n.created,p.deadline FROM duty_notices n
-                JOIN cases c ON c.id=n.case_id JOIN duty_pages p ON p.case_id=c.id
+                SELECT n.id,n.case_id,n.phase,n.state,n.created,COALESCE(w.deadline,p.deadline) AS deadline
+                FROM duty_notices n JOIN cases c ON c.id=n.case_id LEFT JOIN duty_pages p ON p.case_id=c.id
+                LEFT JOIN case_attention w ON w.case_id=n.case_id AND n.phase LIKE 'question-%'
+                   AND w.seq=CAST(substr(n.phase, CASE WHEN n.phase LIKE 'question-escalated-%' THEN 20 ELSE 10 END) AS INTEGER)
                 JOIN members m ON m.case_id=c.id AND m.principal=n.member
                 WHERE c.tenant=? AND n.member=? ORDER BY n.created DESC LIMIT 100""",(tenant,member))]
 
@@ -199,7 +257,7 @@ class Duty:
             case,member=row["case_id"],row["member"]
             if (not self._active(members,row["tenant"],member) or self.ledger.closure(db,case)
                     or not db.execute("SELECT 1 FROM members WHERE case_id=? AND principal=?",(case,member)).fetchone()
-                    or db.execute("SELECT 1 FROM members WHERE case_id=? AND level='owner'",(case,)).fetchone()):
+                    or not self.valid_notice(db, row)):
                 self._record(db,row,"cancelled")
                 return
             if inbox_only(row["tenant"]):
@@ -238,8 +296,7 @@ class Duty:
             linked=db.execute("SELECT 1 FROM im_bindings WHERE tenant=? AND channel='wecom' AND account=? AND member=?",
                               (tenant,row["account"],row["member"])).fetchone()
             access=db.execute("SELECT 1 FROM members WHERE case_id=? AND principal=?",(row["case_id"],row["member"])).fetchone()
-            owned=db.execute("SELECT 1 FROM members WHERE case_id=? AND level='owner'",(row["case_id"],)).fetchone()
-            if not linked or not access or owned or self.ledger.closure(db,row["case_id"]) or not self._active(members,tenant,row["member"]):
+            if not linked or not access or not self.valid_notice(db, row) or self.ledger.closure(db,row["case_id"]) or not self._active(members,tenant,row["member"]):
                 self._record(db,row,"cancelled")
                 return None
             db.execute("UPDATE duty_wecom SET gateway=? WHERE notice=?",(gateway,row["id"]))
@@ -252,9 +309,10 @@ class Duty:
                 WHERE n.id=? AND c.tenant=? AND w.gateway=?""",(notice,tenant,gateway)).fetchone()
             if not row:
                 raise KeyError("Unknown page")
-            if row["state"]=="sending":
+            if row["state"] in {"sending", "unknown"}:
                 self._record(db,row,state)
-            return {"state":state if row["state"]=="sending" else row["state"]}
+                return {"state":state}
+            return {"state":row["state"]}
 
 
 def notification_routes():

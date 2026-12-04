@@ -56,6 +56,10 @@ def test_effect_requires_current_independent_evidence(tmp_path):
     ledger.evidence(
         "west", "check-r", "check", {**evidence, "read_started_after_seq": seq}
     )
+    assert "verification_seq" not in overview(ledger, "west", "lead", True)[0]
+    with pytest.raises(ValueError, match="等待复验员完成回报"):
+        verify(ledger, "west", case, "lead")
+    ledger.ended(child, "completed", ["Independent verification complete"])
     ready = overview(ledger, "west", "lead", True)[0]["verification_seq"]
     result = verify(ledger, "west", case, "lead")
     assert result["state"] == "closed" and result["receipt_seq"] == ready
@@ -126,6 +130,7 @@ def test_only_latest_matching_independent_attempt_can_close(
     record({check: success})
     expected = ledger.history("west", case)[-1]["seq"]
     record(failed=True, scope="other", reason="mcp_transport_error")
+    ledger.ended(worker, "completed", ["Independent verification complete"])
     assert verify(ledger, "west", case, "lead")["receipt_seq"] == expected
 
 

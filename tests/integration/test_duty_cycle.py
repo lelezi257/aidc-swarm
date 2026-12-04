@@ -152,3 +152,33 @@ async def test_unstaffed_alert_reaches_fallback_and_then_backup(tmp_path, config
             await recovered.send_one(members, routes)
     assert received == [case, case]
     assert [n["phase"] for n in duty.inbox("lab", "bob")] == ["escalated"]
+
+
+async def test_operator_question_keeps_inbox_when_external_delivery_fails(tmp_path):
+    ledger = CaseLedger(tmp_path / "questions.db")
+    duty = Duty(ledger)
+    members = [{"tenant": "lab", "id": "day", "role": "edit"}]
+    case = ledger.open("lab", "web", "new", "Investigate", "chief", {"worker": {}}, "day")
+    ledger.accepted(ledger.outstanding()[0]["id"], "chief-turn")
+    task = ledger.delegate("lab", "chief-turn", "chief", "worker", "Read the current status")
+    ledger.accepted(task, "worker-turn")
+    seq = ledger.ask_operator("lab", "worker-turn", "worker", "Was this stop scheduled?", None)
+    deliveries = []
+
+    async def receive(request):
+        deliveries.append(await request.json())
+        return web.Response(status=503)
+
+    receiver = web.Application()
+    receiver.router.add_post("/pages", receive)
+    async with _receiver(receiver) as url:
+        duty.queue_operator_questions(members)
+        await duty.send_one(members, {"lab": {"day": url}})
+        duty = Duty(CaseLedger(ledger.path))
+        duty.recover()
+        duty.queue_operator_questions(members)
+        await duty.send_one(members, {"lab": {"day": url}})
+    assert len(deliveries) == 1
+    assert deliveries[0]["phase"].startswith(f"question-{seq}:")
+    notice, = duty.inbox("lab", "day")
+    assert notice["state"] == "failed" and notice["case_id"] == case

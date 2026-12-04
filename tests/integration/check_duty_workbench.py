@@ -25,6 +25,8 @@ class DutyModel(Handler):
     """Pin decisions for a repeatable UI acceptance while WorkSwarm and all site tools are real."""
     def choose(self, body):
         tools = {item["function"]["name"]: item["function"] for item in body.get("tools", [])}
+        if "site_connection_check" in tools:
+            return "site_connection_check", {}
         messages = body["messages"]
         last_user = max(i for i, message in enumerate(messages) if message["role"] == "user")
         text = str(messages[last_user]["content"])
@@ -39,20 +41,29 @@ class DutyModel(Handler):
             if "解释归档证据" in text:
                 return read_case, {}
         if delegate and delegate not in called:
+            if "已在原任务核对值班线索" in text:
+                return delegate, {"worker": self.server.investigators["inference"], "question": "inference:propose"}
             if "安排独立复验" in text:
                 return delegate, {"worker": self.server.verifiers[service], "question": f"{service}:verify"}
             if '"workers"' in text:
                 return delegate, {"worker": self.server.investigators[service], "question": f"{service}:investigate"}
-        if f"{service}:investigate" in text or f"{service}:verify" in text:
+        if "值班线索：确认没有计划停机" in text and "read_site_evidence" in tools:
+            assert "request_site_action" not in tools and "request_sandbox_command" not in tools
+            if "read_site_evidence" not in called:
+                return "read_site_evidence", {"server": "inference", "binding": "observe"}
+        if any(f"{service}:{phase}" in text for phase in ("investigate", "verify", "propose")):
             verification = f"{service}:verify" in text
             reads = [name for name in tools if name.endswith("read_case_experience")]
             steps = []
             if reads:
                 steps.extend((reads[0], {"ref": ref}) for ref in self.server.experience)
-            steps.append(("read_site_evidence", {"server": service, "binding": "verify" if verification else "observe"}))
+            if "inference:propose" not in text:
+                steps.append(("read_site_evidence", {"server": service, "binding": "verify" if verification else "observe"}))
             if verification:
                 steps.append(("deliver_case_attachment", {"name": "verification.md",
                     "markdown": f"# 独立复验\n\n已从 {service} 的独立工具采集本案现场观测，编号请见工单回执。"}))
+            elif getattr(self.server, "continuity", False) and service == "inference" and "inference:investigate" in text:
+                steps.append(("ask_case_operator", {"question": "请确认当前是否有计划停机。"}))
             else:
                 steps.append(("request_site_action", {"server": service, "binding": "restore",
                     "evidence": "已通过本案现场读取取得故障对象与观测值，按冻结的站点处置方案申请恢复。"}))
@@ -74,6 +85,10 @@ class DutyModel(Handler):
         if (match := re.search(r"第 (\d+) 条回执", text)) and "receipt_seq" in receipts:
             scope = re.search(r"aidc-duty-[a-z0-9-]+/inference|slurm/job/\d+", receipts)
             return f"证据解释：已读取回执 #{match[1]}，涉及对象 {scope[0] if scope else '待核对'}。"
+        if "值班线索：确认没有计划停机" in text and any(
+                call["function"]["name"] == "read_site_evidence"
+                for message in messages[last_user + 1:] for call in message.get("tool_calls", [])):
+            return "已在原任务核对值班线索。"
         if "解释归档证据" in text and "shared_receipt" in receipts:
             return "归档证据解释：已读取签收时保存的独立复验回执。"
         return "本轮回报已入案，请核对现场证据及下一步推荐。"
@@ -92,7 +107,7 @@ def alertmanager(root, site, token):
   group_by: ['alertname']
   group_wait: 1s
   group_interval: 1s
-  repeat_interval: 1h
+  repeat_interval: 3s
 receivers:
 - name: duty
   webhook_configs:
@@ -122,6 +137,7 @@ receivers:
 
 LAB_DEFAULTS = {"AIDC_E2E_NAMESPACE": "aidc-duty-acceptance", "AIDC_E2E_SLURM": "aidc-duty-slurm-run",
                 "AIDC_E2E_KUBE_VM": "aidc-customer-k8s"}
+RECEIPT_PATH = ["content", 0, "text", "$json"]
 LAB_ENV = ("LIMA_HOME", "DOCKER_HOST", *LAB_DEFAULTS)
 
 
@@ -132,7 +148,7 @@ def lab_environment():
 
 
 def publish(site, provider, job, frozen_step, *, fixture=lab):
-    path = ["content", 0, "text", "$json"]
+    path = RECEIPT_PATH
     field = lambda key, value: {"path": path + [key], "equals": value}
     connectors = {}
     for service, scope, alert in [("inference", fixture.INFERENCE, "InferenceRequestFailed"),
@@ -166,7 +182,7 @@ def publish(site, provider, job, frozen_step, *, fixture=lab):
     site.manifest.write_text(json.dumps({"g4": connectors}))
 
 
-def setup_site(site, provider):
+def setup_identities(site):
     identities = site.manifest.parent / "ids"
     users = json.loads(identities.read_text())
     users[0]["grants"] = ["approve"]
@@ -177,7 +193,11 @@ def setup_site(site, provider):
         users.append({"id": member, "tenant": "g4", "role": role, "grants": grants, "token": accounts[member]})
     identities.write_text(json.dumps(users))
     assert not site.api("GET", "overview")
-    site.api("POST", "team/chief", {})
+    assert not site.api("GET", "team")
+    return accounts
+
+
+def setup_workers(site, provider):
     provider.experience = [
         site.publish("skill", "read-the-case", "Use the incident's scoped observation and record its source.",
                      "Check case scope, use the supplied observation binding and report its timestamp."),
@@ -191,11 +211,19 @@ def setup_site(site, provider):
                    "experience": provider.experience}
         provider.investigators[service] = site.api("POST", "team", {"name": names[0], **options})["id"]
         provider.verifiers[service] = site.api("POST", "team", {"name": names[1], **options})["id"]
+
+
+def setup_site(site, provider):
+    """Prepare the shared fixture used by the existing isolated fault scenarios."""
+    accounts = setup_identities(site)
+    site.api("POST", "team/chief", {})
+    setup_workers(site, provider)
     now = datetime.now(timezone.utc)
     site.api("POST", "duty/shifts", {"primary": "operator", "backup": "relief", "severity": "P2",
              "starts": (now - timedelta(minutes=1)).isoformat(), "ends": (now + timedelta(hours=1)).isoformat(),
              "timeout_minutes": 10})
     return accounts
+
 
 
 def run(job, artifacts):
@@ -204,8 +232,21 @@ def run(job, artifacts):
         serve = threading.Thread(target=provider.serve_forever, daemon=True)
         serve.start()
         try:
-            with local_site("wiretest", f"http://127.0.0.1:{provider.server_port}/v1",
-                            environment=lab_environment()) as site:
+            catalog = artifacts / "connector-catalog.json"
+            catalog.write_text(json.dumps({"g4": {"workload-observation": {
+                "transport": "stdio", "command": sys.executable, "args": [lab.__file__, str(artifacts)],
+                "env_refs": LAB_ENV, "reads": [
+                    {"id": "inference-status", "method": "workload_status", "scope": lab.INFERENCE,
+                     "workspace": {"kind": "resource", "title": "测试推理工作负载",
+                                   "fields": {"就绪副本": RECEIPT_PATH + ["ready_replicas"]}}},
+                    {"id": "training-status", "method": "training_observe", "scope": f"slurm/job/{job}",
+                     "arguments": {"job": job},
+                     "workspace": {"kind": "resource", "title": "测试续训作业",
+                                   "fields": {"检查点步数": RECEIPT_PATH + ["step"]}}},
+                ],
+            }}}))
+            with local_site(None, None, environment={**lab_environment(),
+                            "AIDC_PROVIDER_CATALOG_FILE": str(catalog)}) as site:
                 try:
                     return live(site, provider, job, artifacts)
                 except Exception as exc:
@@ -225,8 +266,42 @@ def run(job, artifacts):
 
 
 def live(site, provider, job, artifacts):
-    accounts = setup_site(site, provider)
+    provider.continuity = True
+    accounts = setup_identities(site)
     artifacts.mkdir(parents=True, exist_ok=True)
+    browser_input = {"url": site.url.removesuffix("/api/"), "operator": site.token, "relief": accounts["relief"],
+                     "observer": accounts["observer"], "artifacts": str(artifacts.resolve()),
+                     "model_endpoint": f"http://127.0.0.1:{provider.server_port}/v1"}
+
+    def browse(mode, **data):
+        with subprocess.Popen(["node", str(Path(__file__).with_name("check_duty_workbench.cjs"))],
+                              stdin=subprocess.PIPE, text=True) as browser:
+            browser.stdin.write(json.dumps({**browser_input, "mode": mode, **data}))
+            browser.stdin.close()
+            acknowledgements = {}
+            deadline = time.monotonic() + 510
+            while browser.poll() is None:
+                if time.monotonic() > deadline:
+                    browser.kill()
+                    raise TimeoutError(f"Browser stage {mode} did not complete")
+                for stage in ("inference-pending-clue", "training-unknown-action"):
+                    if stage not in acknowledgements and (artifacts / (stage + ".restart")).is_file():
+                        pending_write = site.manifest.parent / "training-writes.jsonl"
+                        if stage == "training-unknown-action" and not pending_write.is_file():
+                            continue
+                        if stage == "training-unknown-action":
+                            assert any(row.get("unsettled") and not row.get("unknown_action")
+                                       for row in site.api("GET", "overview")), "Crash must precede the lost-receipt result"
+                        pid = site.restart(crash=True)
+                        acknowledgements[stage] = pid
+                        (artifacts / (stage + ".restarted")).write_text(str(pid))
+                time.sleep(.2)
+            if browser.returncode:
+                raise subprocess.CalledProcessError(browser.returncode, "check_duty_workbench.cjs")
+        return acknowledgements
+
+    browse("configure")
+    setup_workers(site, provider)
     baseline = lab.inference_observe()
     assert baseline["success"] and baseline["replicas"] == 1
     lab.kube("scale", "deployment/inference", "--replicas=0")
@@ -256,20 +331,38 @@ def live(site, provider, job, artifacts):
         training_alert = {"labels": {"alertname": "TrainingCheckpointStalled", "severity": "P2"},
                           "annotations": {"summary": f"作业 {job} 仍在运行，但检查点停在第 {frozen['step']} 步。"},
                           "activeAt": start}
-        response = wire.post("/api/v2/alerts", json=[
-            {"labels": {**item["labels"], "resource": scope}, "annotations": item["annotations"],
-             "startsAt": item["activeAt"]}
-            for item, scope in [(inference_alert, lab.INFERENCE), (training_alert, f"slurm/job/{job}")]
-        ])
-        response.raise_for_status()
+        def send(item, scope):
+            response = wire.post("/api/v2/alerts", json=[
+                {"labels": {**item["labels"], "resource": scope}, "annotations": item["annotations"],
+                 "startsAt": item["activeAt"]}
+            ])
+            response.raise_for_status()
+
+        send(inference_alert, lab.INFERENCE)
+        first = wait(lambda: next(iter(site.api("GET", "site/alert-admissions")), None), seconds=35)
+        assert first["mode"] == "observe" and first["case_id"] is None and not site.api("GET", "overview")
+        assert first["rule"] == "推理请求失败"
+        send(inference_alert, lab.INFERENCE)
+        time.sleep(4)
+        assert [row["id"] for row in site.api("GET", "site/alert-admissions")] == [first["id"]]
+        assert not site.api("GET", "overview")
+        browse("promote")
+        inference_case, = site.api("GET", "overview")
+        browse("enable-auto")
+        # Another retry of the already-promoted lifetime must keep its original routing.
+        send(inference_alert, lab.INFERENCE)
+        send(training_alert, f"slurm/job/{job}")
+        unmatched = {"labels": {"alertname": "UnmatchedAcceptanceSignal"}, "annotations": {}, "activeAt": start}
+        send(unmatched, lab.INFERENCE)
+        admissions = wait(lambda: rows if len(rows := site.api("GET", "site/alert-admissions")) == 3 else None, seconds=40)
+        assert next(row for row in admissions if row["title"].endswith("UnmatchedAcceptanceSignal"))["mode"] == "unmatched"
         cases = wait(lambda: rows if len(rows := site.api("GET", "overview")) == 2 else None, seconds=40)
-        print("Alertmanager delivered both authenticated alerts.", file=sys.stderr, flush=True)
-        targets = {item: next(row["id"] for row in cases if key in row["goal"]) for item, key in
-                   [("inference", "InferenceRequestFailed"), ("training", "TrainingCheckpointStalled")]}
-        subprocess.run(["node", str(Path(__file__).with_name("check_duty_workbench.cjs"))],
-                       input=json.dumps({"url": site.url.split("/api/")[0], "operator": site.token,
-                           "relief": accounts["relief"], "observer": accounts["observer"],
-                           "cases": targets, "artifacts": str(artifacts.resolve())}), text=True, check=True)
+        targets = {"inference": inference_case["id"],
+                   "training": next(row["id"] for row in cases if "TrainingCheckpointStalled" in row["goal"])}
+        print("Alertmanager delivered observation, automatic and unmatched decisions.", file=sys.stderr, flush=True)
+        (site.manifest.parent / "hold-training-receipt").touch()
+        restarts = browse("workloads", cases=targets)
+        assert set(restarts) == {"inference-pending-clue", "training-unknown-action"}
     records = {}
     for service, case in targets.items():
         history = site.api("GET", f"cases/{case}")
@@ -295,7 +388,12 @@ def live(site, provider, job, artifacts):
     lookups = [json.loads(line) for line in (root / "training-lookups.jsonl").read_text().splitlines()]
     assert len(writes) == len(lookups) == 1 and writes[0]["operation"] == lookups[0]["lookup"] == records["training"]["signoff"]["action"]
     assert records["inference"]["receipts"][-1]["value"]["completion_id"] != baseline["completion_id"]
+    investigation = records["inference"]["events"]
+    assert sum(event["kind"] == "attention.requested" for event in investigation) == 1
+    assert sum(event["kind"] == "attention.answered" for event in investigation) == 1
+    assert sum(event["kind"] == "assignment_followup.queued" for event in investigation) == 1
     return {"baseline": baseline, "inference_failure": inference_failure, "training_frozen": frozen,
+            "admissions": admissions, "site_restarts": restarts,
             "training_writes": writes, "training_lookups": lookups, "cases": records}
 
 

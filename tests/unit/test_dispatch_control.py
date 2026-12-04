@@ -137,3 +137,21 @@ async def test_host_restart_consumes_decisions_from_each_site():
     await AgentManager._recover_permission_approvals(host)
     host._observe_permission_approval.assert_called_once_with(pauses[0], recovered=True)
     assert [call.args[0] for call in host._schedule_permission_resume.call_args_list] == decisions
+
+
+def test_waiting_human_clue_precedes_a_new_case_within_concurrency_limit(tmp_path):
+    ledger = CaseLedger(tmp_path / "cases.db")
+    control = DispatchControl(ledger)
+    roster = {"w": {"version": "v1"}}
+    case = ledger.open("west", "web", "first", "check", "chief", roster, "operator")
+    intake, = control.ready()
+    ledger.accepted(intake["id"], "chief-turn")
+    task = ledger.delegate("west", "chief-turn", "chief", "w", "check the logs")
+    ledger.accepted(task, "worker-turn")
+    ledger.ended(intake["id"], "completed", ["assigned"])
+    ledger.ended(task, "completed", ["waiting for the operator"])
+    ledger.open("west", "alert", "second", "check a second source", "chief", {})
+    followup = ledger.assignment_followup("west", case, task, "clue", "maintenance window closed", "operator")
+    control.configure("west", "admin", 0, False, 1)
+    ready, = control.ready()
+    assert ready["id"] == followup and ready["pinned_version"] == "v1"

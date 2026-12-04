@@ -10,7 +10,9 @@ type Props = {
   assignments:Assignment[];
   employeeName:(id:string)=>string;
   origin?:string;
+  operator?:string|null;
   inspect:(assignment:Assignment)=>void;
+  addClue?:(assignment:Assignment)=>void;
   openRecord:(seq:number)=>void;
   openEvidence:(seq:number)=>void;
   review:(id:string)=>void;
@@ -48,13 +50,14 @@ const AgentMessage = React.memo(function AgentMessage({text}:{text:string}) {
     components={messageComponents} skipHtml>{text}</Markdown></div>;
 });
 
-export function CaseConversation({entries, assignments, employeeName, origin, inspect, openRecord, openEvidence, review, openReport}:Props) {
+export function CaseConversation({entries, assignments, employeeName, origin, operator, inspect, addClue, openRecord, openEvidence, review, openReport}:Props) {
   const intake = entries.find(e=>e.kind==='intake.queued');
   const chief = intake && JSON.parse(intake.payload).agent;
   const plans=new Map(entries.filter(e=>e.kind==='action.proposed').map(e=>{
     const plan=JSON.parse(e.payload);return [plan.id,plan] as const;
   }));
   const approved=new Set(entries.filter(e=>['action.approved','action.rejected','action.expired','action.denied','action.failed'].includes(e.kind)).map(e=>JSON.parse(e.payload).id));
+  const answered=new Set(entries.filter(e=>e.kind==='attention.answered').map(e=>JSON.parse(e.payload).request));
   const closed=entries.some(e=>e.kind==='case.closed');
   return <>{entries.map(event=>{
     const data = JSON.parse(event.payload);
@@ -105,8 +108,25 @@ export function CaseConversation({entries, assignments, employeeName, origin, in
           <details className="source-attachment"><summary>查看原始告警材料</summary><pre>{initial.goal}</pre></details>
         </div>;
         break;
+      case 'alert.admitted':
+        kind='decision';role='告警接单';caption=data.decision==='manual'?'值班员确认接单':'规则自动接单';
+        text=data.reason+' · 规则版本 '+data.revision;break;
+      case 'attention.requested': {
+        const target=assignments.find(a=>a.id===data.assignment);
+        return <div key={event.seq} id={'attention-'+event.seq} tabIndex={-1} className="conversation-turn turn-decision" data-event={event.kind}>
+          <div className="turn-line"><Bell size={14}/><b>{employeeName(data.worker)}</b><span>{answered.has(event.seq)?'已收到答复':'需要值班员确认'}</span></div>
+          <p className="plain-message">{data.question}</p>
+          <small>{!answered.has(event.seq)&&(operator?'等待 '+operator+' · ':'待值班员认领 · ')}期限 {new Date(data.deadline*1000).toLocaleString()}</small>
+          {data.receipt&&<button onClick={()=>openEvidence(data.receipt)}>查看依据 #{data.receipt}</button>}
+          {target&&addClue&&!answered.has(event.seq)&&<button onClick={()=>addClue(target)}>回复这项待办</button>}
+        </div>;
+      }
+      case 'assignment_followup.queued': {
+        kind='request'; role=data.sender; caption='补充给 '+employeeName(data.agent)+' 的原任务';
+        text=data.text;assignment=assignments.find(a=>a.id===data.assignment);break;
+      }
       case 'followup.queued':
-        kind = 'request'; role = data.sender || (origin==='alert'?'告警补充':'任务补充'); caption = '发给 HyperAgent';
+        kind = 'request'; role = data.sender || (origin==='alert'?'告警补充':'任务补充'); caption = data.source_event?.kind==='alertmanager.resolved'?'告警已解除 · 仍需确认业务': '发给 HyperAgent';
         text = data.text;
         break;
       case 'delegation.queued':
@@ -146,6 +166,7 @@ export function CaseConversation({entries, assignments, employeeName, origin, in
           <p className="plain-message">{text}</p>}
       {kind==='decision'&&<div className="turn-links"><button className="turn-trace" onClick={()=>openRecord(event.seq)}>查看记录 #{event.seq}</button>
         {event.kind==='action.proposed'&&!closed&&!approved.has(data.id)&&<button onClick={()=>review(data.id)}>处理方案</button>}</div>}
+      {trace&&kind==='dispatch'&&addClue&&<button onClick={()=>addClue(trace)}>补充线索</button>}
       {trace&&<button className="turn-trace" onClick={()=>inspect(trace)}>{kind==='reply'?'查看本次调查依据':'查看这次派工轨迹'}</button>}
     </div>;
   })}</>;

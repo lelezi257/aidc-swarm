@@ -7,7 +7,7 @@ from aidc_swarm.site import initialization, starter_assets, tool_categories
 from aidc_swarm.site.connectors import configured
 
 
-def register(app, *, station, principal, roles):
+def register(app, *, admission, station, principal, roles):
     @app.get("/api/site/initialization")
     def read(t=Depends(roles("admin"))):
         return station.read(t)
@@ -67,9 +67,15 @@ def register(app, *, station, principal, roles):
     def overview(tenant):
         config = initialization.policy(tenant)
         alerts = initialization.alert_activity(station.path, tenant)
+        observations = [
+            {"source": row["source"], "status": "resolved" if row["resolved"] else row["mode"],
+             "at": row["created_at"]}
+            for row in admission.recent(tenant) if not row["case_id"]
+        ]
+        latest = max([*alerts, *observations], key=lambda row: row["at"], default=None)
         return {"connectors": station.health.workspace(tenant), "alert": {
             "enabled": config["ingress"]["enabled"] if config else
             ("chief" in station.team_ids(tenant) and
              any(p["tenant"] == tenant and p["role"] == "alert" for p in station.members())),
-            "received": len(alerts), "latest": alerts[0] if alerts else None,
+            "received": len(alerts) + len(observations), "latest": latest,
         }}

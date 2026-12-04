@@ -31,7 +31,9 @@ def register(app, *, tickets, ledger, intake, roles, principal, case_access):
             if not case:
                 raise HTTPException(404, "找不到来源工单")
             try:
-                ledger.reply(tenant, case, ledger.key(key, body.event_id), body.text, "外部工单")
+                ledger.reply(tenant, case, ledger.key(key, body.event_id), body.text, "外部工单",
+                             source_event={"kind": "ticket.updated", "source": source,
+                                           "id": body.event_id, "object": body.external_id})
             except ValueError as exc:
                 raise HTTPException(409, str(exc)) from exc
         return {"id": case}

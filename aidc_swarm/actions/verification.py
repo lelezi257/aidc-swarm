@@ -133,6 +133,13 @@ def verification_receipt(db, case, chief, *, outcomes=None):
     error = failure(latest)
     if error:
         raise VerificationFailure(error, seq)
+    # The verifier may still be assembling and attaching its report after the site tool returns.
+    active = db.execute("""
+        SELECT 1 FROM events e JOIN deliveries d ON d.id=e.delivery
+        WHERE e.case_id=? AND e.seq=? AND d.terminal IS NULL
+    """, (case, seq)).fetchone()
+    if active:
+        raise ValueError(f"独立复验回执（#{seq}）已通过，等待复验员完成回报再结案。")
     return {
         **({"mode": "manual", "manual_record": baseline["seq"]} if is_manual else {"action": action_id}),
         "receipt_seq": seq,
